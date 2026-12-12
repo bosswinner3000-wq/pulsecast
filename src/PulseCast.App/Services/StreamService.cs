@@ -40,6 +40,9 @@ public sealed class StreamService : IAsyncDisposable
     private string? _resolvedFfmpegPath;
     private bool _rtmpRetryUsed;
 
+    /// <summary>Shared latest composed frame for the large honest preview (Milestone 2.1).</summary>
+    public PreviewFrameSlot Preview { get; } = new();
+
     public StreamService()
         : this(info => new Process { StartInfo = info, EnableRaisingEvents = true })
     {
@@ -241,9 +244,11 @@ public sealed class StreamService : IAsyncDisposable
         }
     }
 
-    /// <summary>Immediate privacy-off: flush capture queues and stop admitting new samples.</summary>
+    /// <summary>Immediate privacy-off: flush capture queues, stop admitting samples, clear preview.</summary>
     public void PrivacyOff()
     {
+        // Preview cover first so the UI never shows a stale composite after the click.
+        Preview.ShowPrivacyCover();
         _captureSession?.PrivacyOff();
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
     }
@@ -297,12 +302,14 @@ public sealed class StreamService : IAsyncDisposable
         config.CaptureHeight = height;
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
+        Preview.ClearPrivacyCover();
         var bridge = new CapturePipeBridge(
             captureSession,
             width,
             height,
             frameRate,
-            config.CompositionMode);
+            config.CompositionMode,
+            Preview);
         bridge.BeginAccept();
         config.CaptureVideoPipePath = bridge.VideoPipePath;
         config.CaptureAudioPipePath = bridge.AudioPipePath;
@@ -344,6 +351,7 @@ public sealed class StreamService : IAsyncDisposable
         var owns = _ownsCaptureSession;
         _captureSession = null;
         _ownsCaptureSession = false;
+        Preview.ResetIdle();
 
         if (session is not null)
         {
@@ -819,7 +827,8 @@ public sealed class StreamService : IAsyncDisposable
             config.CaptureHeight > 0 ? config.CaptureHeight : Math.Max(2, session.Video?.Height ?? 720));
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
-        var bridge = new CapturePipeBridge(session, width, height, frameRate, config.CompositionMode);
+        Preview.ClearPrivacyCover();
+        var bridge = new CapturePipeBridge(session, width, height, frameRate, config.CompositionMode, Preview);
         try
         {
             bridge.BeginAccept();

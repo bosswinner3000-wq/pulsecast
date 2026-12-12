@@ -11,6 +11,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 {
     private readonly CaptureSession _session;
     private readonly D3D11FrameCompositor _compositor;
+    private readonly PreviewFrameSlot? _preview;
     private readonly string _pipeLeafVideo;
     private readonly string _pipeLeafAudio;
     private CancellationTokenSource? _cts;
@@ -25,7 +26,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         int videoWidth,
         int videoHeight,
         double frameRate = 30,
-        CompositionMode compositionMode = CompositionMode.Letterbox)
+        CompositionMode compositionMode = CompositionMode.Letterbox,
+        PreviewFrameSlot? preview = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         if (videoWidth <= 0 || videoHeight <= 0)
@@ -36,6 +38,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         _compositor = new D3D11FrameCompositor(videoWidth, videoHeight, compositionMode);
         VideoWidth = _compositor.OutputWidth;
         VideoHeight = _compositor.OutputHeight;
+        _preview = preview;
         _pacer = new CaptureFramePacer(frameRate);
         var suffix = Guid.NewGuid().ToString("N");
         _pipeLeafVideo = "pulsecast-v-" + suffix;
@@ -158,6 +161,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 _session.VideoQueue.Flush();
                 latest = null;
+                _preview?.ShowPrivacyCover();
                 _pacer.Reset();
                 await Task.Delay(10, token).ConfigureAwait(false);
                 continue;
@@ -172,6 +176,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                         frame.Width,
                         frame.Height,
                         _session.Copies);
+                    // Same composed canvas as the pipe write — preview is an honest extra CPU copy.
+                    _preview?.Publish(latest, VideoWidth, VideoHeight);
                 }
                 finally
                 {
