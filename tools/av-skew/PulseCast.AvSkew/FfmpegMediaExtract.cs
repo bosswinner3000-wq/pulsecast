@@ -34,7 +34,8 @@ public static class FfmpegMediaExtract
             width,
             height,
             token);
-        var energyTask = StreamPcmRmsAsync(
+        // 1 kHz band energy relative to surrounding windows (not absolute broadband RMS).
+        var energyTask = StreamPcmToneRelativeAsync(
             ffmpegPath,
             $"-hide_banner -loglevel error -i \"{mediaPath}\" -vn -ac 1 -ar {sampleRate} -f s16le -",
             sampleRate,
@@ -140,7 +141,7 @@ public static class FfmpegMediaExtract
         }
     }
 
-    private static async Task<double[]> StreamPcmRmsAsync(
+    private static async Task<double[]> StreamPcmToneRelativeAsync(
         string ffmpegPath,
         string args,
         int sampleRate,
@@ -163,7 +164,7 @@ public static class FfmpegMediaExtract
         using var proc = StartFfmpeg(ffmpegPath, args);
         try
         {
-            var energy = new List<double>();
+            var rawTone = new List<double>();
             var buf = new byte[windowBytes];
             var stderrTask = proc.StandardError.ReadToEndAsync(ct);
             var stream = proc.StandardOutput.BaseStream;
@@ -183,26 +184,71 @@ public static class FfmpegMediaExtract
                     continue;
                 }
 
-                double sumSq = 0;
-                for (var i = 0; i < samplesPerWindow; i++)
-                {
-                    var offset = i * 2;
-                    short s = (short)(buf[offset] | (buf[offset + 1] << 8));
-                    var norm = s / 32768.0;
-                    sumSq += norm * norm;
-                }
-
-                energy.Add(Math.Sqrt(sumSq / samplesPerWindow));
+                rawTone.Add(GoertzelMagnitudeWindow(buf.AsSpan(0, windowBytes), samplesPerWindow, sampleRate, 1000.0));
                 filled = 0;
             }
 
             await EnsureFfmpegOkAsync(proc, stderrTask, ct).ConfigureAwait(false);
-            return energy.ToArray();
+            return NormalizeToneAgainstSurround(rawTone, surroundRadius: 8);
         }
         finally
         {
             KillIfRunning(proc);
         }
+    }
+
+    private static double GoertzelMagnitudeWindow(
+        ReadOnlySpan<byte> windowPcm,
+        int sampleCount,
+        int sampleRate,
+        double toneHz)
+    {
+        var k = (int)Math.Round(toneHz * sampleCount / sampleRate);
+        var omega = 2.0 * Math.PI * k / sampleCount;
+        var coeff = 2.0 * Math.Cos(omega);
+        double sPrev = 0;
+        double sPrev2 = 0;
+        for (var i = 0; i < sampleCount; i++)
+        {
+            var offset = i * 2;
+            short s = (short)(windowPcm[offset] | (windowPcm[offset + 1] << 8));
+            var sample = s / 32768.0;
+            var sCurrent = sample + coeff * sPrev - sPrev2;
+            sPrev2 = sPrev;
+            sPrev = sCurrent;
+        }
+
+        var real = sPrev - sPrev2 * Math.Cos(omega);
+        var imag = sPrev2 * Math.Sin(omega);
+        return Math.Sqrt(real * real + imag * imag) / sampleCount;
+    }
+
+    private static double[] NormalizeToneAgainstSurround(IReadOnlyList<double> raw, int surroundRadius)
+    {
+        var relative = new double[raw.Count];
+        surroundRadius = Math.Max(1, surroundRadius);
+        for (var w = 0; w < raw.Count; w++)
+        {
+            var lo = Math.Max(0, w - surroundRadius);
+            var hi = Math.Min(raw.Count - 1, w + surroundRadius);
+            var neighbors = new List<double>(hi - lo);
+            for (var i = lo; i <= hi; i++)
+            {
+                if (i == w)
+                {
+                    continue;
+                }
+
+                neighbors.Add(raw[i]);
+            }
+
+            var baseline = neighbors.Count == 0
+                ? 0.0
+                : neighbors.OrderBy(static v => v).ElementAt(neighbors.Count / 2);
+            relative[w] = baseline <= 1e-9 ? raw[w] : Math.Max(0.0, (raw[w] - baseline) / (baseline + 1e-9));
+        }
+
+        return relative;
     }
 
     private static Process StartFfmpeg(string ffmpegPath, string args)

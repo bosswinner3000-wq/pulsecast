@@ -88,6 +88,15 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Last capture bridge copy accounting summary when WindowsCapture was used.</summary>
     public string? LastCaptureBridgeSummary { get; private set; }
 
+    /// <summary>Last explainable encoder selection (Auto/manual + probe).</summary>
+    public EncoderSelectionResult? LastEncoderSelection { get; private set; }
+
+    /// <summary>Path of the last pipeline telemetry JSON written on stop (Dev P95/drop evidence).</summary>
+    public string? LastTelemetryReportPath { get; private set; }
+
+    /// <summary>When false, unavailable manual HW encoders fail instead of falling back to x264.</summary>
+    public bool AllowEncoderFallback { get; set; } = true;
+
     public event Action<StreamStatus>? StatusChanged;
 
     public event Action<FfmpegProgressSnapshot>? ProgressChanged;
@@ -144,6 +153,7 @@ public sealed class StreamService : IAsyncDisposable
             LastProgress = null;
             LastStderrRedacted = string.Empty;
             LastCaptureBridgeSummary = null;
+            LastEncoderSelection = null;
             _sessionStreamKey = config.StreamKey;
             _activeConfig = CloneConfig(config);
             _resolvedFfmpegPath = resolvedFfmpeg;
@@ -165,6 +175,20 @@ public sealed class StreamService : IAsyncDisposable
             {
                 sessionToken.ThrowIfCancellationRequested();
 
+                // Resolve encoder before capture so a failed probe never spins up WGC/WASAPI.
+                if (!await ResolveEncoderAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false))
+                {
+                    ClearSessionLaunchState();
+                    return;
+                }
+
+                if (_activeConfig is not null)
+                {
+                    _activeConfig.ResolvedFfmpegEncoder = config.ResolvedFfmpegEncoder;
+                    _activeConfig.CompositionMode = config.CompositionMode;
+                    _activeConfig.Encoder = config.Encoder;
+                }
+
                 if (config.InputKind == CaptureInputKind.WindowsCapture)
                 {
                     await AttachCaptureAsync(config, captureSession!, ownsCaptureSession, sessionToken)
@@ -176,7 +200,12 @@ public sealed class StreamService : IAsyncDisposable
                     _activeConfig.CaptureHeight = config.CaptureHeight;
                 }
 
-                launched = await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+                launched = await LaunchPublisherWithOptionalHwFallbackAsync(
+                        config,
+                        resolvedFfmpeg,
+                        sessionToken,
+                        generation)
+                    .ConfigureAwait(false);
                 _process = launched.Value.process;
                 SetStatus(StreamStatus.Running);
 
@@ -216,7 +245,7 @@ public sealed class StreamService : IAsyncDisposable
     public void PrivacyOff()
     {
         _captureSession?.PrivacyOff();
-        LastCaptureBridgeSummary = _captureSession?.Copies.Summarize();
+        LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)
@@ -228,7 +257,7 @@ public sealed class StreamService : IAsyncDisposable
 
             // Privacy flush before tearing down pipes/process so no stale frames escape.
             _captureSession?.PrivacyOff();
-            LastCaptureBridgeSummary = _captureSession?.Copies.Summarize();
+            LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
             await CleanupCaptureAsync().ConfigureAwait(false);
 
             var process = _process;
@@ -268,7 +297,12 @@ public sealed class StreamService : IAsyncDisposable
         config.CaptureHeight = height;
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
-        var bridge = new CapturePipeBridge(captureSession, width, height, frameRate);
+        var bridge = new CapturePipeBridge(
+            captureSession,
+            width,
+            height,
+            frameRate,
+            config.CompositionMode);
         bridge.BeginAccept();
         config.CaptureVideoPipePath = bridge.VideoPipePath;
         config.CaptureAudioPipePath = bridge.AudioPipePath;
@@ -281,7 +315,7 @@ public sealed class StreamService : IAsyncDisposable
     private void OnCaptureFaulted()
     {
         LastFailure = _captureSession?.LastFailure ?? "Capture source closed or audio device lost.";
-        LastCaptureBridgeSummary = _captureSession?.Copies.Summarize();
+        LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
         SetStatus(StreamStatus.Failed);
         var failureMessage = LastFailure;
         _ = StopPreservingFailedAsync(failureMessage);
@@ -306,19 +340,37 @@ public sealed class StreamService : IAsyncDisposable
     {
         var bridge = _captureBridge;
         _captureBridge = null;
+        var session = _captureSession;
+        var owns = _ownsCaptureSession;
+        _captureSession = null;
+        _ownsCaptureSession = false;
+
+        if (session is not null)
+        {
+            session.CaptureFaulted -= OnCaptureFaulted;
+            LastCaptureBridgeSummary = session.Copies.SummarizeWith(bridge?.Compositor.Telemetry);
+            try
+            {
+                LastTelemetryReportPath = bridge?.Compositor.Telemetry.WriteSessionReport(session.Copies);
+                if (!string.IsNullOrWhiteSpace(LastTelemetryReportPath))
+                {
+                    LastCaptureBridgeSummary = (LastCaptureBridgeSummary ?? string.Empty)
+                        + " | telemetry_json=" + LastTelemetryReportPath;
+                }
+            }
+            catch
+            {
+                // Telemetry write must not block teardown.
+            }
+        }
+
         if (bridge is not null)
         {
             try { await bridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         }
 
-        var session = _captureSession;
-        var owns = _ownsCaptureSession;
-        _captureSession = null;
-        _ownsCaptureSession = false;
         if (session is not null)
         {
-            session.CaptureFaulted -= OnCaptureFaulted;
-            LastCaptureBridgeSummary = session.Copies.Summarize();
             try { await session.StopAsync().ConfigureAwait(false); } catch { /* ignore */ }
             if (owns)
             {
@@ -533,6 +585,120 @@ public sealed class StreamService : IAsyncDisposable
            && _resolvedFfmpegPath is not null
            && (_activeConfig.InputKind != CaptureInputKind.WindowsCapture || _captureSession is not null);
 
+    private async Task<bool> ResolveEncoderAsync(
+        StreamConfig config,
+        string resolvedFfmpeg,
+        CancellationToken sessionToken)
+    {
+        if (string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
+        {
+            config.Encoder = EncoderLabels.NormalizeSaved(config.Encoder);
+            var probe = new FfmpegProbe();
+            // -encoders alone is not enough: runtime-verify HW before marking Available.
+            var probeResult = await probe
+                .ProbeAsync(resolvedFfmpeg, sessionToken, verifyHardwareRuntime: true)
+                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(probeResult.Failure))
+            {
+                LastFailure = probeResult.Failure;
+                SetStatus(StreamStatus.Failed);
+                return false;
+            }
+
+            var selection = EncoderSelectionPolicy.Select(
+                config.Encoder,
+                probeResult,
+                AllowEncoderFallback);
+            LastEncoderSelection = selection;
+            if (string.IsNullOrWhiteSpace(selection.FfmpegId))
+            {
+                LastFailure = selection.Explanation;
+                SetStatus(StreamStatus.Failed);
+                return false;
+            }
+
+            config.ResolvedFfmpegEncoder = selection.FfmpegId;
+            return true;
+        }
+
+        LastEncoderSelection = new EncoderSelectionResult(
+            config.Encoder,
+            config.Encoder,
+            config.ResolvedFfmpegEncoder,
+            FellBack: false,
+            Explanation: "Using pre-resolved FFmpeg encoder id (test or caller override).",
+            Array.Empty<EncoderCapability>());
+        return true;
+    }
+
+    /// <summary>
+    /// Launches FFmpeg; if a hardware encoder dies during pipe connect and fallback is allowed,
+    /// retries once with libx264 (when libx264 remains available per last selection caps).
+    /// </summary>
+    private async Task<(Process process, Task<int> exited)> LaunchPublisherWithOptionalHwFallbackAsync(
+        StreamConfig config,
+        string resolvedFfmpeg,
+        CancellationToken sessionToken,
+        int generation)
+    {
+        try
+        {
+            return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ShouldRetryLaunchWithX264(config, ex))
+        {
+            var softOk = LastEncoderSelection?.Capabilities
+                .FirstOrDefault(c => string.Equals(c.Label, EncoderLabels.X264, StringComparison.OrdinalIgnoreCase))
+                ?.Available
+                ?? true; // pre-resolved path: assume soft encode is the documented target
+
+            if (!softOk)
+            {
+                throw;
+            }
+
+            var prior = config.ResolvedFfmpegEncoder ?? config.Encoder;
+            config.ResolvedFfmpegEncoder = "libx264";
+            if (_activeConfig is not null)
+            {
+                _activeConfig.ResolvedFfmpegEncoder = "libx264";
+            }
+
+            LastEncoderSelection = new EncoderSelectionResult(
+                config.Encoder,
+                EncoderLabels.X264,
+                "libx264",
+                FellBack: true,
+                Explanation:
+                    $"Hardware encode failed at launch ({prior}): {ex.Message}. Falling back to x264 (libx264).",
+                LastEncoderSelection?.Capabilities ?? Array.Empty<EncoderCapability>());
+
+            if (config.InputKind == CaptureInputKind.WindowsCapture && _captureSession is not null)
+            {
+                await RecreateCaptureBridgeAsync(config, generation).ConfigureAwait(false);
+            }
+
+            return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+        }
+    }
+
+    private bool ShouldRetryLaunchWithX264(StreamConfig config, Exception ex)
+    {
+        if (!AllowEncoderFallback)
+        {
+            return false;
+        }
+
+        var id = config.ResolvedFfmpegEncoder ?? string.Empty;
+        if (!FfmpegProbe.IsHardwareEncoderId(id))
+        {
+            return false;
+        }
+
+        // Connect/init failures are the usual "listed in -encoders but GPU missing" path.
+        return ex is InvalidOperationException or TimeoutException or IOException;
+    }
+
     private async Task<(Process process, Task<int> exited)> LaunchPublisherAsync(
         StreamConfig config,
         string resolvedFfmpeg,
@@ -543,9 +709,18 @@ public sealed class StreamService : IAsyncDisposable
         {
             var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
             LaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
+            if (LastEncoderSelection is { } enc)
+            {
+                LaunchArgumentsRedacted += " | encoder=" + enc.SelectedLabel +
+                                          " (" + enc.FfmpegId + ")" +
+                                          (enc.FellBack ? " fallback" : string.Empty) +
+                                          " — " + enc.Explanation;
+            }
+
             if (_captureSession is not null)
             {
-                LaunchArgumentsRedacted += " | " + _captureSession.Copies.Summarize();
+                LaunchArgumentsRedacted += " | " + _captureSession.Copies.SummarizeWith(
+                    _captureBridge?.Compositor.Telemetry);
             }
 
             var startInfo = new ProcessStartInfo
@@ -644,7 +819,7 @@ public sealed class StreamService : IAsyncDisposable
             config.CaptureHeight > 0 ? config.CaptureHeight : Math.Max(2, session.Video?.Height ?? 720));
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
-        var bridge = new CapturePipeBridge(session, width, height, frameRate);
+        var bridge = new CapturePipeBridge(session, width, height, frameRate, config.CompositionMode);
         try
         {
             bridge.BeginAccept();
@@ -699,6 +874,8 @@ public sealed class StreamService : IAsyncDisposable
         ServerUrl = config.ServerUrl,
         StreamKey = config.StreamKey,
         Encoder = config.Encoder,
+        ResolvedFfmpegEncoder = config.ResolvedFfmpegEncoder,
+        CompositionMode = config.CompositionMode,
         BitrateKbps = config.BitrateKbps,
         InputKind = config.InputKind,
         CaptureSourceDisplayName = config.CaptureSourceDisplayName,

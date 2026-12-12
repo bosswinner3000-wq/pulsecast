@@ -10,13 +10,7 @@ public static class FfmpegCommandBuilder
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        var (encoder, preset) = config.Encoder.Trim().ToLowerInvariant() switch
-        {
-            "nvenc" => ("h264_nvenc", (string?)null),
-            "qsv" => ("h264_qsv", (string?)null),
-            "amf" => ("h264_amf", (string?)null),
-            _ => ("libx264", "veryfast")
-        };
+        var (encoder, preset) = ResolveEncoder(config);
 
         var destination = StreamConfigValidator.JoinDestination(config.ServerUrl, config.StreamKey);
         // -nostdin is intentionally omitted: stdin stays open so Stop can send graceful 'q'.
@@ -84,6 +78,26 @@ public static class FfmpegCommandBuilder
         args.Add("flv");
         args.Add(destination);
         return args;
+    }
+
+    internal static (string EncoderId, string? Preset) ResolveEncoder(StreamConfig config)
+    {
+        if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
+        {
+            var id = config.ResolvedFfmpegEncoder.Trim();
+            return id.Equals("libx264", StringComparison.OrdinalIgnoreCase)
+                ? (id, "veryfast")
+                : (id, null);
+        }
+
+        return config.Encoder.Trim().ToLowerInvariant() switch
+        {
+            "nvenc" => ("h264_nvenc", null),
+            "qsv" => ("h264_qsv", null),
+            "amf" => ("h264_amf", null),
+            "auto" => ("libx264", "veryfast"), // without a probe, Auto must not invent HW
+            _ => ("libx264", "veryfast")
+        };
     }
 
     private static void AppendCaptureInputs(List<string> args, StreamConfig config)

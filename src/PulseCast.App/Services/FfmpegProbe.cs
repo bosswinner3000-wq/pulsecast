@@ -117,19 +117,33 @@ public sealed class ProcessOutputRunner : IProcessOutputRunner
 public sealed class FfmpegProbe
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(8);
+    public static readonly TimeSpan RuntimeEncodeTimeout = TimeSpan.FromSeconds(12);
+
+    private static readonly HashSet<string> HardwareEncoderIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "h264_nvenc",
+        "h264_qsv",
+        "h264_amf"
+    };
 
     private readonly IProcessOutputRunner _runner;
     private readonly TimeSpan _timeout;
+    private readonly TimeSpan _runtimeTimeout;
 
-    public FfmpegProbe(IProcessOutputRunner? runner = null, TimeSpan? timeout = null)
+    public FfmpegProbe(
+        IProcessOutputRunner? runner = null,
+        TimeSpan? timeout = null,
+        TimeSpan? runtimeTimeout = null)
     {
         _runner = runner ?? new ProcessOutputRunner();
         _timeout = timeout ?? DefaultTimeout;
+        _runtimeTimeout = runtimeTimeout ?? RuntimeEncodeTimeout;
     }
 
     public async Task<FfmpegProbeResult> ProbeAsync(
         string ffmpegPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool verifyHardwareRuntime = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
 
@@ -167,8 +181,69 @@ public sealed class FfmpegProbe
             return new FfmpegProbeResult(ffmpegPath, versionLine, Array.Empty<string>(), "FFmpeg encoder probe timed out.");
         }
 
-        var encoderIds = ParseEncoderIds(encoders.StandardOutput);
+        var encoderIds = ParseEncoderIds(encoders.StandardOutput).ToList();
+        if (verifyHardwareRuntime)
+        {
+            encoderIds = await FilterHardwareByRuntimeAsync(ffmpegPath, encoderIds, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         return new FfmpegProbeResult(ffmpegPath, versionLine, encoderIds, Failure: null);
+    }
+
+    /// <summary>
+    /// Short lavfi→null encode. Proves the encoder can initialize on this machine
+    /// (GPU/driver present), not merely that the FFmpeg build listed it in <c>-encoders</c>.
+    /// </summary>
+    public async Task<bool> TryRuntimeEncodeAsync(
+        string ffmpegPath,
+        string encoderId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(encoderId);
+
+        var args = new[]
+        {
+            "-hide_banner",
+            "-loglevel", "error",
+            "-f", "lavfi",
+            "-i", "color=c=black:s=64x64:d=1",
+            "-frames:v", "1",
+            "-c:v", encoderId.Trim(),
+            "-f", "null",
+            "-"
+        };
+
+        var result = await _runner.RunAsync(ffmpegPath, args, _runtimeTimeout, cancellationToken)
+            .ConfigureAwait(false);
+        return !result.TimedOut && result.ExitCode == 0;
+    }
+
+    public static bool IsHardwareEncoderId(string encoderId)
+        => HardwareEncoderIds.Contains(encoderId);
+
+    private async Task<List<string>> FilterHardwareByRuntimeAsync(
+        string ffmpegPath,
+        List<string> encoderIds,
+        CancellationToken cancellationToken)
+    {
+        var kept = new List<string>(encoderIds.Count);
+        foreach (var id in encoderIds)
+        {
+            if (!IsHardwareEncoderId(id))
+            {
+                kept.Add(id);
+                continue;
+            }
+
+            if (await TryRuntimeEncodeAsync(ffmpegPath, id, cancellationToken).ConfigureAwait(false))
+            {
+                kept.Add(id);
+            }
+        }
+
+        return kept;
     }
 
     public static IReadOnlyList<string> ParseEncoderIds(string encodersOutput)
