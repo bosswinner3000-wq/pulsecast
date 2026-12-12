@@ -21,9 +21,3 @@ Hide the operator form behind a short first-run and a Basic / Advanced settings 
 - Local recording currently shares one FFmpeg process with publish (coupled failure). Independent record-during-outage is later.
 - Hardware encode and Dell soak matrices remain PulseCast Dev / evidence owners — build-only pass.
 - Default window clipping: settings card AutoScroll + Shown nudge retained from 1.3 layout fix.
-
-## Duo fix round (Auto encoder)
-- Runtime lavfi encode probe before HW is Available; launch fallback to libx264 when soft.Available
-- Blank/unknown saved encoder ? x264 (explicit Auto preserved)
-- AdvertisedLabels wired into encoder combo after Shown probe
-- AvSkew: relative luma/1 kHz detection + FlashBeep `--fullscreen`

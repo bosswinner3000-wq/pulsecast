@@ -46,6 +46,8 @@ public class MainForm : Form
     private readonly Label _footerLabel = new();
     private readonly Button _startButton = new();
     private readonly Button _stopButton = new();
+    private readonly Button _stepDownButton = new();
+    private readonly Label _healthStatus = new();
     private TextBox _urlBox = null!;
     private TextBox _keyBox = null!;
     private ComboBox _encoderBox = null!;
@@ -117,6 +119,7 @@ public class MainForm : Form
         LoadPreferencesIntoUi();
         WireValidation();
         _streamService.StatusChanged += OnStreamStatusChanged;
+        _streamService.HealthChanged += OnHealthChanged;
         FormClosing += OnFormClosingStopStream;
 
         ApplyTheme();
@@ -344,6 +347,7 @@ public class MainForm : Form
         {
             FormClosing -= OnFormClosingStopStream;
             _streamService.StatusChanged -= OnStreamStatusChanged;
+            _streamService.HealthChanged -= OnHealthChanged;
             foreach (var font in _fontCache.Values)
             {
                 font.Dispose();
@@ -960,13 +964,15 @@ public class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 5,
+            RowCount = 7,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -994,11 +1000,23 @@ public class MainForm : Form
         _sessionStatus.AccessibleDescription = "Shows lifecycle state without echoing destinations or stream keys.";
         layout.Controls.Add(_sessionStatus, 0, 2);
 
+        _healthStatus.Text = string.Empty;
+        _healthStatus.Name = "healthStatusLabel";
+        _healthStatus.AutoSize = true;
+        _healthStatus.UseMnemonic = false;
+        _healthStatus.TabStop = false;
+        _healthStatus.Tag = "accent";
+        _healthStatus.Font = GetCachedFont(8F, bold: true);
+        _healthStatus.Margin = new Padding(0, 0, 0, 4);
+        _healthStatus.AccessibleName = "Stream health";
+        _healthStatus.AccessibleDescription = "Plain-words overload or dropped-frame warning while live.";
+        layout.Controls.Add(_healthStatus, 0, 3);
+
         var buttons = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
-            WrapContents = false,
+            WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight,
             Margin = new Padding(0, 0, 0, 4),
             Padding = new Padding(0),
@@ -1022,15 +1040,30 @@ public class MainForm : Form
         _stopButton.AutoSize = true;
         _stopButton.MinimumSize = new Size(82, 38);
         _stopButton.Enabled = false;
-        _stopButton.Margin = new Padding(0);
+        _stopButton.Margin = new Padding(0, 0, 8, 0);
         _stopButton.TabIndex = 1;
         _stopButton.AccessibleName = "Stop stream";
         _stopButton.AccessibleDescription = "Stops the stream service. Stop is idempotent.";
         _stopButton.Click += async (_, _) => await StopStreamAsync();
 
+        _stepDownButton.Text = "Lower video quality";
+        _stepDownButton.Name = "stepDownVideoQualityButton";
+        _stepDownButton.Tag = "secondary";
+        _stepDownButton.AutoSize = true;
+        _stepDownButton.MinimumSize = new Size(160, 38);
+        _stepDownButton.Enabled = false;
+        _stepDownButton.Visible = false;
+        _stepDownButton.Margin = new Padding(0);
+        _stepDownButton.TabIndex = 2;
+        _stepDownButton.AccessibleName = "Lower video quality";
+        _stepDownButton.AccessibleDescription =
+            "One-click step down of Video quality after an overload warning. Never changes quality silently.";
+        _stepDownButton.Click += (_, _) => ApplyStepDownFromUi();
+
         buttons.Controls.Add(_startButton);
         buttons.Controls.Add(_stopButton);
-        layout.Controls.Add(buttons, 0, 3);
+        buttons.Controls.Add(_stepDownButton);
+        layout.Controls.Add(buttons, 0, 4);
 
         _footerLabel.Text = "Non-secret preferences are saved; stream keys are never written to disk.";
         _footerLabel.AutoSize = true;
@@ -1039,7 +1072,7 @@ public class MainForm : Form
         _footerLabel.Tag = "muted";
         _footerLabel.Font = GetCachedFont(8F, bold: false);
         _footerLabel.Margin = new Padding(0, 2, 0, 0);
-        layout.Controls.Add(_footerLabel, 0, 4);
+        layout.Controls.Add(_footerLabel, 0, 5);
 
         card.Controls.Add(layout);
         return card;
@@ -1360,6 +1393,37 @@ public class MainForm : Form
         ApplyStatusToUi(status, _keyBox.Text);
     }
 
+    private void OnHealthChanged(StreamHealthWarning warning)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            BeginInvoke(() => OnHealthChanged(warning));
+            return;
+        }
+
+        _healthStatus.Text = warning.PlainStatus + " Next: " + warning.SuggestedAction + ".";
+        _stepDownButton.Visible = true;
+        _stepDownButton.Enabled = _streamService.Status == StreamStatus.Running;
+        _activityLabel.Text = warning.PlainStatus;
+    }
+
+    private void ApplyStepDownFromUi()
+    {
+        var current = (int)_bitrateBox.Value;
+        var result = _streamService.ApplyVideoQualityStepDown(current);
+        _bitrateBox.Value = Math.Clamp(
+            result.NewBitrateKbps,
+            StreamConfigValidator.MinBitrateKbps,
+            StreamConfigValidator.MaxBitrateKbps);
+        _healthStatus.Text = result.Explanation;
+        _stepDownButton.Enabled = false;
+        _activityLabel.Text = result.Explanation;
+        // Honest: bitrate change applies to the next publish/republish; live FFmpeg keeps prior -b:v.
+        _footerLabel.Text =
+            "Video quality stepped down for the next reconnect or Go live. Live bitrate is not rewritten mid-encode.";
+    }
+
     private void ApplyStatusToUi(StreamStatus status, string? streamKey)
     {
         var failure = DiagnosticRedactor.Redact(_streamService.LastFailure, streamKey);
@@ -1378,6 +1442,38 @@ public class MainForm : Form
         var busy = status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
         SetEditingEnabled(!busy);
         _stopButton.Enabled = busy || status == StreamStatus.Failed;
+        if (status is StreamStatus.Stopped or StreamStatus.Failed or StreamStatus.Starting)
+        {
+            if (status is StreamStatus.Stopped or StreamStatus.Failed)
+            {
+                var summary = _streamService.LastPostStreamSummary;
+                if (!string.IsNullOrWhiteSpace(summary) &&
+                    !summary.StartsWith("No overload", StringComparison.OrdinalIgnoreCase))
+                {
+                    _activityLabel.Text = summary;
+                }
+
+                _stepDownButton.Visible = false;
+                _stepDownButton.Enabled = false;
+                if (status == StreamStatus.Stopped && string.IsNullOrWhiteSpace(_healthStatus.Text))
+                {
+                    _healthStatus.Text = string.Empty;
+                }
+            }
+            else
+            {
+                _healthStatus.Text = string.Empty;
+                _stepDownButton.Visible = false;
+                _stepDownButton.Enabled = false;
+            }
+        }
+        else if (status == StreamStatus.Running && _streamService.LastHealthWarning is { } warning)
+        {
+            _healthStatus.Text = warning.PlainStatus + " Next: " + warning.SuggestedAction + ".";
+            _stepDownButton.Visible = true;
+            _stepDownButton.Enabled = true;
+        }
+
         if (!busy)
         {
             RefreshValidation();

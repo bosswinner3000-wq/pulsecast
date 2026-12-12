@@ -23,6 +23,7 @@ public sealed class StreamService : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Func<ProcessStartInfo, Process> _processFactory;
     private readonly FfmpegProgressParser _progressParser = new();
+    private StreamHealthMonitor _healthMonitor = new();
     private Process? _process;
     private CancellationTokenSource? _sessionCts;
     private Task? _stdoutDrainTask;
@@ -52,6 +53,12 @@ public sealed class StreamService : IAsyncDisposable
         {
             LastProgress = snapshot;
             ProgressChanged?.Invoke(snapshot);
+            var warning = _healthMonitor.Observe(snapshot);
+            if (warning is not null)
+            {
+                LastHealthWarning = warning;
+                HealthChanged?.Invoke(warning);
+            }
         };
     }
 
@@ -85,6 +92,12 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>When false, unavailable manual HW encoders fail instead of falling back to x264.</summary>
     public bool AllowEncoderFallback { get; set; } = true;
 
+    /// <summary>Latest plain-words overload / drop warning while live (1.6).</summary>
+    public StreamHealthWarning? LastHealthWarning { get; private set; }
+
+    /// <summary>Post-stream health summary (keys/destinations never included).</summary>
+    public string LastPostStreamSummary { get; private set; } = string.Empty;
+
     public string FfmpegPath { get; set; } = "ffmpeg";
 
     public string LaunchArgumentsRedacted { get; private set; } = string.Empty;
@@ -106,6 +119,27 @@ public sealed class StreamService : IAsyncDisposable
     public event Action<StreamStatus>? StatusChanged;
 
     public event Action<FfmpegProgressSnapshot>? ProgressChanged;
+
+    public event Action<StreamHealthWarning>? HealthChanged;
+
+    /// <summary>
+    /// One-click Video quality step-down. Never called automatically — UI must invoke after a warning.
+    /// </summary>
+    public StepDownResult ApplyVideoQualityStepDown(int currentBitrateKbps)
+    {
+        var result = _healthMonitor.ApplyStepDown(
+            currentBitrateKbps,
+            Validation.StreamConfigValidator.MinBitrateKbps);
+        LastHealthWarning = null;
+        if (_activeConfig is not null)
+        {
+            _activeConfig.BitrateKbps = result.NewBitrateKbps;
+        }
+
+        return result;
+    }
+
+    public string BuildPostStreamSummary() => _healthMonitor.BuildPostStreamSummary();
 
     /// <summary>
     /// Starts publishing. For <see cref="CaptureInputKind.WindowsCapture"/>, pass a ready
@@ -165,6 +199,10 @@ public sealed class StreamService : IAsyncDisposable
             _rtmpRetryCount = 0;
             LastEncoderSelectionExplanation = null;
             LastEncoderSelection = null;
+            LastHealthWarning = null;
+            LastPostStreamSummary = string.Empty;
+            var targetFps = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30.0;
+            _healthMonitor = new StreamHealthMonitor(targetFps);
             lock (_stderrGate)
             {
                 _stderrCapture.Clear();
@@ -837,6 +875,7 @@ public sealed class StreamService : IAsyncDisposable
 
     private void ClearSessionLaunchState()
     {
+        LastPostStreamSummary = _healthMonitor.BuildPostStreamSummary();
         _sessionStreamKey = null;
         _activeConfig = null;
         _resolvedFfmpegPath = null;
