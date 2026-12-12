@@ -1,0 +1,15 @@
+# .NET generated output
+**/bin/
+**/obj/
+TestResults/
+
+# User/task workspace files (never commit dependencies or credentials)
+/.work/
+/inputs/
+/outputs/
+/artifacts/
+/migration/
+.vs/
+*.user
+*.suo
+**/pulsecast.json

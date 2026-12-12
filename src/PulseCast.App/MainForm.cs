@@ -1,0 +1,1155 @@
+using System.Drawing;
+using System.Windows.Forms;
+using PulseCast.App.Capture;
+using PulseCast.App.Capture.Wasapi;
+using PulseCast.App.Capture.Wgc;
+using PulseCast.App.Models;
+using PulseCast.App.Services;
+using PulseCast.App.Validation;
+using Windows.Graphics.Capture;
+
+namespace PulseCast.App;
+
+public class MainForm : Form
+{
+    private static readonly ThemeColors DarkTheme = new(
+        Background: Color.FromArgb(17, 24, 31),
+        Surface: Color.FromArgb(25, 35, 44),
+        Elevated: Color.FromArgb(33, 46, 57),
+        Foreground: Color.FromArgb(235, 242, 246),
+        Muted: Color.FromArgb(157, 174, 185),
+        Accent: Color.FromArgb(51, 211, 192),
+        AccentText: Color.FromArgb(8, 34, 35),
+        Input: Color.FromArgb(15, 23, 30),
+        Border: Color.FromArgb(54, 71, 83),
+        Preview: Color.FromArgb(11, 17, 22));
+
+    private static readonly ThemeColors LightTheme = new(
+        Background: Color.FromArgb(241, 246, 247),
+        Surface: Color.FromArgb(255, 255, 255),
+        Elevated: Color.FromArgb(232, 240, 242),
+        Foreground: Color.FromArgb(22, 39, 45),
+        Muted: Color.FromArgb(87, 107, 116),
+        Accent: Color.FromArgb(0, 126, 119),
+        AccentText: Color.FromArgb(255, 255, 255),
+        Input: Color.FromArgb(248, 251, 251),
+        Border: Color.FromArgb(205, 219, 222),
+        Preview: Color.FromArgb(232, 239, 241));
+
+    private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
+    private readonly StreamService _streamService = new();
+    private readonly TableLayoutPanel _root = new();
+    private readonly Button _themeButton = new();
+    private readonly Label _sessionStatus = new();
+    private readonly Label _activityLabel = new();
+    private readonly Label _sessionBadge = new();
+    private readonly Label _footerLabel = new();
+    private readonly Button _startButton = new();
+    private readonly Button _stopButton = new();
+    private TextBox _urlBox = null!;
+    private TextBox _keyBox = null!;
+    private ComboBox _encoderBox = null!;
+    private NumericUpDown _bitrateBox = null!;
+    private ComboBox _inputKindBox = null!;
+    private ComboBox _micBox = null!;
+    private ComboBox _loopbackBox = null!;
+    private Label _captureSourceLabel = null!;
+    private Button _pickSourceButton = null!;
+    private Button _privacyOffButton = null!;
+    private GraphicsCaptureItem? _selectedCaptureItem;
+    private string? _selectedCaptureName;
+    private bool _isLightTheme;
+    private bool _startRequested;
+    private int _uiGeneration;
+
+    public MainForm()
+    {
+        Text = "PulseCast";
+        StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new Size(880, 620);
+        AutoScroll = true;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = GetCachedFont(9F, bold: false);
+        DoubleBuffered = true;
+        BackColor = DarkTheme.Background;
+        ForeColor = DarkTheme.Foreground;
+        ClampInitialSizeToWorkingArea(new Size(1100, 760));
+
+        _root.Dock = DockStyle.Fill;
+        _root.BackColor = DarkTheme.Background;
+        _root.Padding = new Padding(22);
+        _root.ColumnCount = 1;
+        _root.RowCount = 4;
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64F));
+        // Prefer workspace height on short laptop working areas (e.g. 1280×720) so
+        // STREAM SETTINGS can show Pick without hunting for a scrollbar; AutoScroll
+        // still covers leftover mic/loopback rows.
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 22F));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 62F));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 16F));
+        _root.Tag = "background";
+
+        _root.Controls.Add(BuildHeader(), 0, 0);
+        _root.Controls.Add(BuildPreviewCard(), 0, 1);
+        _root.Controls.Add(BuildWorkspace(), 0, 2);
+        _root.Controls.Add(BuildActivityCard(), 0, 3);
+        Controls.Add(_root);
+
+        LoadPreferencesIntoUi();
+        WireValidation();
+        _streamService.StatusChanged += OnStreamStatusChanged;
+        FormClosing += OnFormClosingStopStream;
+
+        ApplyTheme();
+        RefreshValidation();
+        Shown += OnShownEnsurePickVisible;
+    }
+
+    private void OnShownEnsurePickVisible(object? sender, EventArgs e)
+    {
+        Shown -= OnShownEnsurePickVisible;
+        EnsurePickButtonVisibleInSettingsCard();
+    }
+
+    /// <summary>
+    /// On short laptop heights the settings card scrolls; nudge just enough so
+    /// Pick display / window is on-screen without jumping to the bottom.
+    /// </summary>
+    private void EnsurePickButtonVisibleInSettingsCard()
+    {
+        if (_pickSourceButton is null || _pickSourceButton.Parent?.Parent is not Panel card || !card.AutoScroll)
+        {
+            return;
+        }
+
+        card.PerformLayout();
+        var pickInCard = card.RectangleToClient(_pickSourceButton.RectangleToScreen(_pickSourceButton.ClientRectangle));
+        if (pickInCard.Bottom <= card.ClientSize.Height && pickInCard.Top >= 0)
+        {
+            return;
+        }
+
+        var overflow = pickInCard.Bottom - card.ClientSize.Height + 8;
+        if (overflow > 0)
+        {
+            card.AutoScrollPosition = new Point(0, overflow);
+        }
+    }
+
+    private bool _closeAfterStop;
+    private bool _stopInProgress;
+
+    private async void OnFormClosingStopStream(object? sender, FormClosingEventArgs e)
+    {
+        if (_closeAfterStop)
+        {
+            return;
+        }
+
+        // Always cancel while stop is in flight, including re-entrant X clicks.
+        e.Cancel = true;
+        if (_stopInProgress)
+        {
+            return;
+        }
+
+        _stopInProgress = true;
+        try
+        {
+            await _streamService.StopAsync().ConfigureAwait(true);
+        }
+        catch
+        {
+            // Best-effort cleanup on close.
+        }
+
+        _closeAfterStop = true;
+        if (!IsDisposed && IsHandleCreated)
+        {
+            BeginInvoke(Close);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            FormClosing -= OnFormClosingStopStream;
+            _streamService.StatusChanged -= OnStreamStatusChanged;
+            foreach (var font in _fontCache.Values)
+            {
+                font.Dispose();
+            }
+
+            _fontCache.Clear();
+            try
+            {
+                _streamService.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            catch
+            {
+                // Best-effort sync dispose so ffmpeg is not orphaned.
+            }
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void ClampInitialSizeToWorkingArea(Size preferred)
+    {
+        var work = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var width = Math.Min(preferred.Width, Math.Max(MinimumSize.Width, work.Width - 24));
+        var height = Math.Min(preferred.Height, Math.Max(MinimumSize.Height, work.Height - 24));
+        Size = new Size(width, height);
+    }
+
+    private Control BuildHeader()
+    {
+        var header = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            Margin = new Padding(0, 0, 0, 12),
+            BackColor = DarkTheme.Background,
+            Tag = "background"
+        };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22F));
+        header.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        var brand = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0),
+            Tag = "background"
+        };
+        brand.RowStyles.Add(new RowStyle(SizeType.Percent, 62F));
+        brand.RowStyles.Add(new RowStyle(SizeType.Percent, 38F));
+
+        var title = CreateLabel("PulseCast", "heading", 20F, bold: true);
+        title.Dock = DockStyle.Fill;
+        title.AutoSize = false;
+        title.AutoEllipsis = true;
+        title.TextAlign = ContentAlignment.MiddleLeft;
+        title.Margin = new Padding(0);
+        var subtitle = CreateLabel("NATIVE WINFORMS  ·  MILESTONE 1.3", "muted", 8F, bold: true);
+        subtitle.Dock = DockStyle.Fill;
+        subtitle.AutoSize = false;
+        subtitle.TextAlign = ContentAlignment.MiddleLeft;
+        subtitle.Margin = new Padding(1, 0, 0, 0);
+        brand.Controls.Add(title, 0, 0);
+        brand.Controls.Add(subtitle, 0, 1);
+
+        var note = CreateLabel("WGC + WASAPI · CPU bridge · ephemeral key", "accent", 9F, bold: true);
+        note.Dock = DockStyle.Fill;
+        note.AutoSize = false;
+        note.AutoEllipsis = true;
+        note.TextAlign = ContentAlignment.MiddleCenter;
+        note.Margin = new Padding(4, 0, 4, 0);
+
+        _themeButton.Text = "Use light theme";
+        _themeButton.Tag = "theme";
+        _themeButton.Name = "themeButton";
+        _themeButton.AccessibleName = "Switch color theme";
+        _themeButton.AccessibleDescription = "Switch between dark and light appearance.";
+        _themeButton.AutoSize = true;
+        _themeButton.MinimumSize = new Size(150, 36);
+        _themeButton.Anchor = AnchorStyles.Right | AnchorStyles.Top;
+        _themeButton.Margin = new Padding(0, 4, 0, 0);
+        _themeButton.TabIndex = 0;
+        _themeButton.Click += (_, _) =>
+        {
+            _isLightTheme = !_isLightTheme;
+            _themeButton.Text = _isLightTheme ? "Use dark theme" : "Use light theme";
+            ApplyTheme();
+        };
+
+        header.Controls.Add(brand, 0, 0);
+        header.Controls.Add(note, 1, 0);
+        header.Controls.Add(_themeButton, 2, 0);
+        return header;
+    }
+
+    private Control BuildPreviewCard()
+    {
+        var card = CreateCardPanel();
+        card.Margin = new Padding(0, 0, 0, 14);
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Tag = "surface"
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        var header = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0),
+            Tag = "surface"
+        };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+
+        var sectionTitle = CreateLabel("PREVIEW", "muted", 9F, bold: true);
+        sectionTitle.Dock = DockStyle.Fill;
+        sectionTitle.AutoSize = false;
+        sectionTitle.TextAlign = ContentAlignment.MiddleLeft;
+        sectionTitle.Margin = new Padding(0);
+
+        var availability = CreateLabel("NOT CONNECTED IN 1.1", "muted", 8F, bold: true);
+        availability.Dock = DockStyle.Fill;
+        availability.AutoSize = false;
+        availability.TextAlign = ContentAlignment.MiddleRight;
+        availability.Margin = new Padding(0);
+
+        header.Controls.Add(sectionTitle, 0, 0);
+        header.Controls.Add(availability, 1, 0);
+
+        var previewSurface = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 10, 0, 0),
+            Padding = new Padding(18),
+            Tag = "preview",
+            AccessibleName = "Unavailable video preview",
+            AccessibleDescription = "Preview remains unavailable until Milestone 1.2 receiver-verified streaming."
+        };
+        var previewMessage = CreateLabel(
+            "No live preview compositor in 1.3.\r\nPick a display/window, then Start with Windows Capture.",
+            "muted",
+            11F);
+        previewMessage.Dock = DockStyle.Fill;
+        previewMessage.AutoSize = false;
+        previewMessage.TextAlign = ContentAlignment.MiddleCenter;
+        previewMessage.Margin = new Padding(0);
+        previewSurface.Controls.Add(previewMessage);
+
+        layout.Controls.Add(header, 0, 0);
+        layout.Controls.Add(previewSurface, 0, 1);
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private Control BuildWorkspace()
+    {
+        var workspace = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, 0, 0, 14),
+            Tag = "background"
+        };
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
+        workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        var settings = BuildSettingsCard();
+        settings.Margin = new Padding(0, 0, 8, 0);
+        var session = BuildSessionCard();
+        session.Margin = new Padding(8, 0, 0, 0);
+
+        workspace.Controls.Add(settings, 0, 0);
+        workspace.Controls.Add(session, 1, 0);
+        return workspace;
+    }
+
+    private Control BuildSettingsCard()
+    {
+        var card = CreateCardPanel();
+        // Lower AutoSize rows (Pick, Privacy off, mic/loopback) overflow on short
+        // workspace heights; allow in-card scroll instead of silent clipping.
+        card.AutoScroll = true;
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 14,
+            Tag = "surface"
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+        for (var row = 0; row < 14; row++)
+        {
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
+
+        var title = CreateLabel("STREAM SETTINGS", "heading", 9F, bold: true);
+        title.Margin = new Padding(0, 0, 0, 7);
+        layout.Controls.Add(title, 0, 0);
+        layout.SetColumnSpan(title, 2);
+
+        var urlLabel = CreateLabel("RTMP / RTMPS URL", "muted", 8F, bold: true);
+        urlLabel.Margin = new Padding(0, 2, 0, 3);
+        layout.Controls.Add(urlLabel, 0, 1);
+        layout.SetColumnSpan(urlLabel, 2);
+
+        _urlBox = new TextBox
+        {
+            Name = "serverUrlTextBox",
+            Text = "rtmp://localhost/live",
+            Dock = DockStyle.Fill,
+            Height = 30,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "input",
+            TabIndex = 0,
+            AccessibleName = "RTMP or RTMPS URL",
+            AccessibleDescription = "Enter the destination URL. Stream keys stay ephemeral and are not persisted."
+        };
+        layout.Controls.Add(_urlBox, 0, 2);
+        layout.SetColumnSpan(_urlBox, 2);
+
+        var keyLabel = CreateLabel("STREAM KEY (NOT SAVED)", "muted", 8F, bold: true);
+        keyLabel.Margin = new Padding(0, 2, 0, 3);
+        layout.Controls.Add(keyLabel, 0, 3);
+        layout.SetColumnSpan(keyLabel, 2);
+
+        _keyBox = new TextBox
+        {
+            Name = "streamKeyTextBox",
+            UseSystemPasswordChar = true,
+            Dock = DockStyle.Fill,
+            Height = 30,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "input",
+            TabIndex = 1,
+            AccessibleName = "Stream key, masked",
+            AccessibleDescription = "The stream key remains masked, is never persisted, and is never shown in status text."
+        };
+        layout.Controls.Add(_keyBox, 0, 4);
+        layout.SetColumnSpan(_keyBox, 2);
+
+        var encoderLabel = CreateLabel("ENCODER", "muted", 8F, bold: true);
+        encoderLabel.Margin = new Padding(0, 2, 8, 3);
+        var bitrateLabel = CreateLabel("BITRATE (KBPS)", "muted", 8F, bold: true);
+        bitrateLabel.Margin = new Padding(0, 2, 0, 3);
+        layout.Controls.Add(encoderLabel, 0, 5);
+        layout.Controls.Add(bitrateLabel, 1, 5);
+
+        _encoderBox = new ComboBox
+        {
+            Name = "encoderComboBox",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0, 0, 8, 0),
+            Tag = "input",
+            TabIndex = 2,
+            AccessibleName = "Encoder",
+            AccessibleDescription = "Select NVENC, QSV, AMF, or x264."
+        };
+        _encoderBox.Items.AddRange(new object[] { "NVENC", "QSV", "AMF", "x264" });
+        _encoderBox.SelectedIndex = 3;
+
+        _bitrateBox = new NumericUpDown
+        {
+            Name = "bitrateNumericUpDown",
+            Dock = DockStyle.Fill,
+            Minimum = StreamConfigValidator.MinBitrateKbps,
+            Maximum = StreamConfigValidator.MaxBitrateKbps,
+            Value = 6000,
+            ThousandsSeparator = true,
+            TextAlign = HorizontalAlignment.Right,
+            Margin = new Padding(0),
+            Tag = "input",
+            TabIndex = 3,
+            AccessibleName = "Bitrate in kilobits per second",
+            AccessibleDescription = "Choose a bitrate from 500 through 50,000 kilobits per second."
+        };
+        layout.Controls.Add(_encoderBox, 0, 6);
+        layout.Controls.Add(_bitrateBox, 1, 6);
+
+        var inputLabel = CreateLabel("INPUT", "muted", 8F, bold: true);
+        inputLabel.Margin = new Padding(0, 8, 0, 3);
+        layout.Controls.Add(inputLabel, 0, 7);
+        layout.SetColumnSpan(inputLabel, 2);
+
+        _inputKindBox = new ComboBox
+        {
+            Name = "inputKindComboBox",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "input",
+            AccessibleName = "Input kind",
+            AccessibleDescription = "Synthetic lavfi test pattern or Windows Graphics Capture with WASAPI audio."
+        };
+        _inputKindBox.Items.AddRange(new object[] { "Synthetic (lavfi)", "Windows Capture (WGC)" });
+        _inputKindBox.SelectedIndex = 0;
+        _inputKindBox.SelectedIndexChanged += (_, _) => RefreshValidation();
+        layout.Controls.Add(_inputKindBox, 0, 8);
+        layout.SetColumnSpan(_inputKindBox, 2);
+
+        _captureSourceLabel = CreateLabel("Capture source: (none)", "muted", 8F, bold: false);
+        _captureSourceLabel.Margin = new Padding(0, 2, 0, 3);
+        layout.Controls.Add(_captureSourceLabel, 0, 9);
+        layout.SetColumnSpan(_captureSourceLabel, 2);
+
+        _pickSourceButton = new Button
+        {
+            Text = "Pick display / window",
+            Name = "pickCaptureSourceButton",
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(160, 32),
+            Margin = new Padding(0, 0, 8, 5),
+            AccessibleName = "Pick capture source",
+            AccessibleDescription = "Opens the Windows Graphics Capture picker. Cancel and deny are handled explicitly."
+        };
+        _pickSourceButton.Click += async (_, _) => await PickCaptureSourceAsync();
+        layout.Controls.Add(_pickSourceButton, 0, 10);
+
+        _privacyOffButton = new Button
+        {
+            Text = "Privacy off",
+            Name = "privacyOffButton",
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(120, 32),
+            Margin = new Padding(0, 0, 0, 5),
+            AccessibleName = "Privacy off",
+            AccessibleDescription = "Immediately stops admitting capture samples and flushes bounded queues."
+        };
+        _privacyOffButton.Click += (_, _) =>
+        {
+            _streamService.PrivacyOff();
+            _activityLabel.Text = "Privacy off — capture queues flushed."
+                + (string.IsNullOrWhiteSpace(_streamService.LastCaptureBridgeSummary)
+                    ? string.Empty
+                    : " " + _streamService.LastCaptureBridgeSummary);
+        };
+        layout.Controls.Add(_privacyOffButton, 1, 10);
+
+        var micLabel = CreateLabel("MICROPHONE", "muted", 8F, bold: true);
+        micLabel.Margin = new Padding(0, 2, 8, 3);
+        var loopLabel = CreateLabel("DESKTOP AUDIO", "muted", 8F, bold: true);
+        loopLabel.Margin = new Padding(0, 2, 0, 3);
+        layout.Controls.Add(micLabel, 0, 11);
+        layout.Controls.Add(loopLabel, 1, 11);
+
+        _micBox = new ComboBox
+        {
+            Name = "microphoneComboBox",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0, 0, 8, 0),
+            Tag = "input",
+            AccessibleName = "Microphone"
+        };
+        _loopbackBox = new ComboBox
+        {
+            Name = "loopbackComboBox",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0),
+            Tag = "input",
+            AccessibleName = "Desktop audio loopback"
+        };
+        PopulateAudioEndpoints();
+        layout.Controls.Add(_micBox, 0, 12);
+        layout.Controls.Add(_loopbackBox, 1, 12);
+
+        var wgcStatus = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
+        wgcStatus.Margin = new Padding(0, 6, 0, 0);
+        layout.Controls.Add(wgcStatus, 0, 13);
+        layout.SetColumnSpan(wgcStatus, 2);
+
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private void PopulateAudioEndpoints()
+    {
+        _micBox.Items.Clear();
+        _loopbackBox.Items.Clear();
+        _micBox.Items.Add(new EndpointItem(WasapiEndpointEnumerator.DefaultMicrophoneId, "Default microphone"));
+        _loopbackBox.Items.Add(new EndpointItem(WasapiEndpointEnumerator.DefaultLoopbackId, "Default desktop audio"));
+
+        try
+        {
+            foreach (var mic in WasapiEndpointEnumerator.EnumerateMicrophones())
+            {
+                _micBox.Items.Add(new EndpointItem(mic.Id, mic.IsDefault ? $"{mic.Name} (default)" : mic.Name));
+            }
+
+            foreach (var loop in WasapiEndpointEnumerator.EnumerateLoopbackRenderDevices())
+            {
+                _loopbackBox.Items.Add(new EndpointItem(loop.Id, loop.IsDefault ? $"{loop.Name} (default)" : loop.Name));
+            }
+        }
+        catch
+        {
+            // Enumeration failure leaves defaults only.
+        }
+
+        _micBox.SelectedIndex = 0;
+        _loopbackBox.SelectedIndex = 0;
+    }
+
+    private async Task PickCaptureSourceAsync()
+    {
+        if (!WgcCapability.IsSupported())
+        {
+            _activityLabel.Text = WgcCapability.Describe();
+            _selectedCaptureItem = null;
+            _selectedCaptureName = null;
+            _captureSourceLabel.Text = "Capture source: unsupported";
+            RefreshValidation();
+            return;
+        }
+
+        var (selection, item) = await WgcSourcePicker.PickItemAsync(Handle).ConfigureAwait(true);
+        switch (selection.Outcome)
+        {
+            case CaptureSelectionOutcome.Selected when item is not null:
+                _selectedCaptureItem = item;
+                _selectedCaptureName = selection.DisplayName;
+                _captureSourceLabel.Text = "Capture source: " + selection.DisplayName;
+                _activityLabel.Text = selection.Detail ?? "Source selected.";
+                break;
+            case CaptureSelectionOutcome.Canceled:
+                _activityLabel.Text = selection.Detail ?? "Picker canceled.";
+                break;
+            case CaptureSelectionOutcome.Denied:
+                _selectedCaptureItem = null;
+                _selectedCaptureName = null;
+                _captureSourceLabel.Text = "Capture source: denied";
+                _activityLabel.Text = selection.Detail ?? "Capture access denied.";
+                break;
+            default:
+                _selectedCaptureItem = null;
+                _selectedCaptureName = null;
+                _captureSourceLabel.Text = "Capture source: unsupported";
+                _activityLabel.Text = selection.Detail ?? WgcCapability.Describe();
+                break;
+        }
+
+        RefreshValidation();
+    }
+
+    private sealed record EndpointItem(string Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private Control BuildSessionCard()
+    {
+        var card = CreateCardPanel();
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 5,
+            Tag = "surface"
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var title = CreateLabel("SESSION", "heading", 9F, bold: true);
+        title.Margin = new Padding(0, 0, 0, 5);
+        layout.Controls.Add(title, 0, 0);
+
+        _sessionBadge.Text = "SERVICE WIRED · KEY EPHEMERAL";
+        _sessionBadge.Name = "sessionBadgeLabel";
+        _sessionBadge.AutoSize = true;
+        _sessionBadge.UseMnemonic = false;
+        _sessionBadge.TabStop = false;
+        _sessionBadge.Tag = "accent";
+        _sessionBadge.Font = GetCachedFont(8F, bold: true);
+        _sessionBadge.Margin = new Padding(0, 0, 0, 5);
+        layout.Controls.Add(_sessionBadge, 0, 1);
+
+        _sessionStatus.Text = "Ready — enter a stream key to start.";
+        _sessionStatus.Name = "sessionStatusLabel";
+        _sessionStatus.Dock = DockStyle.Fill;
+        _sessionStatus.AutoSize = false;
+        _sessionStatus.TextAlign = ContentAlignment.MiddleLeft;
+        _sessionStatus.Margin = new Padding(0, 0, 0, 6);
+        _sessionStatus.AccessibleName = "Session status";
+        _sessionStatus.AccessibleDescription = "Shows lifecycle state without echoing destinations or stream keys.";
+        layout.Controls.Add(_sessionStatus, 0, 2);
+
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = new Padding(0, 0, 0, 4),
+            Padding = new Padding(0),
+            Tag = "surface"
+        };
+
+        _startButton.Text = "Start Stream";
+        _startButton.Name = "startStreamButton";
+        _startButton.Tag = "primary";
+        _startButton.AutoSize = true;
+        _startButton.MinimumSize = new Size(142, 38);
+        _startButton.Margin = new Padding(0, 0, 8, 0);
+        _startButton.TabIndex = 0;
+        _startButton.AccessibleName = "Start stream";
+        _startButton.AccessibleDescription = "Validates inputs and starts the async stream service.";
+        _startButton.Click += async (_, _) => await StartStreamAsync();
+
+        _stopButton.Text = "Stop";
+        _stopButton.Name = "stopStreamButton";
+        _stopButton.Tag = "secondary";
+        _stopButton.AutoSize = true;
+        _stopButton.MinimumSize = new Size(82, 38);
+        _stopButton.Enabled = false;
+        _stopButton.Margin = new Padding(0);
+        _stopButton.TabIndex = 1;
+        _stopButton.AccessibleName = "Stop stream";
+        _stopButton.AccessibleDescription = "Stops the stream service. Stop is idempotent.";
+        _stopButton.Click += async (_, _) => await StopStreamAsync();
+
+        buttons.Controls.Add(_startButton);
+        buttons.Controls.Add(_stopButton);
+        layout.Controls.Add(buttons, 0, 3);
+
+        _footerLabel.Text = "Non-secret preferences are saved; stream keys are never written to disk.";
+        _footerLabel.AutoSize = true;
+        _footerLabel.UseMnemonic = false;
+        _footerLabel.TabStop = false;
+        _footerLabel.Tag = "muted";
+        _footerLabel.Font = GetCachedFont(8F, bold: false);
+        _footerLabel.Margin = new Padding(0, 2, 0, 0);
+        layout.Controls.Add(_footerLabel, 0, 4);
+
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private Control BuildActivityCard()
+    {
+        var card = CreateCardPanel();
+        card.Padding = new Padding(16, 12, 16, 12);
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Tag = "surface"
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        var title = CreateLabel("ACTIVITY", "heading", 8F, bold: true);
+        title.Margin = new Padding(0);
+
+        _activityLabel.Text = "No activity yet.";
+        _activityLabel.Name = "activityLabel";
+        _activityLabel.Dock = DockStyle.Fill;
+        _activityLabel.AutoSize = false;
+        _activityLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _activityLabel.Margin = new Padding(0);
+        _activityLabel.Tag = "muted";
+        _activityLabel.Font = GetCachedFont(8F, bold: false);
+        _activityLabel.AccessibleName = "Activity area";
+
+        layout.Controls.Add(title, 0, 0);
+        layout.Controls.Add(_activityLabel, 0, 1);
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private void LoadPreferencesIntoUi()
+    {
+        var preferences = ConfigurationService.Load();
+        _urlBox.Text = string.IsNullOrWhiteSpace(preferences.ServerUrl)
+            ? "rtmp://localhost/live"
+            : preferences.ServerUrl;
+
+        var encoder = preferences.Encoder ?? string.Empty;
+        var encoderIndex = -1;
+        for (var i = 0; i < _encoderBox.Items.Count; i++)
+        {
+            if (string.Equals(_encoderBox.Items[i]?.ToString(), encoder, StringComparison.OrdinalIgnoreCase))
+            {
+                encoderIndex = i;
+                break;
+            }
+        }
+
+        _encoderBox.SelectedIndex = encoderIndex >= 0 ? encoderIndex : 3;
+
+        var bitrate = preferences.BitrateKbps;
+        if (bitrate < StreamConfigValidator.MinBitrateKbps) bitrate = StreamConfigValidator.MinBitrateKbps;
+        if (bitrate > StreamConfigValidator.MaxBitrateKbps) bitrate = StreamConfigValidator.MaxBitrateKbps;
+        _bitrateBox.Value = bitrate;
+
+        if (preferences.LastSavedUtc is { } saved)
+        {
+            _activityLabel.Text = $"Loaded non-secret preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
+        }
+    }
+
+    private void WireValidation()
+    {
+        _urlBox.TextChanged += (_, _) => RefreshValidation();
+        _keyBox.TextChanged += (_, _) => RefreshValidation();
+        _encoderBox.SelectedIndexChanged += (_, _) => RefreshValidation();
+        _bitrateBox.ValueChanged += (_, _) => RefreshValidation();
+    }
+
+    private StreamConfig ReadConfigFromUi()
+    {
+        var mic = _micBox.SelectedItem as EndpointItem;
+        var loop = _loopbackBox.SelectedItem as EndpointItem;
+        var windowsCapture = _inputKindBox.SelectedIndex == 1;
+        return new StreamConfig
+        {
+            ServerUrl = _urlBox.Text.Trim(),
+            StreamKey = _keyBox.Text,
+            Encoder = _encoderBox.Text,
+            BitrateKbps = (int)_bitrateBox.Value,
+            InputKind = windowsCapture ? CaptureInputKind.WindowsCapture : CaptureInputKind.Synthetic,
+            CaptureSourceDisplayName = _selectedCaptureName,
+            MicrophoneDeviceId = mic?.Id,
+            LoopbackDeviceId = loop?.Id,
+            CaptureWidth = _selectedCaptureItem?.Size.Width > 0 ? _selectedCaptureItem.Size.Width : 1280,
+            CaptureHeight = _selectedCaptureItem?.Size.Height > 0 ? _selectedCaptureItem.Size.Height : 720
+        };
+    }
+
+    private void RefreshValidation()
+    {
+        if (_startRequested || _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting)
+        {
+            return;
+        }
+
+        var config = ReadConfigFromUi();
+        if (!StreamConfigValidator.TryValidate(config, out var problem))
+        {
+            _startButton.Enabled = false;
+            _sessionStatus.Text = problem!;
+            return;
+        }
+
+        if (config.InputKind == CaptureInputKind.WindowsCapture)
+        {
+            if (!WgcCapability.IsSupported())
+            {
+                _startButton.Enabled = false;
+                _sessionStatus.Text = WgcCapability.Describe();
+                return;
+            }
+
+            if (_selectedCaptureItem is null)
+            {
+                _startButton.Enabled = false;
+                _sessionStatus.Text = "Pick a display or window before starting Windows Capture.";
+                return;
+            }
+        }
+
+        _startButton.Enabled = true;
+        if (_streamService.Status == StreamStatus.Failed && !string.IsNullOrWhiteSpace(_streamService.LastFailure))
+        {
+            _sessionStatus.Text = DiagnosticRedactor.Redact(_streamService.LastFailure, config.StreamKey);
+        }
+        else
+        {
+            _sessionStatus.Text = "Ready";
+        }
+    }
+
+    private async Task StartStreamAsync()
+    {
+        var config = ReadConfigFromUi();
+        if (!StreamConfigValidator.TryValidate(config, out var problem))
+        {
+            _sessionStatus.Text = problem!;
+            _startButton.Enabled = false;
+            return;
+        }
+
+        if (_startRequested || _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting)
+        {
+            _sessionStatus.Text = "Stream is already starting or running.";
+            return;
+        }
+
+        CaptureSession? captureSession = null;
+        if (config.InputKind == CaptureInputKind.WindowsCapture)
+        {
+            if (_selectedCaptureItem is null)
+            {
+                _sessionStatus.Text = "Pick a display or window before starting Windows Capture.";
+                return;
+            }
+
+            try
+            {
+                captureSession = CaptureSessionFactory.Create(
+                    _selectedCaptureItem,
+                    config.MicrophoneDeviceId,
+                    config.LoopbackDeviceId);
+                config.CaptureWidth = Math.Max(1, _selectedCaptureItem.Size.Width);
+                config.CaptureHeight = Math.Max(1, _selectedCaptureItem.Size.Height);
+            }
+            catch (Exception ex)
+            {
+                _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, config.StreamKey);
+                return;
+            }
+        }
+
+        _startRequested = true;
+        var generation = ++_uiGeneration;
+        SetEditingEnabled(false);
+        _startButton.Enabled = false;
+        _stopButton.Enabled = true;
+        _sessionStatus.Text = "Starting…";
+        _activityLabel.Text = "Launch requested (arguments redacted).";
+
+        try
+        {
+            try
+            {
+                ConfigurationService.Save(config);
+            }
+            catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
+            {
+                // Preferences are non-essential; a read-only install dir must not block streaming.
+                _activityLabel.Text = "Could not save preferences; continuing with start.";
+            }
+
+            await _streamService.StartAsync(config, CancellationToken.None, captureSession, ownsCaptureSession: true)
+                .ConfigureAwait(true);
+            // Ownership transfers only while Starting/Running/Reconnecting; otherwise dispose locally.
+            if (_streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting)
+            {
+                captureSession = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (generation != _uiGeneration) return;
+            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, config.StreamKey);
+            _activityLabel.Text = "Start failed.";
+            SetEditingEnabled(true);
+            _stopButton.Enabled = false;
+            RefreshValidation();
+        }
+        finally
+        {
+            if (captureSession is not null)
+            {
+                try { await captureSession.DisposeAsync().ConfigureAwait(true); } catch { /* ignore */ }
+            }
+
+            _startRequested = false;
+        }
+
+        if (generation != _uiGeneration) return;
+
+        if (!string.IsNullOrWhiteSpace(_streamService.LaunchArgumentsRedacted))
+        {
+            _activityLabel.Text = "Launch args: " + _streamService.LaunchArgumentsRedacted;
+        }
+
+        ApplyStatusToUi(_streamService.Status, config.StreamKey);
+    }
+
+    private async Task StopStreamAsync()
+    {
+        var generation = ++_uiGeneration;
+        _stopButton.Enabled = false;
+        _sessionStatus.Text = "Stopping…";
+
+        try
+        {
+            await _streamService.StopAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            if (generation != _uiGeneration) return;
+            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, _keyBox.Text);
+        }
+
+        if (generation != _uiGeneration) return;
+        ApplyStatusToUi(StreamStatus.Stopped, _keyBox.Text);
+    }
+
+    private void OnStreamStatusChanged(StreamStatus status)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            BeginInvoke(() => OnStreamStatusChanged(status));
+            return;
+        }
+
+        ApplyStatusToUi(status, _keyBox.Text);
+    }
+
+    private void ApplyStatusToUi(StreamStatus status, string? streamKey)
+    {
+        var failure = DiagnosticRedactor.Redact(_streamService.LastFailure, streamKey);
+        _sessionStatus.Text = status switch
+        {
+            StreamStatus.Starting => "Starting…",
+            StreamStatus.Running => "Running"
+                + (string.IsNullOrWhiteSpace(_streamService.LastCaptureBridgeSummary)
+                    ? string.Empty
+                    : " · " + _streamService.LastCaptureBridgeSummary) + ".",
+            StreamStatus.Failed => string.IsNullOrWhiteSpace(failure) ? "Failed" : $"Failed: {failure}",
+            StreamStatus.Reconnecting => "Reconnecting…",
+            _ => "Stopped"
+        };
+
+        var busy = status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
+        SetEditingEnabled(!busy);
+        _stopButton.Enabled = busy || status == StreamStatus.Failed;
+        if (!busy)
+        {
+            RefreshValidation();
+        }
+    }
+
+    private void SetEditingEnabled(bool enabled)
+    {
+        _urlBox.Enabled = enabled;
+        _keyBox.Enabled = enabled;
+        _encoderBox.Enabled = enabled;
+        _bitrateBox.Enabled = enabled;
+        _inputKindBox.Enabled = enabled;
+        _micBox.Enabled = enabled;
+        _loopbackBox.Enabled = enabled;
+        _pickSourceButton.Enabled = enabled;
+    }
+
+    private void ApplyTheme()
+    {
+        var theme = _isLightTheme ? LightTheme : DarkTheme;
+        BackColor = theme.Background;
+        ForeColor = theme.Foreground;
+        ApplyThemeToControl(_root, theme);
+    }
+
+    private static void ApplyThemeToControl(Control control, ThemeColors theme)
+    {
+        var role = control.Tag as string;
+
+        if (control is Label label)
+        {
+            label.BackColor = Color.Transparent;
+            label.ForeColor = role switch
+            {
+                "muted" => theme.Muted,
+                "accent" => theme.Accent,
+                _ => theme.Foreground
+            };
+        }
+        else if (control is Button button)
+        {
+            button.UseVisualStyleBackColor = false;
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderColor = theme.Border;
+            button.FlatAppearance.BorderSize = role == "primary" ? 0 : 1;
+            button.BackColor = role == "primary" ? theme.Accent : theme.Elevated;
+            button.ForeColor = role == "primary" ? theme.AccentText : theme.Foreground;
+        }
+        else if (control is TextBox textBox)
+        {
+            textBox.BackColor = theme.Input;
+            textBox.ForeColor = theme.Foreground;
+        }
+        else if (control is ComboBox comboBox)
+        {
+            comboBox.BackColor = theme.Input;
+            comboBox.ForeColor = theme.Foreground;
+        }
+        else if (control is NumericUpDown numericUpDown)
+        {
+            numericUpDown.BackColor = theme.Input;
+            numericUpDown.ForeColor = theme.Foreground;
+        }
+        else if (control is Panel)
+        {
+            control.BackColor = role switch
+            {
+                "surface" => theme.Surface,
+                "elevated" => theme.Elevated,
+                "preview" => theme.Preview,
+                _ => theme.Background
+            };
+        }
+
+        foreach (Control child in control.Controls)
+        {
+            ApplyThemeToControl(child, theme);
+        }
+    }
+
+    private static Panel CreateCardPanel() => new()
+    {
+        Dock = DockStyle.Fill,
+        Padding = new Padding(18),
+        Tag = "surface",
+        AccessibleRole = AccessibleRole.Grouping
+    };
+
+    private Label CreateLabel(string text, string role, float size, bool bold = false) => new()
+    {
+        Text = text,
+        AutoSize = true,
+        UseMnemonic = false,
+        TabStop = false,
+        Tag = role,
+        Font = GetCachedFont(size, bold),
+        AccessibleName = text
+    };
+
+    private Font GetCachedFont(float size, bool bold)
+    {
+        var key = (size, bold);
+        if (_fontCache.TryGetValue(key, out var existing))
+        {
+            return existing;
+        }
+
+        var font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+        _fontCache[key] = font;
+        return font;
+    }
+
+    private sealed record ThemeColors(
+        Color Background,
+        Color Surface,
+        Color Elevated,
+        Color Foreground,
+        Color Muted,
+        Color Accent,
+        Color AccentText,
+        Color Input,
+        Color Border,
+        Color Preview);
+}

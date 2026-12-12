@@ -1,0 +1,121 @@
+# PulseCast Windows CI baseline.
+# Default runner: GitLab SaaS Windows (`saas-windows-medium-amd64`).
+# Restore Dell self-hosted: set CI/CD variable USE_SELF_HOSTED_WINDOWS=true
+# (project/group/MR) → tag `pulsecast-windows`. Or set WINDOWS_RUNNER_TAG directly.
+# GitLab hosted Windows runners are beta and use PowerShell, not a container image.
+# SDK 10.0.404 is provisioned per-job by scripts/Ensure-DotNet.ps1 (global.json pin).
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+
+stages:
+  - build
+
+variables:
+  # Default SaaS tag. Overridden to pulsecast-windows when USE_SELF_HOSTED_WINDOWS=true.
+  WINDOWS_RUNNER_TAG: "saas-windows-medium-amd64"
+
+windows-x64-build:
+  stage: build
+  tags:
+    - $WINDOWS_RUNNER_TAG
+  rules:
+    - if: '$USE_SELF_HOSTED_WINDOWS == "true"'
+      variables:
+        WINDOWS_RUNNER_TAG: "pulsecast-windows"
+    - when: on_success
+  timeout: 30 minutes
+  # Interruptible so superseded MR pipelines yield capacity; retry covers
+  # transient Windows SaaS provision/WinRM drops (empty-log system failures).
+  interruptible: true
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - api_failure
+      - job_execution_timeout
+
+  variables:
+    DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    DOTNET_NOLOGO: "1"
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  before_script:
+    - |
+      # Emit immediately so a real runner start never looks like a 0-byte drop.
+      Write-Host "PulseCast CI bootstrap"
+      Write-Host "CI job: $env:CI_JOB_NAME"
+      Write-Host "Runner: $env:CI_RUNNER_DESCRIPTION"
+      Write-Host "Commit: $env:CI_COMMIT_SHA"
+      Write-Host "Pipeline: $env:CI_PIPELINE_ID / Job: $env:CI_JOB_ID"
+      $ErrorActionPreference = "Stop"
+      . ./scripts/Ensure-DotNet.ps1
+
+  script:
+    - |
+      $ErrorActionPreference = "Stop"
+
+      dotnet --info
+      if ($LASTEXITCODE -ne 0) { throw "dotnet --info failed with exit code $LASTEXITCODE" }
+
+      Write-Host "Restoring..."
+      dotnet restore src/PulseCast.App/PulseCast.App.csproj -r win-x64 -p:Configuration=Release -p:SelfContained=false
+      if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed with exit code $LASTEXITCODE" }
+
+      Write-Host "Building Release..."
+      dotnet build src/PulseCast.App/PulseCast.App.csproj -c Release -r win-x64 -p:SelfContained=false --no-restore
+      if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE" }
+
+      $testProjects = @(Get-ChildItem -Path . -Recurse -Filter *.csproj |
+        Where-Object { Select-String -Path $_.FullName -Pattern "Microsoft.NET.Test.Sdk" -Quiet })
+      if ($testProjects.Count -eq 0) {
+        Write-Host "No test projects found; skipping dotnet test."
+      } else {
+        foreach ($project in $testProjects) {
+          Write-Host "Testing $($project.FullName)"
+          dotnet test $project.FullName -c Release
+          if ($LASTEXITCODE -ne 0) { throw "dotnet test failed for $($project.FullName) with exit code $LASTEXITCODE" }
+        }
+      }
+
+      # Test restore may rewrite project.assets.json without the win-x64 RID graph.
+      # Re-restore before RID publish so --no-restore stays valid.
+      Write-Host "Re-restoring for win-x64 publish..."
+      dotnet restore src/PulseCast.App/PulseCast.App.csproj -r win-x64 -p:Configuration=Release -p:SelfContained=false
+      if ($LASTEXITCODE -ne 0) { throw "dotnet restore (pre-publish) failed with exit code $LASTEXITCODE" }
+
+      Write-Host "Publishing win-x64..."
+      dotnet publish src/PulseCast.App/PulseCast.App.csproj -c Release -r win-x64 --self-contained false --no-restore -o artifacts/PulseCast
+      if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+
+      $publishedExe = Join-Path $PWD "artifacts/PulseCast/PulseCast.App.exe"
+      foreach ($file in @($publishedExe, "artifacts/PulseCast/PulseCast.App.dll", "artifacts/PulseCast/PulseCast.App.deps.json", "artifacts/PulseCast/PulseCast.App.runtimeconfig.json")) {
+        if (-not (Test-Path $file) -or (Get-Item $file).Length -eq 0) { throw "Required package file is missing or empty: $file" }
+      }
+      Write-Host "Published executable: $publishedExe"
+      Get-ChildItem artifacts/PulseCast | Select-Object Name, Length | Format-Table
+      Get-ChildItem artifacts/PulseCast -File | Get-FileHash -Algorithm SHA256 |
+        Select-Object @{Name="File"; Expression={Split-Path $_.Path -Leaf}}, Hash |
+        ConvertTo-Json | Set-Content -Encoding UTF8 artifacts/PulseCast/SHA256SUMS.json
+
+      Write-Host "Staging framework-dependent publish bundle for the #3 artifact pilot..."
+      dotnet publish src/PulseCast.App/PulseCast.App.csproj -c Release -r win-x64 --self-contained false --no-restore -o publish
+      if ($LASTEXITCODE -ne 0) { throw "dotnet publish to publish/ failed with exit code $LASTEXITCODE" }
+
+      Get-ChildItem publish -File -Exclude hashes.txt | Get-FileHash -Algorithm SHA256 |
+        Select-Object @{Name="File"; Expression={Split-Path $_.Path -Leaf}}, Hash |
+        Format-Table | Out-String -Width 200 | Set-Content -Encoding UTF8 publish/hashes.txt
+      if (-not (Test-Path publish/hashes.txt) -or (Get-Item publish/hashes.txt).Length -eq 0) {
+        throw "publish/hashes.txt is missing or empty"
+      }
+
+      Write-Host "publish/ SHA-256 listing:"
+      Get-Content publish/hashes.txt
+  artifacts:
+    name: "PulseCast-win-x64-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - artifacts/PulseCast/
+      - publish/
+    expire_in: 14 days

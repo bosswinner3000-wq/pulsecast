@@ -1,0 +1,94 @@
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace PulseCast.App.Services;
+
+/// <summary>
+/// Fail-closed redaction for diagnostics, status text, and launch argument summaries.
+/// When secrets are known they are masked; destination URLs are replaced wholesale.
+/// </summary>
+public static class DiagnosticRedactor
+{
+    public const string Mask = "***";
+    public const string DestinationMask = "[REDACTED_DESTINATION]";
+    public const string SafeFailureCode = "REDACTION_UNAVAILABLE";
+
+    private static readonly Regex RtmpUriPattern = new(
+        @"rtmps?://[^\s""']+",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public static string Redact(string? value, params string?[] secrets)
+    {
+        try
+        {
+            if (value is null) return string.Empty;
+            if (value.Length == 0) return value;
+
+            var result = value;
+            foreach (var secret in secrets)
+            {
+                if (string.IsNullOrEmpty(secret)) continue;
+                result = ReplaceAllOrdinal(result, secret, Mask);
+
+                var escaped = Uri.EscapeDataString(secret);
+                if (!string.Equals(escaped, secret, StringComparison.Ordinal))
+                {
+                    result = ReplaceAllOrdinal(result, escaped, Mask);
+                }
+            }
+
+            result = RtmpUriPattern.Replace(result, DestinationMask);
+            return result;
+        }
+        catch
+        {
+            return SafeFailureCode;
+        }
+    }
+
+    public static string RedactException(Exception? exception, params string?[] secrets)
+    {
+        try
+        {
+            if (exception is null) return string.Empty;
+
+            var builder = new StringBuilder();
+            for (var current = exception; current is not null; current = current.InnerException)
+            {
+                if (builder.Length > 0) builder.Append(" -> ");
+                builder.Append(current.GetType().Name);
+                builder.Append(": ");
+                builder.Append(Redact(current.Message, secrets));
+            }
+
+            return builder.ToString();
+        }
+        catch
+        {
+            return SafeFailureCode;
+        }
+    }
+
+    private static string ReplaceAllOrdinal(string input, string secret, string mask)
+    {
+        if (secret.Length == 0) return input;
+
+        var builder = new StringBuilder(input.Length);
+        var index = 0;
+        while (index < input.Length)
+        {
+            var match = input.IndexOf(secret, index, StringComparison.Ordinal);
+            if (match < 0)
+            {
+                builder.Append(input, index, input.Length - index);
+                break;
+            }
+
+            builder.Append(input, index, match - index);
+            builder.Append(mask);
+            index = match + secret.Length;
+        }
+
+        return builder.ToString();
+    }
+}

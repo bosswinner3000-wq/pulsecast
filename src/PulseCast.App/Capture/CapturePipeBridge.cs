@@ -1,0 +1,247 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+
+namespace PulseCast.App.Capture;
+
+/// <summary>
+/// Pumps queued CPU frames/samples into Windows named pipes for FFmpeg rawvideo/s16le inputs.
+/// Bridge is explicitly CPU-copy based; see <see cref="CopyAccounting"/>.
+/// </summary>
+public sealed class CapturePipeBridge : IAsyncDisposable
+{
+    private readonly CaptureSession _session;
+    private readonly string _pipeLeafVideo;
+    private readonly string _pipeLeafAudio;
+    private CancellationTokenSource? _cts;
+    private Task? _videoTask;
+    private Task? _audioTask;
+    private NamedPipeServerStream? _videoPipe;
+    private NamedPipeServerStream? _audioPipe;
+    private readonly CaptureFramePacer _pacer;
+
+    public CapturePipeBridge(CaptureSession session, int videoWidth, int videoHeight, double frameRate = 30)
+    {
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        if (videoWidth <= 0 || videoHeight <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(videoWidth));
+        }
+
+        VideoWidth = BgraScaler.EvenFloor(videoWidth);
+        VideoHeight = BgraScaler.EvenFloor(videoHeight);
+        _pacer = new CaptureFramePacer(frameRate);
+        var suffix = Guid.NewGuid().ToString("N");
+        _pipeLeafVideo = "pulsecast-v-" + suffix;
+        _pipeLeafAudio = "pulsecast-a-" + suffix;
+    }
+
+    public string VideoPipePath => @"\\.\pipe\" + _pipeLeafVideo;
+    public string AudioPipePath => @"\\.\pipe\" + _pipeLeafAudio;
+    public int VideoWidth { get; }
+    public int VideoHeight { get; }
+
+    /// <summary>Creates pipe servers and begins waiting for FFmpeg clients (non-blocking).</summary>
+    public void BeginAccept()
+    {
+        _cts = new CancellationTokenSource();
+        _videoPipe = new NamedPipeServerStream(
+            _pipeLeafVideo,
+            PipeDirection.Out,
+            1,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous);
+        _audioPipe = new NamedPipeServerStream(
+            _pipeLeafAudio,
+            PipeDirection.Out,
+            1,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous);
+
+        var token = _cts.Token;
+        // Start each pump as soon as its own pipe connects so FFmpeg can probe video
+        // without waiting for the audio pipe handshake.
+        _videoTask = Task.Run(async () =>
+        {
+            await _videoPipe.WaitForConnectionAsync(token).ConfigureAwait(false);
+            await PumpVideoAsync(token).ConfigureAwait(false);
+        }, CancellationToken.None);
+        _audioTask = Task.Run(async () =>
+        {
+            await _audioPipe.WaitForConnectionAsync(token).ConfigureAwait(false);
+            await PumpAudioAsync(token).ConfigureAwait(false);
+        }, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Waits until both pumps have either connected or failed, racing an optional early-exit signal.
+    /// </summary>
+    public async Task CompleteConnectAndPumpAsync(
+        TimeSpan timeout,
+        CancellationToken cancellationToken = default,
+        Task? failFast = null)
+    {
+        if (_videoTask is null || _audioTask is null)
+        {
+            throw new InvalidOperationException("BeginAccept must be called first.");
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts?.Token ?? CancellationToken.None);
+        linked.CancelAfter(timeout);
+
+        var connectGate = Task.WhenAll(
+            WaitUntilConnectedAsync(_videoPipe, linked.Token),
+            WaitUntilConnectedAsync(_audioPipe, linked.Token));
+
+        if (failFast is null)
+        {
+            await connectGate.ConfigureAwait(false);
+            return;
+        }
+
+        var winner = await Task.WhenAny(connectGate, failFast).ConfigureAwait(false);
+        if (winner == failFast)
+        {
+            var code = failFast.IsCompletedSuccessfully && failFast is Task<int> ti ? ti.Result : -1;
+            throw new InvalidOperationException($"FFmpeg exited during capture pipe connect (code {code}).");
+        }
+
+        await connectGate.ConfigureAwait(false);
+    }
+
+    private static async Task WaitUntilConnectedAsync(NamedPipeServerStream? pipe, CancellationToken token)
+    {
+        if (pipe is null)
+        {
+            throw new InvalidOperationException("Pipe missing.");
+        }
+
+        while (!pipe.IsConnected)
+        {
+            token.ThrowIfCancellationRequested();
+            await Task.Delay(20, token).ConfigureAwait(false);
+        }
+    }
+
+    public async Task StopAsync()
+    {
+        try { _cts?.Cancel(); } catch { /* ignore */ }
+        if (_videoTask is not null) { try { await _videoTask.ConfigureAwait(false); } catch { /* ignore */ } }
+        if (_audioTask is not null) { try { await _audioTask.ConfigureAwait(false); } catch { /* ignore */ } }
+        if (_videoPipe is not null) { try { await _videoPipe.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ } }
+        if (_audioPipe is not null) { try { await _audioPipe.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ } }
+        _videoPipe = null;
+        _audioPipe = null;
+        _cts?.Dispose();
+        _cts = null;
+        _videoTask = null;
+        _audioTask = null;
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
+
+    private async Task PumpVideoAsync(CancellationToken token)
+    {
+        var pipe = _videoPipe ?? throw new InvalidOperationException("Video pipe missing.");
+        var clock = Stopwatch.StartNew();
+        byte[]? latest = null;
+        while (!token.IsCancellationRequested)
+        {
+            if (!_session.Privacy.TryAdmit())
+            {
+                _session.VideoQueue.Flush();
+                latest = null;
+                _pacer.Reset();
+                await Task.Delay(10, token).ConfigureAwait(false);
+                continue;
+            }
+
+            if (_session.VideoQueue.TryDequeue(out var frame) && frame is not null)
+            {
+                try
+                {
+                    if (frame.Width == VideoWidth && frame.Height == VideoHeight)
+                    {
+                        latest = frame.Bgra.ToArray();
+                    }
+                    else
+                    {
+                        latest = BgraScaler.FitLetterbox(frame.Bgra, frame.Width, frame.Height, VideoWidth, VideoHeight);
+                        _session.Copies.AddCpuFormatConversion(latest.Length);
+                    }
+                }
+                finally
+                {
+                    frame.Dispose();
+                }
+            }
+
+            if (latest is null)
+            {
+                await Task.Delay(2, token).ConfigureAwait(false);
+                continue;
+            }
+
+            var wait = _pacer.DelayUntilEmit(clock.Elapsed);
+            if (wait > TimeSpan.Zero)
+            {
+                var slice = wait > TimeSpan.FromMilliseconds(15) ? TimeSpan.FromMilliseconds(15) : wait;
+                await Task.Delay(slice, token).ConfigureAwait(false);
+                continue;
+            }
+
+            try
+            {
+                await pipe.WriteAsync(latest, token).ConfigureAwait(false);
+                _session.Copies.AddPipeWrite(latest.Length);
+                _session.Copies.AddPublishedVideo();
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (IOException)
+            {
+                break;
+            }
+        }
+    }
+
+    private async Task PumpAudioAsync(CancellationToken token)
+    {
+        var pipe = _audioPipe ?? throw new InvalidOperationException("Audio pipe missing.");
+        while (!token.IsCancellationRequested)
+        {
+            if (!_session.Privacy.TryAdmit())
+            {
+                _session.MixedAudioQueue.Flush();
+                await Task.Delay(10, token).ConfigureAwait(false);
+                continue;
+            }
+
+            if (!_session.MixedAudioQueue.TryDequeue(out var chunk) || chunk is null)
+            {
+                await Task.Delay(2, token).ConfigureAwait(false);
+                continue;
+            }
+
+            try
+            {
+                await pipe.WriteAsync(chunk.Pcm.ToArray(), token).ConfigureAwait(false);
+                _session.Copies.AddPipeWrite(chunk.ByteLength);
+                _session.Copies.AddPublishedAudio();
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (IOException)
+            {
+                break;
+            }
+            finally
+            {
+                chunk.Dispose();
+            }
+        }
+    }
+}
