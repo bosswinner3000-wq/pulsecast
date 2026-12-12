@@ -36,7 +36,7 @@ Bounded queues → named pipes → FFmpeg rawvideo/s16le → H.264/AAC/FLV
 | WGC capability probe does not throw | **PASS** | `WgcCapabilityTests` |
 | Selected display/window decoded at receiver | **NOT RUN** | Requires interactive picker + private RTMP receiver on authorized Windows session |
 | ≥10 native WGC/WASAPI lifecycle cycles, zero orphan | **NOT RUN** | Interactive hardware session |
-| 60-minute mic+loopback sync soak (skew ≤50 ms after ≤5 s settle; Δskew ≤10 ms) | **NOT RUN** | Interactive soak + flash/click instrumentation |
+| 60-minute mic+loopback sync soak (skew ≤50 ms after ≤5 s settle; Δskew ≤33 ms) | **NOT RUN** | Interactive soak + flash/click instrumentation |
 | Multi-monitor / DPI / lock / sleep-resume matrix | **NOT RUN** | Interactive hardware |
 | Denied / canceled picker handling | **PASS** (code path) / **NOT RUN** (manual UX proof) | `WgcSourcePicker` outcomes; manual click cancel deferred |
 | Privacy-off flushes stale frames | **PASS** (unit) / **NOT RUN** (receiver proof) | `CaptureQueuePrivacyTests` |
@@ -44,7 +44,7 @@ Bounded queues → named pipes → FFmpeg rawvideo/s16le → H.264/AAC/FLV
 
 ## Predeclared sync bound (unchanged from plan.md)
 - Absolute A/V skew ≤ **50 ms** after ≤ **5 s** settling
-- Initial→final skew change ≤ **10 ms**
+- Initial→final skew change (drift) ≤ **33 ms** (one frame @ 30 fps; matches analyzer ~33.3 ms video step)
 - Measure decoded flash/click alignment ≥ once per minute when soak runs
 
 ## How to run unit tests

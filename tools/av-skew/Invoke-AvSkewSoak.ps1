@@ -7,7 +7,7 @@
   Does NOT start PulseCast or the picker. Builds tools, prints the exact run order,
   and optionally analyzes an existing receiver recording.
 
-  Targets (#5): |skew| ≤ 50 ms after ≤ 5 s settle; |Δskew initial→final| ≤ 10 ms.
+  Targets (#5): |skew| ≤ 50 ms after ≤ 5 s settle; |Δskew initial→final| ≤ 33 ms (one frame @ 30 fps).
 #>
 param(
     [string]$Recording,

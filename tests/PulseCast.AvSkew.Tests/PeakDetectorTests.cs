@@ -27,4 +27,17 @@ public class PeakDetectorTests
     {
         Assert.Empty(PeakDetector.DetectRisingEdges([], 0.5, 1));
     }
+
+    [Fact]
+    public void DetectRelativeJumps_FindsBaselineJump_BelowAbsoluteThreshold()
+    {
+        var series = new double[60];
+        Array.Fill(series, 0.05);
+        series[40] = 0.28; // quarter-frame-ish flash mean
+        series[41] = 0.27;
+
+        Assert.Empty(PeakDetector.DetectRisingEdges(series, threshold: 0.75, refractorySamples: 4));
+        var jumps = PeakDetector.DetectRelativeJumps(series, minJump: 0.12, baselineWindow: 30, refractorySamples: 4);
+        Assert.Equal(new[] { 40 }, jumps);
+    }
 }

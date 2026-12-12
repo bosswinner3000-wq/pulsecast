@@ -10,13 +10,25 @@ public static class FfmpegCommandBuilder
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        var (encoder, preset) = config.Encoder.Trim().ToLowerInvariant() switch
+        string encoder;
+        string? preset;
+        if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
         {
-            "nvenc" => ("h264_nvenc", (string?)null),
-            "qsv" => ("h264_qsv", (string?)null),
-            "amf" => ("h264_amf", (string?)null),
-            _ => ("libx264", "veryfast")
-        };
+            encoder = config.ResolvedFfmpegEncoder.Trim();
+            preset = string.Equals(encoder, "libx264", StringComparison.OrdinalIgnoreCase) ? "veryfast" : null;
+        }
+        else
+        {
+            (encoder, preset) = config.Encoder.Trim().ToLowerInvariant() switch
+            {
+                "nvenc" => ("h264_nvenc", (string?)null),
+                "qsv" => ("h264_qsv", (string?)null),
+                "amf" => ("h264_amf", (string?)null),
+                // Auto should be resolved by StreamService before launch; treat as x264 if it slips through.
+                "auto" => ("libx264", "veryfast"),
+                _ => ("libx264", "veryfast")
+            };
+        }
 
         var destination = StreamConfigValidator.JoinDestination(config.ServerUrl, config.StreamKey);
         // -nostdin is intentionally omitted: stdin stays open so Stop can send graceful 'q'.
@@ -80,10 +92,62 @@ public static class FfmpegCommandBuilder
             args.Add("-shortest");
         }
 
+        AppendTlsVerifyFlags(args, config, destination);
+
         args.Add("-f");
         args.Add("flv");
         args.Add(destination);
+
+        if (config.RecordLocally)
+        {
+            if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+            {
+                throw new InvalidOperationException("RecordLocally requires LocalRecordingPath.");
+            }
+
+            // Second output shares the same encoded A/V. Couples failures with publish for now
+            // (honest vs independent dual-pipeline); independence is a later output milestone.
+            args.Add("-f");
+            args.Add("mp4");
+            args.Add("-movflags");
+            args.Add("+faststart");
+            args.Add(config.LocalRecordingPath);
+        }
+
         return args;
+    }
+
+    /// <summary>
+    /// Wire the 1.2 operator RTMPS proof into the product for <c>rtmps://</c> destinations:
+    /// <c>-tls_verify 1</c>, optional <c>-ca_file</c>, and <c>-verifyhost</c> from the URL host.
+    /// </summary>
+    private static void AppendTlsVerifyFlags(List<string> args, StreamConfig config, string destination)
+    {
+        if (!config.TlsVerify)
+        {
+            return;
+        }
+
+        if (!Uri.TryCreate(destination, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, "rtmps", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        args.Add("-tls_verify");
+        args.Add("1");
+
+        if (!string.IsNullOrWhiteSpace(config.TlsCaFilePath))
+        {
+            args.Add("-ca_file");
+            args.Add(config.TlsCaFilePath.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(uri.Host))
+        {
+            args.Add("-verifyhost");
+            args.Add(uri.Host);
+        }
     }
 
     private static void AppendCaptureInputs(List<string> args, StreamConfig config)

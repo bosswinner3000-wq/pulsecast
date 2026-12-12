@@ -9,7 +9,14 @@ public sealed class StreamConfig
 {
     public string ServerUrl { get; set; } = "rtmp://localhost/live";
     public string StreamKey { get; set; } = string.Empty;
-    public string Encoder { get; set; } = "x264";
+    public string Encoder { get; set; } = "Auto";
+
+    /// <summary>
+    /// Optional pre-resolved FFmpeg codec id (e.g. libx264). When set, Start skips the encoder probe
+    /// — used by unit tests and callers that already selected a concrete encoder.
+    /// </summary>
+    public string? ResolvedFfmpegEncoder { get; set; }
+
     public int BitrateKbps { get; set; } = 6000;
 
     /// <summary>Synthetic lavfi (1.2) or Windows capture pipes (1.3).</summary>
@@ -38,11 +45,34 @@ public sealed class StreamConfig
 
     public double CaptureFrameRate { get; set; } = 30.0;
 
+    /// <summary>
+    /// When true (default), <c>rtmps://</c> destinations get FFmpeg TLS verify flags.
+    /// Matches the 1.2 operator proof; product gap closed in 1.5.
+    /// </summary>
+    public bool TlsVerify { get; set; } = true;
+
+    /// <summary>Optional CA bundle for <c>-ca_file</c> when verifying RTMPS.</summary>
+    public string? TlsCaFilePath { get; set; }
+
+    /// <summary>When true, also write a local MP4 beside the RTMP/RTMPS publish.</summary>
+    public bool RecordLocally { get; set; }
+
+    /// <summary>Destination path for local recording (required when <see cref="RecordLocally"/>).</summary>
+    public string? LocalRecordingPath { get; set; }
+
+    /// <summary>Plain platform label for Basic settings (Twitch, YouTube, Custom, …).</summary>
+    public string Platform { get; set; } = "Custom";
+
     public StreamPreferences ToPreferences() => new()
     {
         ServerUrl = ServerUrl,
         Encoder = Encoder,
-        BitrateKbps = BitrateKbps
+        BitrateKbps = BitrateKbps,
+        Platform = Platform,
+        RecordLocally = RecordLocally,
+        LocalRecordingPath = LocalRecordingPath,
+        TlsVerify = TlsVerify,
+        TlsCaFilePath = TlsCaFilePath
     };
 
     public static StreamConfig FromPreferences(StreamPreferences preferences) => new()
@@ -50,6 +80,11 @@ public sealed class StreamConfig
         ServerUrl = preferences.ServerUrl,
         Encoder = preferences.Encoder,
         BitrateKbps = preferences.BitrateKbps,
+        Platform = preferences.Platform,
+        RecordLocally = preferences.RecordLocally,
+        LocalRecordingPath = preferences.LocalRecordingPath,
+        TlsVerify = preferences.TlsVerify,
+        TlsCaFilePath = preferences.TlsCaFilePath,
         StreamKey = string.Empty
     };
 }

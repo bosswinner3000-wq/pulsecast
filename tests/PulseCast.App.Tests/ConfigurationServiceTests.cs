@@ -80,7 +80,7 @@ public class ConfigurationServiceTests : IDisposable
 
         var loaded = ConfigurationService.Load();
         Assert.Equal("rtmp://localhost/live", loaded.ServerUrl);
-        Assert.Equal("x264", loaded.Encoder);
+        Assert.Equal("Auto", loaded.Encoder);
         Assert.Equal(6000, loaded.BitrateKbps);
     }
 

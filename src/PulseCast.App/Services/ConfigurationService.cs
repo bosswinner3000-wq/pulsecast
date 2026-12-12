@@ -52,7 +52,9 @@ public static class ConfigurationService
                 obj.Remove(name);
             }
 
-            return obj.Deserialize<StreamPreferences>(SerializerOptions) ?? new StreamPreferences();
+            var prefs = obj.Deserialize<StreamPreferences>(SerializerOptions) ?? new StreamPreferences();
+            prefs.Encoder = EncoderLabels.NormalizeSaved(prefs.Encoder);
+            return prefs;
         }
         catch (JsonException)
         {
@@ -76,8 +78,19 @@ public static class ConfigurationService
         {
             // Strip query/fragment so provider tokens in the URL never hit disk.
             ServerUrl = SanitizePersistedServerUrl(preferences.ServerUrl),
-            Encoder = preferences.Encoder?.Trim() ?? "x264",
+            Encoder = EncoderLabels.NormalizeSaved(preferences.Encoder),
             BitrateKbps = preferences.BitrateKbps,
+            Platform = string.IsNullOrWhiteSpace(preferences.Platform) ? "Custom" : preferences.Platform.Trim(),
+            AdvancedSettingsVisible = preferences.AdvancedSettingsVisible,
+            FirstRunCompleted = preferences.FirstRunCompleted,
+            RecordLocally = preferences.RecordLocally,
+            LocalRecordingPath = string.IsNullOrWhiteSpace(preferences.LocalRecordingPath)
+                ? null
+                : preferences.LocalRecordingPath.Trim(),
+            TlsVerify = preferences.TlsVerify,
+            TlsCaFilePath = string.IsNullOrWhiteSpace(preferences.TlsCaFilePath)
+                ? null
+                : preferences.TlsCaFilePath.Trim(),
             LastSavedUtc = DateTime.UtcNow
         };
 
@@ -107,7 +120,19 @@ public static class ConfigurationService
     public static void Save(StreamConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        Save(config.ToPreferences());
+        // Preserve UI/session flags that live only on preferences, not on StreamConfig.
+        var existing = Load();
+        var prefs = config.ToPreferences();
+        prefs.FirstRunCompleted = existing.FirstRunCompleted;
+        prefs.AdvancedSettingsVisible = existing.AdvancedSettingsVisible;
+        Save(prefs);
+    }
+
+    public static void MarkFirstRunCompleted()
+    {
+        var prefs = Load();
+        prefs.FirstRunCompleted = true;
+        Save(prefs);
     }
 
     internal static string SanitizePersistedServerUrl(string? serverUrl)

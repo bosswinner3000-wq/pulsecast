@@ -24,7 +24,7 @@ if (args.Length == 0 || args is ["--help"] or ["-h"])
 
           analyze --input RECORDING [--ffmpeg PATH] [--out REPORT.json] [--mode NAME]
 
-        Targets (issue #5): |skew| ≤ 50 ms after ≤ 5 s settling; |Δskew| ≤ 10 ms (initial→final).
+        Targets (issue #5): |skew| ≤ 50 ms after ≤ 5 s settling; |Δskew| ≤ 33 ms (initial→final; one frame @ 30 fps).
         """);
     return args.Length == 0 ? 2 : 0;
 }

@@ -12,6 +12,8 @@ public class StreamServiceLifecycleTests
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
         Encoder = "x264",
+        // Stub ffmpeg.exe cannot answer -encoders; skip capability probe in lifecycle tests.
+        ResolvedFfmpegEncoder = "libx264",
         BitrateKbps = 2500
     };
 
@@ -608,6 +610,7 @@ public class StreamServiceLifecycleTests
             {
                 FfmpegPath = stub,
                 AutoRepublishOnRtmpDisconnect = true,
+                RepublishBackoff = TimeSpan.Zero,
                 GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
                 ForcedExitDeadline = TimeSpan.FromSeconds(2),
                 DrainDeadline = TimeSpan.FromMilliseconds(200)
@@ -678,6 +681,8 @@ public class StreamServiceLifecycleTests
             {
                 FfmpegPath = stub,
                 AutoRepublishOnRtmpDisconnect = true,
+                MaxRtmpRepublishAttempts = 1,
+                RepublishBackoff = TimeSpan.Zero,
                 GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
                 ForcedExitDeadline = TimeSpan.FromSeconds(2),
                 DrainDeadline = TimeSpan.FromMilliseconds(200)
@@ -760,6 +765,7 @@ public class StreamServiceLifecycleTests
             {
                 FfmpegPath = stub,
                 AutoRepublishOnRtmpDisconnect = true,
+                RepublishBackoff = TimeSpan.Zero,
                 GracefulQuitDeadline = TimeSpan.FromMilliseconds(300),
                 ForcedExitDeadline = TimeSpan.FromSeconds(2),
                 DrainDeadline = TimeSpan.FromMilliseconds(200)

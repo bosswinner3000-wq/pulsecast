@@ -38,7 +38,7 @@ public sealed class StreamService : IAsyncDisposable
     private bool _ownsCaptureSession;
     private StreamConfig? _activeConfig;
     private string? _resolvedFfmpegPath;
-    private bool _rtmpRetryUsed;
+    private int _rtmpRetryCount;
 
     public StreamService()
         : this(info => new Process { StartInfo = info, EnableRaisingEvents = true })
@@ -65,10 +65,25 @@ public sealed class StreamService : IAsyncDisposable
     public TimeSpan DrainDeadline { get; set; } = DefaultDrainDeadline;
 
     /// <summary>
-    /// When true (default), attempt one automatic republish after a transient RTMP disconnect
+    /// When true (default), attempt automatic republish after a transient RTMP disconnect
     /// (Winsock abort/reset/refused). Stop still cancels immediately.
     /// </summary>
     public bool AutoRepublishOnRtmpDisconnect { get; set; } = true;
+
+    /// <summary>Max automatic republish attempts per Start session (1.5 reconnect).</summary>
+    public int MaxRtmpRepublishAttempts { get; set; } = 3;
+
+    /// <summary>Delay before each republish attempt after the first disconnect.</summary>
+    public TimeSpan RepublishBackoff { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Explainable Auto/manual encoder selection from the last Start (1.4 policy on 1.5 path).</summary>
+    public string? LastEncoderSelectionExplanation { get; private set; }
+
+    /// <summary>Last full encoder selection (capabilities + fallback explanation).</summary>
+    public EncoderSelectionResult? LastEncoderSelection { get; private set; }
+
+    /// <summary>When false, unavailable manual HW encoders fail instead of falling back to x264.</summary>
+    public bool AllowEncoderFallback { get; set; } = true;
 
     public string FfmpegPath { get; set; } = "ffmpeg";
 
@@ -147,7 +162,9 @@ public sealed class StreamService : IAsyncDisposable
             _sessionStreamKey = config.StreamKey;
             _activeConfig = CloneConfig(config);
             _resolvedFfmpegPath = resolvedFfmpeg;
-            _rtmpRetryUsed = false;
+            _rtmpRetryCount = 0;
+            LastEncoderSelectionExplanation = null;
+            LastEncoderSelection = null;
             lock (_stderrGate)
             {
                 _stderrCapture.Clear();
@@ -165,6 +182,17 @@ public sealed class StreamService : IAsyncDisposable
             {
                 sessionToken.ThrowIfCancellationRequested();
 
+                if (!await TryResolveEncoderAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false))
+                {
+                    await CleanupCaptureAsync().ConfigureAwait(false);
+                    ClearSessionLaunchState();
+                    SetStatus(StreamStatus.Failed);
+                    return;
+                }
+
+                // Persist resolved encoder on the session clone used for republish.
+                _activeConfig!.Encoder = config.Encoder;
+
                 if (config.InputKind == CaptureInputKind.WindowsCapture)
                 {
                     await AttachCaptureAsync(config, captureSession!, ownsCaptureSession, sessionToken)
@@ -176,7 +204,12 @@ public sealed class StreamService : IAsyncDisposable
                     _activeConfig.CaptureHeight = config.CaptureHeight;
                 }
 
-                launched = await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+                launched = await LaunchPublisherWithOptionalHwFallbackAsync(
+                        config,
+                        resolvedFfmpeg,
+                        sessionToken,
+                        generation)
+                    .ConfigureAwait(false);
                 _process = launched.Value.process;
                 SetStatus(StreamStatus.Running);
 
@@ -394,7 +427,7 @@ public sealed class StreamService : IAsyncDisposable
                 {
                     // Mark retry + reconnecting under the gate, then release so Stop can cancel
                     // while pipes/process relaunch (must not hold _gate across connect wait).
-                    _rtmpRetryUsed = true;
+                    _rtmpRetryCount++;
                     LastFailure = null;
                     republishConfig = _activeConfig;
                     republishFfmpeg = _resolvedFfmpegPath;
@@ -464,6 +497,11 @@ public sealed class StreamService : IAsyncDisposable
             LastProgress = null;
             LastStderrRedacted = string.Empty;
 
+            if (RepublishBackoff > TimeSpan.Zero)
+            {
+                await Task.Delay(RepublishBackoff, sessionToken).ConfigureAwait(false);
+            }
+
             if (config.InputKind == CaptureInputKind.WindowsCapture)
             {
                 await RecreateCaptureBridgeAsync(config, generation).ConfigureAwait(false);
@@ -527,11 +565,122 @@ public sealed class StreamService : IAsyncDisposable
 
     private bool ShouldAttemptRtmpRepublish(int exitCode)
         => AutoRepublishOnRtmpDisconnect
-           && !_rtmpRetryUsed
+           && _rtmpRetryCount < Math.Max(0, MaxRtmpRepublishAttempts)
            && FfmpegExitMessage.IsTransientRtmpDisconnect(exitCode)
            && _activeConfig is not null
            && _resolvedFfmpegPath is not null
            && (_activeConfig.InputKind != CaptureInputKind.WindowsCapture || _captureSession is not null);
+
+    private async Task<bool> TryResolveEncoderAsync(
+        StreamConfig config,
+        string resolvedFfmpeg,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
+            {
+                LastEncoderSelectionExplanation =
+                    $"Using pre-resolved FFmpeg encoder id '{config.ResolvedFfmpegEncoder}'.";
+                return true;
+            }
+
+            config.Encoder = EncoderLabels.NormalizeSaved(config.Encoder);
+            // -encoders alone is not enough: runtime-verify HW before marking Available.
+            var probe = await new FfmpegProbe()
+                .ProbeAsync(resolvedFfmpeg, cancellationToken, verifyHardwareRuntime: true)
+                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(probe.Failure) && probe.EncoderIds.Count == 0)
+            {
+                LastFailure = "FFmpeg encoder probe failed: " + probe.Failure;
+                return false;
+            }
+
+            var selection = EncoderSelectionPolicy.Select(config.Encoder, probe, AllowEncoderFallback);
+            LastEncoderSelection = selection;
+            if (string.IsNullOrWhiteSpace(selection.FfmpegId))
+            {
+                LastFailure = selection.Explanation;
+                return false;
+            }
+
+            config.Encoder = selection.SelectedLabel;
+            config.ResolvedFfmpegEncoder = selection.FfmpegId;
+            LastEncoderSelectionExplanation = selection.Explanation;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LastFailure = "Encoder selection failed: " + ex.Message;
+            return false;
+        }
+    }
+
+    private async Task<(Process process, Task<int> exited)> LaunchPublisherWithOptionalHwFallbackAsync(
+        StreamConfig config,
+        string resolvedFfmpeg,
+        CancellationToken sessionToken,
+        int generation)
+    {
+        try
+        {
+            return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ShouldRetryLaunchWithX264(config, ex))
+        {
+            var softOk = LastEncoderSelection?.Capabilities
+                .FirstOrDefault(c => string.Equals(c.Label, EncoderLabels.X264, StringComparison.OrdinalIgnoreCase))
+                ?.Available
+                ?? true;
+
+            if (!softOk)
+            {
+                throw;
+            }
+
+            var prior = config.ResolvedFfmpegEncoder ?? config.Encoder;
+            config.ResolvedFfmpegEncoder = "libx264";
+            config.Encoder = EncoderLabels.X264;
+            if (_activeConfig is not null)
+            {
+                _activeConfig.ResolvedFfmpegEncoder = "libx264";
+                _activeConfig.Encoder = EncoderLabels.X264;
+            }
+
+            LastEncoderSelectionExplanation =
+                $"Hardware encode failed at launch ({prior}): {ex.Message}. Falling back to x264 (libx264).";
+            LastEncoderSelection = new EncoderSelectionResult(
+                prior,
+                EncoderLabels.X264,
+                "libx264",
+                FellBack: true,
+                Explanation: LastEncoderSelectionExplanation,
+                LastEncoderSelection?.Capabilities ?? Array.Empty<EncoderCapability>());
+
+            if (config.InputKind == CaptureInputKind.WindowsCapture && _captureSession is not null)
+            {
+                await RecreateCaptureBridgeAsync(config, generation).ConfigureAwait(false);
+            }
+
+            return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+        }
+    }
+
+    private bool ShouldRetryLaunchWithX264(StreamConfig config, Exception ex)
+    {
+        if (!AllowEncoderFallback)
+        {
+            return false;
+        }
+
+        var id = config.ResolvedFfmpegEncoder ?? string.Empty;
+        if (!FfmpegProbe.IsHardwareEncoderId(id))
+        {
+            return false;
+        }
+
+        return ex is InvalidOperationException or TimeoutException or IOException;
+    }
 
     private async Task<(Process process, Task<int> exited)> LaunchPublisherAsync(
         StreamConfig config,
@@ -691,7 +840,7 @@ public sealed class StreamService : IAsyncDisposable
         _sessionStreamKey = null;
         _activeConfig = null;
         _resolvedFfmpegPath = null;
-        _rtmpRetryUsed = false;
+        _rtmpRetryCount = 0;
     }
 
     private static StreamConfig CloneConfig(StreamConfig config) => new()
@@ -708,7 +857,13 @@ public sealed class StreamService : IAsyncDisposable
         CaptureHeight = config.CaptureHeight,
         CaptureFrameRate = config.CaptureFrameRate,
         CaptureVideoPipePath = config.CaptureVideoPipePath,
-        CaptureAudioPipePath = config.CaptureAudioPipePath
+        CaptureAudioPipePath = config.CaptureAudioPipePath,
+        TlsVerify = config.TlsVerify,
+        TlsCaFilePath = config.TlsCaFilePath,
+        RecordLocally = config.RecordLocally,
+        LocalRecordingPath = config.LocalRecordingPath,
+        Platform = config.Platform,
+        ResolvedFfmpegEncoder = config.ResolvedFfmpegEncoder
     };
 
     private async Task DrainStdoutAsync(Process process)
