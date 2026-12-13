@@ -42,7 +42,7 @@ Bounded queues → named pipes → FFmpeg rawvideo/s16le → H.264/AAC/FLV
 | Privacy-off flushes stale frames | **PASS** (unit) / **NOT RUN** (receiver proof) | `CaptureQueuePrivacyTests` |
 | Windows CI build + unit tests | **PASS** on first feat SHA `fd9bc5a` (pipeline 3155027341); tip SHAs after Duo fixes currently **BLOCKED** by empty-log SaaS jobs (not compile failures) | !13 / #5 |
 
-## Predeclared sync bound (unchanged from plan.md)
+## Predeclared sync bound (drift limit 33 ms)
 - Absolute A/V skew ≤ **50 ms** after ≤ **5 s** settling
 - Initial→final skew change (drift) ≤ **33 ms** (one frame @ 30 fps; matches analyzer ~33.3 ms video step)
 - Measure decoded flash/click alignment ≥ once per minute when soak runs

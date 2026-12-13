@@ -69,22 +69,61 @@ public class FfmpegTlsAndRecordingTests
     }
 
     [Fact]
-    public void BuildArgumentList_LocalRecording_AddsSecondMp4Output()
+    public void BuildArgumentList_LocalRecording_EncodesOnceViaTee_AndOverwritesWithoutPrompt()
     {
         var config = BaseConfig();
         config.RecordLocally = true;
         config.LocalRecordingPath = @"C:\recordings\session.mp4";
 
-        var args = FfmpegCommandBuilder.BuildArgumentList(config);
+        var args = FfmpegCommandBuilder.BuildArgumentList(config).ToList();
 
-        Assert.Contains("-f", args);
-        Assert.Contains("flv", args);
-        Assert.Contains("mp4", args);
-        Assert.Contains(@"C:\recordings\session.mp4", args);
+        Assert.Equal("-y", args[0]);
+        Assert.DoesNotContain("-nostdin", args);
+        Assert.Equal(1, args.Count(a => a == "-c:v"));
+        Assert.Equal(1, args.Count(a => a == "libx264"));
+        Assert.Equal(1, args.Count(a => a == "-b:v"));
+        Assert.Equal(1, args.Count(a => a == "-c:a"));
 
-        var flvIndex = args.ToList().LastIndexOf("flv");
-        var mp4Index = args.ToList().IndexOf("mp4");
-        Assert.True(mp4Index > flvIndex, "mp4 output should follow the RTMP flv output.");
+        var teeIndex = args.IndexOf("tee");
+        Assert.True(teeIndex > args.IndexOf("-c:v"));
+        var spec = args[teeIndex + 1];
+        Assert.Contains("[f=flv:onfail=abort]", spec, StringComparison.Ordinal);
+        Assert.Contains("rtmp://localhost/live/unit-test-key", spec, StringComparison.Ordinal);
+        Assert.Contains("[f=mp4:movflags=+faststart:onfail=abort]", spec, StringComparison.Ordinal);
+        Assert.Contains("C:/recordings/session.mp4", spec, StringComparison.Ordinal);
+        Assert.DoesNotContain(@"C:\recordings", spec, StringComparison.Ordinal);
+        Assert.DoesNotContain(args, a => a.Equals("mp4", StringComparison.Ordinal));
+        Assert.DoesNotContain(args, a => a.Equals("flv", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BuildArgumentList_LocalRecordingRtmps_PutsTlsOnFlvSlaveOnly()
+    {
+        var config = BaseConfig();
+        config.ServerUrl = "rtmps://ingest.example.com/app";
+        config.TlsCaFilePath = @"C:\certs\ca.pem";
+        config.RecordLocally = true;
+        config.LocalRecordingPath = @"C:\Videos\PulseCast\copy.mp4";
+
+        var args = FfmpegCommandBuilder.BuildArgumentList(config).ToList();
+        var spec = args[args.IndexOf("tee") + 1];
+
+        Assert.Contains("tls_verify=1", spec, StringComparison.Ordinal);
+        Assert.Contains("verifyhost=ingest.example.com", spec, StringComparison.Ordinal);
+        Assert.Contains("ca_file=C\\:/certs/ca.pem", spec, StringComparison.Ordinal);
+        Assert.DoesNotContain("-tls_verify", args);
+        var mp4 = spec.Split('|')[1];
+        Assert.DoesNotContain("tls_verify", mp4, StringComparison.Ordinal);
+        Assert.Contains("C:/Videos/PulseCast/copy.mp4", mp4, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildArgumentList_WithoutRecording_StillUsesYAndSingleFlvOutput()
+    {
+        var args = FfmpegCommandBuilder.BuildArgumentList(BaseConfig()).ToList();
+        Assert.Equal("-y", args[0]);
+        Assert.DoesNotContain("tee", args);
+        Assert.Equal(1, args.Count(a => a.Equals("flv", StringComparison.OrdinalIgnoreCase)));
     }
 
     [Fact]
@@ -92,6 +131,7 @@ public class FfmpegTlsAndRecordingTests
     {
         var args = FfmpegCommandBuilder.BuildArgumentList(BaseConfig());
         Assert.DoesNotContain("mp4", args);
+        Assert.DoesNotContain("tee", args);
         Assert.Equal(1, args.Count(a => a.Equals("flv", StringComparison.OrdinalIgnoreCase)));
     }
 

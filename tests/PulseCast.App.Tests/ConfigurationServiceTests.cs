@@ -101,4 +101,64 @@ public class ConfigurationServiceTests : IDisposable
         Assert.DoesNotContain("user:pass@", raw, StringComparison.Ordinal);
         Assert.Contains("rtmp://localhost/live", raw, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void Load_LegacyFileWithoutPlatform_InfersFromServerUrl()
+    {
+        var configPath = Path.Combine(AppContext.BaseDirectory, "pulsecast.json");
+        File.WriteAllText(configPath, """
+            {
+              "ServerUrl": "rtmp://live.twitch.tv/app",
+              "Encoder": "x264",
+              "BitrateKbps": 4500
+            }
+            """);
+
+        var loaded = ConfigurationService.Load();
+        Assert.Equal(StreamingPlatform.Twitch, loaded.Platform);
+        Assert.Equal("rtmp://live.twitch.tv/app", loaded.ServerUrl);
+    }
+
+    [Fact]
+    public void Load_ExplicitPlatform_IsNotReplacedByServerUrlInference()
+    {
+        var configPath = Path.Combine(AppContext.BaseDirectory, "pulsecast.json");
+        File.WriteAllText(configPath, """
+            {
+              "ServerUrl": "rtmp://live.twitch.tv/app",
+              "Encoder": "Auto",
+              "BitrateKbps": 6000,
+              "Platform": "Custom"
+            }
+            """);
+
+        var loaded = ConfigurationService.Load();
+        Assert.Equal(StreamingPlatform.Custom, loaded.Platform);
+    }
+
+    [Fact]
+    public void Save_PreservesLocalRecordingPath_WhenRecordLocallyIsFalse()
+    {
+        ConfigurationService.Save(new StreamPreferences
+        {
+            ServerUrl = "rtmp://localhost/live",
+            Encoder = "Auto",
+            BitrateKbps = 6000,
+            Platform = StreamingPlatform.LocalTest,
+            RecordLocally = false,
+            LocalRecordingPath = @"D:\clips\custom.mp4"
+        });
+
+        var loaded = ConfigurationService.Load();
+        Assert.False(loaded.RecordLocally);
+        Assert.Equal(@"D:\clips\custom.mp4", loaded.LocalRecordingPath);
+    }
+
+    [Fact]
+    public void PathToPersist_KeepsCustomPath_AndDropsBlank()
+    {
+        Assert.Equal(@"D:\clips\custom.mp4", LocalRecordingPaths.PathToPersist(@"  D:\clips\custom.mp4  "));
+        Assert.Null(LocalRecordingPaths.PathToPersist("   "));
+        Assert.Null(LocalRecordingPaths.PathToPersist(null));
+    }
 }

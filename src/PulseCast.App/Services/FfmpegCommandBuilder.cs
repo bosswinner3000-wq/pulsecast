@@ -1,3 +1,4 @@
+using System.Text;
 using PulseCast.App.Capture;
 using PulseCast.App.Models;
 using PulseCast.App.Validation;
@@ -10,31 +11,16 @@ public static class FfmpegCommandBuilder
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        string encoder;
-        string? preset;
-        if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
-        {
-            encoder = config.ResolvedFfmpegEncoder.Trim();
-            preset = string.Equals(encoder, "libx264", StringComparison.OrdinalIgnoreCase) ? "veryfast" : null;
-        }
-        else
-        {
-            (encoder, preset) = config.Encoder.Trim().ToLowerInvariant() switch
-            {
-                "nvenc" => ("h264_nvenc", (string?)null),
-                "qsv" => ("h264_qsv", (string?)null),
-                "amf" => ("h264_amf", (string?)null),
-                // Auto should be resolved by StreamService before launch; treat as x264 if it slips through.
-                "auto" => ("libx264", "veryfast"),
-                _ => ("libx264", "veryfast")
-            };
-        }
+        var (encoder, preset) = ResolveEncoder(config);
 
         var destination = StreamConfigValidator.JoinDestination(config.ServerUrl, config.StreamKey);
         // -nostdin is intentionally omitted: stdin stays open so Stop can send graceful 'q'.
+        // -y is required with that open stdin. Without it, a second session (or reconnect)
+        // that hits an existing MP4 makes FFmpeg prompt "Overwrite?" and hang on stdin.
         // -progress pipe:1 + -nostats emit machine-readable blocks on stdout for the drain parser.
         var args = new List<string>
         {
+            "-y",
             "-hide_banner",
             "-loglevel", "error",
             "-nostats",
@@ -92,44 +78,77 @@ public static class FfmpegCommandBuilder
             args.Add("-shortest");
         }
 
-        AppendTlsVerifyFlags(args, config, destination);
-
-        args.Add("-f");
-        args.Add("flv");
-        args.Add(destination);
-
-        if (config.RecordLocally)
+        if (!config.RecordLocally)
         {
-            if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
-            {
-                throw new InvalidOperationException("RecordLocally requires LocalRecordingPath.");
-            }
-
-            // Second output shares the same encoded A/V. Couples failures with publish for now
-            // (honest vs independent dual-pipeline); independence is a later output milestone.
+            AppendTlsVerifyFlags(args, config, destination);
             args.Add("-f");
-            args.Add("mp4");
-            args.Add("-movflags");
-            args.Add("+faststart");
-            args.Add(config.LocalRecordingPath);
+            args.Add("flv");
+            args.Add(destination);
+            return args;
         }
 
+        if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+        {
+            throw new InvalidOperationException("RecordLocally requires LocalRecordingPath.");
+        }
+
+        // One encode, two muxers. A second -f mp4 after -f flv would encode again with
+        // FFmpeg defaults because codec options apply only to the next output.
+        args.Add("-f");
+        args.Add("tee");
+        args.Add(BuildRecordingTeeSpec(config, destination));
         return args;
+    }
+
+    /// <summary>
+    /// Tee slave list: RTMP/RTMPS FLV plus a local MP4. Codec options stay on the parent output
+    /// so both slaves receive the same encoded packets. <c>onfail=abort</c> keeps publish and
+    /// the local copy coupled (one failure stops both).
+    /// </summary>
+    internal static string BuildRecordingTeeSpec(StreamConfig config, string destination)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+        {
+            throw new InvalidOperationException("RecordLocally requires LocalRecordingPath.");
+        }
+
+        var flvOptions = new StringBuilder("f=flv:onfail=abort");
+        AppendTeeTlsOptions(flvOptions, config, destination);
+        var flvSlave = "[" + flvOptions + "]" + NormalizeTeeTarget(destination);
+        var mp4Slave = "[f=mp4:movflags=+faststart:onfail=abort]" + NormalizeTeeTarget(config.LocalRecordingPath);
+        return flvSlave + "|" + mp4Slave;
+    }
+
+    internal static (string EncoderId, string? Preset) ResolveEncoder(StreamConfig config)
+    {
+        if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
+        {
+            var id = config.ResolvedFfmpegEncoder.Trim();
+            return id.Equals("libx264", StringComparison.OrdinalIgnoreCase)
+                ? (id, "veryfast")
+                : (id, null);
+        }
+
+        return config.Encoder.Trim().ToLowerInvariant() switch
+        {
+            "nvenc" => ("h264_nvenc", null),
+            "qsv" => ("h264_qsv", null),
+            "amf" => ("h264_amf", null),
+            "auto" => ("libx264", "veryfast"), // without a probe, Auto must not invent HW
+            _ => ("libx264", "veryfast")
+        };
     }
 
     /// <summary>
     /// Wire the 1.2 operator RTMPS proof into the product for <c>rtmps://</c> destinations:
     /// <c>-tls_verify 1</c>, optional <c>-ca_file</c>, and <c>-verifyhost</c> from the URL host.
+    /// Used for the single FLV output. The tee path puts the same options on the FLV slave,
+    /// because options before <c>-f tee</c> do not reach the RTMPS protocol.
     /// </summary>
     private static void AppendTlsVerifyFlags(List<string> args, StreamConfig config, string destination)
     {
-        if (!config.TlsVerify)
-        {
-            return;
-        }
-
-        if (!Uri.TryCreate(destination, UriKind.Absolute, out var uri) ||
-            !string.Equals(uri.Scheme, "rtmps", StringComparison.OrdinalIgnoreCase))
+        if (!TryGetRtmpsTls(config, destination, out var host))
         {
             return;
         }
@@ -143,11 +162,88 @@ public static class FfmpegCommandBuilder
             args.Add(config.TlsCaFilePath.Trim());
         }
 
-        if (!string.IsNullOrWhiteSpace(uri.Host))
+        if (!string.IsNullOrWhiteSpace(host))
         {
             args.Add("-verifyhost");
-            args.Add(uri.Host);
+            args.Add(host);
         }
+    }
+
+    private static void AppendTeeTlsOptions(StringBuilder options, StreamConfig config, string destination)
+    {
+        if (!TryGetRtmpsTls(config, destination, out var host))
+        {
+            return;
+        }
+
+        options.Append(":tls_verify=1");
+        if (!string.IsNullOrWhiteSpace(config.TlsCaFilePath))
+        {
+            options.Append(":ca_file=");
+            options.Append(EscapeTeeOptionValue(config.TlsCaFilePath.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(host))
+        {
+            options.Append(":verifyhost=");
+            options.Append(EscapeTeeOptionValue(host));
+        }
+    }
+
+    private static bool TryGetRtmpsTls(StreamConfig config, string destination, out string host)
+    {
+        host = string.Empty;
+        if (!config.TlsVerify)
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(destination, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, "rtmps", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        host = uri.Host;
+        return true;
+    }
+
+    /// <summary>
+    /// Tee parses the whole slave string with backslash escapes and '|' separators
+    /// (<c>av_get_token</c>). Forward slashes keep Windows paths intact.
+    /// </summary>
+    internal static string NormalizeTeeTarget(string target)
+    {
+        var normalized = target.Replace('\\', '/');
+        var builder = new StringBuilder(normalized.Length);
+        foreach (var c in normalized)
+        {
+            if (c is '|' or '\\')
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
+    }
+
+    private static string EscapeTeeOptionValue(string value)
+    {
+        var normalized = value.Replace('\\', '/');
+        var builder = new StringBuilder(normalized.Length);
+        foreach (var c in normalized)
+        {
+            if (c is ':' or '|' or ']' or '\\')
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
     }
 
     private static void AppendCaptureInputs(List<string> args, StreamConfig config)

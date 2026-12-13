@@ -19,12 +19,18 @@ public static class StreamingPlatform
         Custom
     ];
 
-    /// <summary>Suggested ingest URL for a named platform (never includes a stream key).</summary>
+    /// <summary>
+    /// Suggested ingest URL for a named platform (never includes a stream key).
+    /// Twitch and YouTube use RTMPS (TLS on 443). Twitch's current default secure ingest is
+    /// <c>url_template_secure</c> from ingest.twitch.tv; YouTube's recommended primary is
+    /// <c>rtmps://a.rtmps.youtube.com/live2</c>. Local MediaMTX stays plain <c>rtmp://</c>
+    /// because the bundled test receiver does not terminate TLS.
+    /// </summary>
     public static string? SuggestedServerUrl(string platform) =>
         platform?.Trim() switch
         {
-            Twitch => "rtmp://live.twitch.tv/app",
-            YouTube => "rtmp://a.rtmp.youtube.com/live2",
+            Twitch => "rtmps://ingest.global-contribute.live-video.net/app",
+            YouTube => "rtmps://a.rtmps.youtube.com/live2",
             LocalTest => "rtmp://localhost/live",
             _ => null
         };
@@ -38,7 +44,8 @@ public static class StreamingPlatform
         }
 
         var host = uri.Host;
-        if (host.Contains("twitch.tv", StringComparison.OrdinalIgnoreCase))
+        if (host.Contains("twitch.tv", StringComparison.OrdinalIgnoreCase) ||
+            host.Contains("live-video.net", StringComparison.OrdinalIgnoreCase))
         {
             return Twitch;
         }
