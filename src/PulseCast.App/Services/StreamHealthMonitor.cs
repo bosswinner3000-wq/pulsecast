@@ -22,7 +22,19 @@ public sealed record StreamHealthWarning(
 public sealed record StepDownResult(
     int PreviousBitrateKbps,
     int NewBitrateKbps,
-    string Explanation);
+    string Explanation)
+{
+    public const string AppliedFooter =
+        "Video quality stepped down for the next reconnect or Go live. Live bitrate is not rewritten mid-encode.";
+
+    public bool Decreased => NewBitrateKbps < PreviousBitrateKbps;
+
+    /// <summary>
+    /// Footer after the click. A no-op at the bitrate floor keeps <see cref="Explanation"/>
+    /// ("already at the minimum") instead of claiming a step-down.
+    /// </summary>
+    public string FooterText => Decreased ? AppliedFooter : Explanation;
+}
 
 /// <summary>
 /// Result of one progress sample. <see cref="Changed"/> is true only when the active
@@ -38,7 +50,7 @@ public readonly record struct StreamHealthObservation(StreamHealthWarning? Warni
 /// <item>Parsed speed below 0.90 for the same streak → overload</item>
 /// <item>Rising <c>drop_frames</c> by ≥30 between samples → dropped frames</item>
 /// <item><c>drop_frames</c> staying at 0 (or any delta below the threshold) does not skip fps/speed</item>
-/// <item>The first <see cref="WarmupSamples"/> <c>fps=0</c> / <c>speed=N/A</c> samples are ignored</item>
+/// <item>The first <see cref="WarmupSamples"/> progress samples are ignored for fps/speed and drop deltas. FFmpeg's cumulative fps/speed ramp at a healthy start (and after reconnect) otherwise looks like overload. Those samples still set the <c>drop_frames</c> baseline.</item>
 /// <item>An active warning clears after <see cref="RecoverySamples"/> healthy samples</item>
 /// </list>
 /// Quality is never changed silently — callers must invoke <see cref="ApplyStepDown"/>.
@@ -50,7 +62,12 @@ public sealed class StreamHealthMonitor
     public const double SpeedFloor = 0.90;
     public const long DropFramesDeltaThreshold = 30;
     public const double StepDownFactor = 0.75;
-    public const int DefaultWarmupSamples = 3;
+    /// <summary>
+    /// First progress samples skipped after start and after reconnect.
+    /// Four samples covers the ~1.5 s cumulative fps/speed ramp from a healthy
+    /// real-time encode (progress is about twice a second).
+    /// </summary>
+    public const int DefaultWarmupSamples = 4;
 
     private readonly object _sync = new();
     private readonly double _targetFps;
@@ -108,6 +125,20 @@ public sealed class StreamHealthMonitor
         ArgumentNullException.ThrowIfNull(snapshot);
         lock (_sync)
         {
+            // Healthy encodes report a low cumulative fps and a low speed for the
+            // first few progress blocks. Ignore that window entirely. Still record
+            // drop_frames so the first scored sample deltas against the latest count.
+            if (_warmupRemaining > 0)
+            {
+                _warmupRemaining--;
+                if (TryReadDropFrames(snapshot, out var warmupDrops))
+                {
+                    _lastDropFrames = warmupDrops;
+                }
+
+                return new StreamHealthObservation(_activeWarning, false);
+            }
+
             var changed = false;
             StreamHealthWarning? announced = null;
 
@@ -140,17 +171,7 @@ public sealed class StreamHealthMonitor
             var kind = Classify(snapshot);
             if (kind == SampleKind.Startup)
             {
-                if (_warmupRemaining > 0)
-                {
-                    _warmupRemaining--;
-                    return Snapshot(changed, announced);
-                }
-
                 kind = SampleKind.Overload;
-            }
-            else
-            {
-                _warmupRemaining = 0;
             }
 
             if (kind == SampleKind.Overload)
@@ -321,7 +342,7 @@ public sealed class StreamHealthMonitor
         var fpsKnown = snapshot.Fps is double;
         var fps = fpsKnown ? snapshot.Fps!.Value : 0;
 
-        // FFmpeg's first progress blocks are often fps=0.00 and speed=N/A.
+        // After the sample-count warm-up, fps=0 with speed=N/A is a stuck encode.
         if ((!fpsKnown || fps <= 0.0001) && !speedKnown)
         {
             return SampleKind.Startup;

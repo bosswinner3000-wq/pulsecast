@@ -7,7 +7,7 @@ Detect dropped frames / encoder overload while live, show one plain status line 
 - `StreamHealthMonitor` on FFmpeg `-progress` snapshots (fps / speed / `drop_frames`)
 - Predeclared thresholds: FPS &lt; 85% of target for 3 samples, or speed &lt; 0.90; `drop_frames` delta ≥ 30
 - `drop_frames=0` (or any delta below that threshold) does not suppress fps/speed overload
-- Warm-up: the first 3 samples that are `fps=0.00` with `speed=N/A` are ignored. After that, the same shape counts as overload
+- Warm-up: the first 4 progress samples after start and after reconnect are ignored for fps/speed and drop deltas. A healthy encode's cumulative ramp (`fps=0.00 speed=0.133x`, then ~19 fps / 0.57x, then ~23 fps / 0.71x) must not warn. Those samples still set the `drop_frames` baseline. Sustained overload after the window still warns. `fps=0` with `speed=N/A` after the window counts as overload
 - `HealthChanged` fires only when the warning is raised, replaced, or cleared. The same warning is not repeated on every progress sample
 - An active warning clears after 3 healthy samples
 - Reconnect (`RepublishAfterDisconnectAsync`) resets streak, drop baseline, and warm-up. The event log is kept for the post-stream summary

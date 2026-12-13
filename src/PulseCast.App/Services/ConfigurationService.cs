@@ -26,10 +26,20 @@ public static class ConfigurationService
     public static string ConfigFilePath => ConfigPath;
 
     public static StreamPreferences Load()
+        => TryLoad(out var preferences) ? preferences : new StreamPreferences();
+
+    /// <summary>
+    /// Reads <c>pulsecast.json</c>. Returns false when the file exists but cannot be
+    /// read or parsed. Callers that persist a single field must not save in that case,
+    /// or the write would replace the file with defaults.
+    /// A missing or empty file returns true and default preferences.
+    /// </summary>
+    public static bool TryLoad(out StreamPreferences preferences)
     {
+        preferences = new StreamPreferences();
         if (!File.Exists(ConfigPath))
         {
-            return new StreamPreferences();
+            return true;
         }
 
         try
@@ -37,13 +47,13 @@ public static class ConfigurationService
             var raw = File.ReadAllText(ConfigPath);
             if (string.IsNullOrWhiteSpace(raw))
             {
-                return new StreamPreferences();
+                return true;
             }
 
             var node = JsonNode.Parse(raw);
             if (node is not JsonObject obj)
             {
-                return new StreamPreferences();
+                return false;
             }
 
             // Drop legacy secret fields before deserializing allowlisted preferences.
@@ -62,19 +72,20 @@ public static class ConfigurationService
                 prefs.Platform = StreamingPlatform.InferFromServerUrl(prefs.ServerUrl);
             }
 
-            return prefs;
+            preferences = prefs;
+            return true;
         }
         catch (JsonException)
         {
-            return new StreamPreferences();
+            return false;
         }
         catch (IOException)
         {
-            return new StreamPreferences();
+            return false;
         }
         catch (UnauthorizedAccessException)
         {
-            return new StreamPreferences();
+            return false;
         }
     }
 

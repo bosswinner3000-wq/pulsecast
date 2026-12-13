@@ -1450,11 +1450,13 @@ public class MainForm : Form
             StreamConfigValidator.MinBitrateKbps,
             StreamConfigValidator.MaxBitrateKbps);
         _healthStatus.Text = result.Explanation;
-        _stepDownButton.Enabled = false;
         _activityLabel.Text = result.Explanation;
-        // Honest: bitrate change applies to the next publish/republish; live FFmpeg keeps prior -b:v.
-        _footerLabel.Text =
-            "Video quality stepped down for the next reconnect or Go live. Live bitrate is not rewritten mid-encode.";
+        _footerLabel.Text = result.FooterText;
+        _stepDownButton.Enabled = false;
+        if (!result.Decreased)
+        {
+            _stepDownButton.Visible = false;
+        }
     }
 
     private void ApplyStatusToUi(StreamStatus status, string? streamKey)

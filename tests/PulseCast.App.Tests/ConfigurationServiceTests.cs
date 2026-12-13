@@ -178,6 +178,28 @@ public class ConfigurationServiceTests : IDisposable
     }
 
     [Fact]
+    public void ApplyVideoQualityStepDown_DoesNotOverwriteCorruptPreferences()
+    {
+        var path = ConfigurationService.ConfigFilePath;
+        var corrupt = """
+            {
+              "ServerUrl": "rtmps://keep-me.example/live2",
+              "Encoder": "NVENC",
+              "BitrateKbps": 4500,
+            """;
+        File.WriteAllText(path, corrupt);
+        var before = File.ReadAllText(path);
+        Assert.False(ConfigurationService.TryLoad(out _));
+
+        var service = new StreamService();
+        var result = service.ApplyVideoQualityStepDown(6000);
+        Assert.Equal(4500, result.NewBitrateKbps);
+
+        Assert.Equal(before, File.ReadAllText(path));
+        Assert.Contains("keep-me.example", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ApplyVideoQualityStepDown_AtFloor_DoesNotRewriteSavedBitrate()
     {
         ConfigurationService.Save(new StreamPreferences

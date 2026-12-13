@@ -180,7 +180,13 @@ public sealed class StreamService : IAsyncDisposable
     {
         try
         {
-            var prefs = ConfigurationService.Load();
+            if (!ConfigurationService.TryLoad(out var prefs))
+            {
+                // A corrupt or unreadable file must stay on disk. Saving defaults
+                // would wipe the URL and encoder the user already stored.
+                return;
+            }
+
             prefs.BitrateKbps = bitrateKbps;
             ConfigurationService.Save(prefs);
         }
