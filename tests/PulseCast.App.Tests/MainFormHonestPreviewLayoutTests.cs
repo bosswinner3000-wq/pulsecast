@@ -24,6 +24,7 @@ public class MainFormHonestPreviewLayoutTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.WindowState = FormWindowState.Normal;
@@ -82,6 +83,7 @@ public class MainFormHonestPreviewLayoutTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.Show();
@@ -132,6 +134,7 @@ public class MainFormHonestPreviewLayoutTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.Show();
@@ -176,6 +179,7 @@ public class MainFormHonestPreviewLayoutTests
                 foreach (var size in new[] { new Size(1100, 760), new Size(880, 640) })
                 {
                     using var form = new MainForm();
+                    form.SuppressFirstRunGuide = true;
                     form.StartPosition = FormStartPosition.Manual;
                     form.Location = new Point(-4000, -4000);
                     form.WindowState = FormWindowState.Normal;
