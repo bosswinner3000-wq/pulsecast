@@ -783,12 +783,15 @@ public class StreamServiceLifecycleTests
             await reconnecting.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             var sw = Stopwatch.StartNew();
-            await service.StopAsync().WaitAsync(TimeSpan.FromSeconds(8));
+            // Same bound as the wait: a finished stop is not a hang. windows-latest has
+            // taken ~7s to tree-kill the republish powershell, which is under this limit.
+            var hangLimit = TimeSpan.FromSeconds(8);
+            await service.StopAsync().WaitAsync(hangLimit);
             sw.Stop();
 
             await start.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(StreamStatus.Stopped, service.Status);
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(6), $"Stop hung during reconnect: {sw.Elapsed}");
+            Assert.True(sw.Elapsed < hangLimit, $"Stop hung during reconnect: {sw.Elapsed}");
         }
         finally
         {
