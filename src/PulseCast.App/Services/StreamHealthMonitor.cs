@@ -64,10 +64,10 @@ public sealed class StreamHealthMonitor
     public const double StepDownFactor = 0.75;
     /// <summary>
     /// First progress samples skipped after start and after reconnect.
-    /// Four samples covers the ~1.5 s cumulative fps/speed ramp from a healthy
-    /// real-time encode (progress is about twice a second).
+    /// Ten samples is about 5 seconds at FFmpeg's 0.5 s progress cadence.
+    /// A healthy 720p libx264 veryfast ramp stays under 0.90x for nine samples.
     /// </summary>
-    public const int DefaultWarmupSamples = 4;
+    public const int DefaultWarmupSamples = 10;
 
     private readonly object _sync = new();
     private readonly double _targetFps;

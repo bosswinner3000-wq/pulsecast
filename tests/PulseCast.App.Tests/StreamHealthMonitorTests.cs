@@ -118,20 +118,42 @@ public class StreamHealthMonitorTests
         Assert.Equal(StreamHealthKind.EncoderOverload, warning.Warning!.Kind);
     }
 
+    private static readonly (double Fps, string Speed)[] HealthyVeryfastRamp =
+    [
+        (0.00, "0.133x"),
+        (19.00, "0.567x"),
+        (22.66, "0.711x"),
+        (24.50, "0.783x"),
+        (25.59, "0.826x"),
+        (26.33, "0.855x"),
+        (26.85, "0.876x"),
+        (27.24, "0.891x"),
+        (27.55, "0.904x")
+    ];
+
     [Fact]
     public void Observe_HealthyFfmpegStartupRamp_DoesNotWarn()
     {
-        // Cumulative fps/speed from a healthy 720p libx264 veryfast start, then settled.
+        // Exact 9-sample cumulative ramp from a healthy 720p libx264 veryfast encode
+        // on FFmpeg 7.1, then settled output.
         var monitor = new StreamHealthMonitor(targetFps: 30, consecutiveNeeded: 3);
+        Assert.Equal(10, StreamHealthMonitor.DefaultWarmupSamples);
         Assert.Equal(StreamHealthMonitor.DefaultWarmupSamples, monitor.WarmupSamples);
 
-        Assert.Null(monitor.Observe(Snap(fps: 0.00, speed: "0.133x")).Warning);
-        Assert.Null(monitor.Observe(Snap(fps: 19.00, speed: "0.567x")).Warning);
-        Assert.Null(monitor.Observe(Snap(fps: 22.66, speed: "0.711x")).Warning);
-        var settled = monitor.Observe(Snap(fps: 30.00, speed: "1.00x"));
+        foreach (var (fps, speed) in HealthyVeryfastRamp)
+        {
+            var sample = monitor.Observe(Snap(fps: fps, speed: speed));
+            Assert.False(sample.Changed);
+            Assert.Null(sample.Warning);
+        }
 
-        Assert.False(settled.Changed);
-        Assert.Null(settled.Warning);
+        foreach (var (fps, speed) in new (double Fps, string Speed)[] { (28.2, "0.92x"), (30.00, "1.00x") })
+        {
+            var settled = monitor.Observe(Snap(fps: fps, speed: speed));
+            Assert.False(settled.Changed);
+            Assert.Null(settled.Warning);
+        }
+
         Assert.Null(monitor.ActiveWarning);
         Assert.Empty(monitor.Events);
     }
@@ -140,12 +162,12 @@ public class StreamHealthMonitorTests
     public void Observe_SustainedOverload_AfterWarmup_StillWarns()
     {
         var monitor = new StreamHealthMonitor(targetFps: 30, consecutiveNeeded: 3);
-        monitor.Observe(Snap(fps: 0.00, speed: "0.133x"));
-        monitor.Observe(Snap(fps: 19.00, speed: "0.567x"));
-        monitor.Observe(Snap(fps: 22.66, speed: "0.711x"));
-        monitor.Observe(Snap(fps: 30.00, speed: "1.00x"));
-        Assert.Empty(monitor.Events);
+        for (var i = 0; i < monitor.WarmupSamples; i++)
+        {
+            Assert.Null(monitor.Observe(Snap(fps: 10, speed: "0.40x")).Warning);
+        }
 
+        Assert.Empty(monitor.Events);
         Assert.False(monitor.Observe(Snap(fps: 12, speed: "0.40x")).Changed);
         Assert.False(monitor.Observe(Snap(fps: 11, speed: "0.40x")).Changed);
         var warning = monitor.Observe(Snap(fps: 10, speed: "0.40x"));
@@ -167,14 +189,26 @@ public class StreamHealthMonitorTests
         monitor.Observe(Snap(fps: 10, speed: "0.40x"));
         monitor.Observe(Snap(fps: 10, speed: "0.40x"));
         Assert.Equal(StreamHealthKind.EncoderOverload, monitor.Observe(Snap(fps: 10, speed: "0.40x")).Warning!.Kind);
+        var overloadEvents = monitor.Events.Count(e => e.Kind == StreamHealthKind.EncoderOverload);
 
         monitor.ResetTransientState();
 
-        Assert.Null(monitor.Observe(Snap(fps: 0.00, speed: "0.133x")).Warning);
-        Assert.Null(monitor.Observe(Snap(fps: 19.00, speed: "0.567x")).Warning);
-        Assert.Null(monitor.Observe(Snap(fps: 22.66, speed: "0.711x")).Warning);
+        foreach (var (fps, speed) in HealthyVeryfastRamp)
+        {
+            Assert.Null(monitor.Observe(Snap(fps: fps, speed: speed)).Warning);
+        }
+
         Assert.Null(monitor.ActiveWarning);
-        Assert.Contains(monitor.Events, e => e.Kind == StreamHealthKind.EncoderOverload);
+        Assert.Equal(overloadEvents, monitor.Events.Count(e => e.Kind == StreamHealthKind.EncoderOverload));
+
+        // Ninth ramp sample used 9 of the restarted 10. One warm-up sample remains,
+        // then three low samples must warn again.
+        Assert.Null(monitor.Observe(Snap(fps: 28.5, speed: "0.95x")).Warning);
+        Assert.False(monitor.Observe(Snap(fps: 10, speed: "0.40x")).Changed);
+        Assert.False(monitor.Observe(Snap(fps: 10, speed: "0.40x")).Changed);
+        var again = monitor.Observe(Snap(fps: 10, speed: "0.40x"));
+        Assert.True(again.Changed);
+        Assert.Equal(StreamHealthKind.EncoderOverload, again.Warning!.Kind);
     }
 
     [Fact]

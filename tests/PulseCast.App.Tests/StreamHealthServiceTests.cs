@@ -50,7 +50,7 @@ public class StreamHealthServiceTests
                         "Write-Output ('fps=' + $fps); Write-Output ('speed=' + $speed); " +
                         "Write-Output 'drop_frames=0'; Write-Output 'progress=continue'; " +
                         "[Console]::Out.Flush() }; " +
-                        "1..7 | ForEach-Object { Emit '10.0' '0.40x' }; " +
+                        "1..13 | ForEach-Object { Emit '10.0' '0.40x' }; " +
                         "1..3 | ForEach-Object { Emit '30.0' '1.00x' }; " +
                         "Start-Sleep -Seconds 30");
                 }
@@ -58,7 +58,7 @@ public class StreamHealthServiceTests
                 {
                     info.ArgumentList.Add("-c");
                     info.ArgumentList.Add(
-                        "i=0; while [ \"$i\" -lt 7 ]; do printf 'fps=10.0\\nspeed=0.40x\\ndrop_frames=0\\nprogress=continue\\n'; i=$((i+1)); done; " +
+                        "i=0; while [ \"$i\" -lt 13 ]; do printf 'fps=10.0\\nspeed=0.40x\\ndrop_frames=0\\nprogress=continue\\n'; i=$((i+1)); done; " +
                         "i=0; while [ \"$i\" -lt 3 ]; do printf 'fps=30.0\\nspeed=1.00x\\ndrop_frames=0\\nprogress=continue\\n'; i=$((i+1)); done; " +
                         "exec sleep 30");
                 }
@@ -143,7 +143,7 @@ public class StreamHealthServiceTests
                     info.ArgumentList.Add("-Command");
                     info.ArgumentList.Add(n == 1
                         ? "$ProgressPreference='SilentlyContinue'; " +
-                          "1..7 | ForEach-Object { " +
+                          "1..13 | ForEach-Object { " +
                           "Write-Output 'fps=10.0'; Write-Output 'speed=0.40x'; " +
                           "Write-Output 'drop_frames=10'; Write-Output 'progress=continue' }; " +
                           "[Console]::Out.Flush(); exit 7"
@@ -156,7 +156,7 @@ public class StreamHealthServiceTests
                 {
                     info.ArgumentList.Add("-c");
                     info.ArgumentList.Add(n == 1
-                        ? "i=0; while [ \"$i\" -lt 7 ]; do printf 'fps=10.0\\nspeed=0.40x\\ndrop_frames=10\\nprogress=continue\\n'; i=$((i+1)); done; exit 7"
+                        ? "i=0; while [ \"$i\" -lt 13 ]; do printf 'fps=10.0\\nspeed=0.40x\\ndrop_frames=10\\nprogress=continue\\n'; i=$((i+1)); done; exit 7"
                         : "printf 'fps=30.0\\nspeed=1.00x\\ndrop_frames=40\\nprogress=continue\\n'; exec sleep 30");
                 }
 
@@ -183,7 +183,7 @@ public class StreamHealthServiceTests
             };
             service.ProgressChanged += _ =>
             {
-                if (Interlocked.Increment(ref progressCount) >= 8)
+                if (Interlocked.Increment(ref progressCount) >= 14)
                 {
                     fourthProgress.TrySetResult();
                 }
