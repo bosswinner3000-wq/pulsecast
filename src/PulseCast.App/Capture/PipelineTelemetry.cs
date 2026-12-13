@@ -30,6 +30,8 @@ public sealed class PipelineTelemetry
     private long _composeNanosTotal;
     private long _composeSamples;
     private long _lastComposeTimestamp100Ns;
+    private long _composeGeneration;
+    private long _lastPipelinedComposeGeneration;
     private long _publishedVideoInWindow;
     private long _windowStartTimestamp100Ns;
     private int _fpsWindowStarted; // 0 = not started (allows publish ts == 0)
@@ -68,28 +70,36 @@ public sealed class PipelineTelemetry
 
         Interlocked.Add(ref _composeNanosTotal, elapsed.Ticks * 100);
         Interlocked.Increment(ref _composeSamples);
-        Interlocked.Exchange(ref _lastComposeTimestamp100Ns, timestamp100Ns);
-
         var ms = elapsed.TotalMilliseconds;
         lock (_sampleGate)
         {
             AppendCapped(_composeLatencyMs, ms);
         }
+
+        // Stamp first, then generation, so a publish observes the new stamp with the new id.
+        Interlocked.Exchange(ref _lastComposeTimestamp100Ns, timestamp100Ns);
+        Interlocked.Increment(ref _composeGeneration);
     }
 
     /// <summary>
     /// Records a published video frame using a monotonic publish clock (100 ns ticks).
-    /// Also stores pipeline latency vs the last compose stamp when both are available.
+    /// Pipeline latency is the delay from a compose to the first publish of that compose.
+    /// Paced repeats of a static frame keep the same compose and must not accumulate hold time.
     /// </summary>
     public void RecordPublishedVideo(long publishTimestamp100Ns)
     {
         var composeStamp = Interlocked.Read(ref _lastComposeTimestamp100Ns);
-        if (composeStamp > 0 && publishTimestamp100Ns >= composeStamp)
+        var composeGeneration = Interlocked.Read(ref _composeGeneration);
+        if (composeGeneration > 0 && composeStamp > 0 && publishTimestamp100Ns >= composeStamp)
         {
-            var pipelineMs = (publishTimestamp100Ns - composeStamp) / 10_000.0;
-            lock (_sampleGate)
+            var seen = Interlocked.Exchange(ref _lastPipelinedComposeGeneration, composeGeneration);
+            if (seen != composeGeneration)
             {
-                AppendCapped(_pipelineLatencyMs, pipelineMs);
+                var pipelineMs = (publishTimestamp100Ns - composeStamp) / 10_000.0;
+                lock (_sampleGate)
+                {
+                    AppendCapped(_pipelineLatencyMs, pipelineMs);
+                }
             }
         }
 
@@ -130,7 +140,8 @@ public sealed class PipelineTelemetry
 
     /// <summary>
     /// Writes session JSON for Dev gates (P95 ≤ 150 ms, drops ≤ 1%).
-    /// Returns the path written, or null if nothing useful was sampled.
+    /// Returns the path written. Returns null and leaves any previous file in place
+    /// when this session has no compose or pipeline samples (empty or failed start).
     /// </summary>
     public string? WriteSessionReport(CopyAccounting? copies, string? path = null)
     {
@@ -141,6 +152,11 @@ public sealed class PipelineTelemetry
         {
             compose = _composeLatencyMs.ToArray();
             pipeline = _pipelineLatencyMs.ToArray();
+        }
+
+        if (compose.Length == 0 && pipeline.Length == 0)
+        {
+            return null;
         }
 
         var vPub = copies?.VideoFramesPublished ?? 0;
@@ -193,6 +209,8 @@ public sealed class PipelineTelemetry
         Interlocked.Exchange(ref _composeNanosTotal, 0);
         Interlocked.Exchange(ref _composeSamples, 0);
         Interlocked.Exchange(ref _lastComposeTimestamp100Ns, 0);
+        Interlocked.Exchange(ref _composeGeneration, 0);
+        Interlocked.Exchange(ref _lastPipelinedComposeGeneration, 0);
         Interlocked.Exchange(ref _publishedVideoInWindow, 0);
         Interlocked.Exchange(ref _windowStartTimestamp100Ns, 0);
         Interlocked.Exchange(ref _fpsWindowStarted, 0);

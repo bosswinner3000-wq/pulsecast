@@ -683,7 +683,10 @@ public sealed class StreamService : IAsyncDisposable
 
             if (config.InputKind == CaptureInputKind.WindowsCapture && _captureSession is not null)
             {
-                await RecreateCaptureBridgeAsync(config, generation).ConfigureAwait(false);
+                // StartAsync already holds _gate. RecreateCaptureBridgeAsync waits on that
+                // same non-reentrant semaphore so Stop can interrupt a disconnected relaunch.
+                // Taking it again here deadlocks: start stays Starting and Stop waits forever.
+                await RecreateCaptureBridgeUnderHeldGateAsync(config, generation).ConfigureAwait(false);
             }
 
             return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
@@ -801,7 +804,34 @@ public sealed class StreamService : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Republish path. Caller must not hold <c>_gate</c>. BeginAccept runs outside the gate
+    /// so Stop can cancel; the new bridge is published only after the gate is acquired.
+    /// </summary>
     private async Task RecreateCaptureBridgeAsync(StreamConfig config, int generation)
+    {
+        var bridge = await OpenReplacementCaptureBridgeAsync(config, generation).ConfigureAwait(false);
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await CommitReplacementCaptureBridgeAsync(config, generation, bridge).ConfigureAwait(false);
+        }
+        finally
+        {
+            try { _gate.Release(); } catch (ObjectDisposedException) { /* ignore */ }
+        }
+    }
+
+    /// <summary>
+    /// Hardware-fallback path used while <see cref="StartAsync"/> already holds <c>_gate</c>.
+    /// </summary>
+    private async Task RecreateCaptureBridgeUnderHeldGateAsync(StreamConfig config, int generation)
+    {
+        var bridge = await OpenReplacementCaptureBridgeAsync(config, generation).ConfigureAwait(false);
+        await CommitReplacementCaptureBridgeAsync(config, generation, bridge).ConfigureAwait(false);
+    }
+
+    private async Task<CapturePipeBridge> OpenReplacementCaptureBridgeAsync(StreamConfig config, int generation)
     {
         var session = _captureSession;
         if (session is null)
@@ -839,34 +869,35 @@ public sealed class StreamService : IAsyncDisposable
             throw;
         }
 
-        // Stop can run CleanupCapture while BeginAccept is in flight. Only publish the new
-        // bridge if this republish generation is still current.
-        await _gate.WaitAsync().ConfigureAwait(false);
-        try
+        return bridge;
+    }
+
+    /// <summary>Caller must already hold <c>_gate</c> (start fallback or republish commit).</summary>
+    private async Task CommitReplacementCaptureBridgeAsync(
+        StreamConfig config,
+        int generation,
+        CapturePipeBridge bridge)
+    {
+        // Stop can run CleanupCapture while BeginAccept is in flight on the republish path.
+        // Only publish the new bridge if this generation is still current.
+        if (Volatile.Read(ref _generation) != generation || _captureSession is null)
         {
-            if (Volatile.Read(ref _generation) != generation || _captureSession is null)
-            {
-                try { await bridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
-                throw new OperationCanceledException("Republish canceled during capture bridge recreate.");
-            }
-
-            config.CaptureWidth = width;
-            config.CaptureHeight = height;
-            config.CaptureVideoPipePath = bridge.VideoPipePath;
-            config.CaptureAudioPipePath = bridge.AudioPipePath;
-            _captureBridge = bridge;
-
-            if (_activeConfig is not null)
-            {
-                _activeConfig.CaptureVideoPipePath = config.CaptureVideoPipePath;
-                _activeConfig.CaptureAudioPipePath = config.CaptureAudioPipePath;
-                _activeConfig.CaptureWidth = width;
-                _activeConfig.CaptureHeight = height;
-            }
+            try { await bridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
+            throw new OperationCanceledException("Republish canceled during capture bridge recreate.");
         }
-        finally
+
+        config.CaptureWidth = bridge.VideoWidth;
+        config.CaptureHeight = bridge.VideoHeight;
+        config.CaptureVideoPipePath = bridge.VideoPipePath;
+        config.CaptureAudioPipePath = bridge.AudioPipePath;
+        _captureBridge = bridge;
+
+        if (_activeConfig is not null)
         {
-            try { _gate.Release(); } catch (ObjectDisposedException) { /* ignore */ }
+            _activeConfig.CaptureVideoPipePath = config.CaptureVideoPipePath;
+            _activeConfig.CaptureAudioPipePath = config.CaptureAudioPipePath;
+            _activeConfig.CaptureWidth = bridge.VideoWidth;
+            _activeConfig.CaptureHeight = bridge.VideoHeight;
         }
     }
 
