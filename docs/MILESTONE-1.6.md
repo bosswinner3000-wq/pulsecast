@@ -6,19 +6,31 @@ Detect dropped frames / encoder overload while live, show one plain status line 
 ## Scope (this branch)
 - `StreamHealthMonitor` on FFmpeg `-progress` snapshots (fps / speed / `drop_frames`)
 - Predeclared thresholds: FPS &lt; 85% of target for 3 samples, or speed &lt; 0.90; `drop_frames` delta ≥ 30
-- UI: health line + **Lower video quality** button (explicit click only)
+- `drop_frames=0` (or any delta below that threshold) does not suppress fps/speed overload
+- Warm-up: the first 3 samples that are `fps=0.00` with `speed=N/A` are ignored. After that, the same shape counts as overload
+- `HealthChanged` fires only when the warning is raised, replaced, or cleared. The same warning is not repeated on every progress sample
+- An active warning clears after 3 healthy samples
+- Reconnect (`RepublishAfterDisconnectAsync`) resets streak, drop baseline, and warm-up. The event log is kept for the post-stream summary
+- UI: health line + **Lower video quality** button (explicit click only). The overload line is cleared on Stopped, Failed, and Starting, and when the warning clears
+- Step-down at the 500 kbps floor does not log a no-op `from 500 kbps to 500 kbps`
+- A real step-down is written to `pulsecast.json` immediately, so closing the app without another Go live keeps it. The stream key is still omitted
 - Post-stream summary on Stop/Fail via `LastPostStreamSummary`
+- Shared monitor state is locked for stdout drain, the step-down click, and the post-stream summary
+- Milestone 1.4 hardware-fallback `_gate` fix and the `640x360` encoder probe stay in force. Start holds `_gate` across fallback bridge recreate (`RecreateCaptureBridgeUnderHeldGateAsync`). Republish recreates the bridge only when it does not already hold `_gate`
 
 ## Depends on
-- **1.5 settings / Go live** — this branch is based on `feat/m15-one-click-go-live` (`ac77194`) so Video quality + session UI exist for step-down
-- **1.4 PipelineTelemetry** — **not** required for this build; richer copy/latency/drop telemetry can replace or augment progress heuristics after !14 merges
-- Prefer-main note: basing on bare `main` would omit the 1.5 Basic/Advanced + Go live surface the roadmap lists as a 1.6 dependency
+- Milestone 1.5 Go live / Basic settings, including review fixes `77892219` on `cursor/m15-review-fixes-1fd8`
+- Milestone 1.4 composition, telemetry, `640x360` probe, and the hardware-fallback `_gate` fix (`34e4a3a2`), merged through that 1.5 branch
+- `docs/MILESTONE-1.3.md` keeps the heading `Predeclared sync bound (drift limit 33 ms)`
 
 ## Honesty
-- Step-down updates the in-app bitrate and active session config for the **next** republish/Go live; it does not rewrite live FFmpeg `-b:v` mid-encode
+- Step-down updates the saved bitrate and the active session config for the **next** republish or Go live. It does not rewrite live FFmpeg `-b:v` mid-encode
+- Overload detection uses FFmpeg `-progress` heuristics. It does not read PipelineTelemetry percentiles
 - Forced overload evidence on Dell — NOT RUN (build-only)
-- Thresholds are predeclared above; tune only with measured evidence later
+- Thresholds above are predeclared. Tune them only with measured evidence later
 
-## Duo fix round (Auto encoder + AvSkew)
-- Same Auto-encoder runtime probe / soft.Available / blank?x264 / AdvertisedLabels as 1.5
-- AvSkew relative flash/beep detection + FlashBeep `--fullscreen` (shared tooling)
+## Encoder notes (from 1.4 / 1.5)
+- Runtime lavfi encode probe uses a `640x360` frame (not `64x64`); launch falls back to libx264 when soft encode is available
+- Blank or unknown saved encoder → x264 (explicit Auto is preserved)
+- AdvertisedLabels are wired into the encoder combo after the Shown probe
+- AvSkew: relative luma/1 kHz detection + FlashBeep `--fullscreen`

@@ -55,12 +55,14 @@ public sealed class StreamService : IAsyncDisposable
         {
             LastProgress = snapshot;
             ProgressChanged?.Invoke(snapshot);
-            var warning = _healthMonitor.Observe(snapshot);
-            if (warning is not null)
+            var update = _healthMonitor.Observe(snapshot);
+            if (!update.Changed)
             {
-                LastHealthWarning = warning;
-                HealthChanged?.Invoke(warning);
+                return;
             }
+
+            LastHealthWarning = update.Warning;
+            HealthChanged?.Invoke(update.Warning);
         };
     }
 
@@ -131,10 +133,18 @@ public sealed class StreamService : IAsyncDisposable
 
     public event Action<FfmpegProgressSnapshot>? ProgressChanged;
 
-    public event Action<StreamHealthWarning>? HealthChanged;
+    /// <summary>
+    /// Fired only when the active warning changes. The argument is null when the warning clears.
+    /// </summary>
+    public event Action<StreamHealthWarning?>? HealthChanged;
+
+    /// <summary>Test and republish seam for the live health monitor.</summary>
+    internal StreamHealthMonitor HealthMonitor => _healthMonitor;
 
     /// <summary>
     /// One-click Video quality step-down. Never called automatically — UI must invoke after a warning.
+    /// A real reduction is written to <c>pulsecast.json</c> immediately so closing the app
+    /// without another Go live keeps the stepped-down bitrate. A no-op at the floor is not saved.
     /// </summary>
     public StepDownResult ApplyVideoQualityStepDown(int currentBitrateKbps)
     {
@@ -147,7 +157,37 @@ public sealed class StreamService : IAsyncDisposable
             _activeConfig.BitrateKbps = result.NewBitrateKbps;
         }
 
+        if (result.NewBitrateKbps != result.PreviousBitrateKbps)
+        {
+            TryPersistSteppedDownBitrate(result.NewBitrateKbps);
+        }
+
         return result;
+    }
+
+    /// <summary>
+    /// Called from <see cref="RepublishAfterDisconnectAsync"/> so the new encode does not
+    /// inherit the previous process's streak or <c>drop_frames</c> baseline.
+    /// </summary>
+    internal void ResetHealthAfterReconnect()
+    {
+        _healthMonitor.ResetTransientState();
+        LastHealthWarning = null;
+        HealthChanged?.Invoke(null);
+    }
+
+    private void TryPersistSteppedDownBitrate(int bitrateKbps)
+    {
+        try
+        {
+            var prefs = ConfigurationService.Load();
+            prefs.BitrateKbps = bitrateKbps;
+            ConfigurationService.Save(prefs);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Preferences are non-essential. The in-memory bitrate still steps down.
+        }
     }
 
     public string BuildPostStreamSummary() => _healthMonitor.BuildPostStreamSummary();
@@ -677,6 +717,9 @@ public sealed class StreamService : IAsyncDisposable
                 return;
             }
 
+            // New FFmpeg process: drop streak and drop_frames baseline, keep the event log.
+            ResetHealthAfterReconnect();
+
             var sessionToken = _sessionCts?.Token ?? CancellationToken.None;
             sessionToken.ThrowIfCancellationRequested();
 
@@ -770,10 +813,17 @@ public sealed class StreamService : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Test seam. Null uses Winsock disconnect codes. Tests set this so a portable
+    /// exit code can exercise <see cref="RepublishAfterDisconnectAsync"/> off Windows.
+    /// </summary>
+    internal Func<int, bool>? TransientDisconnectOverride { get; set; }
+
     private bool ShouldAttemptRtmpRepublish(int exitCode)
         => AutoRepublishOnRtmpDisconnect
            && _rtmpRetryCount < Math.Max(0, MaxRtmpRepublishAttempts)
-           && FfmpegExitMessage.IsTransientRtmpDisconnect(exitCode)
+           && (TransientDisconnectOverride?.Invoke(exitCode)
+               ?? FfmpegExitMessage.IsTransientRtmpDisconnect(exitCode))
            && _activeConfig is not null
            && _resolvedFfmpegPath is not null
            && (_activeConfig.InputKind != CaptureInputKind.WindowsCapture || _captureSession is not null);

@@ -33,48 +33,165 @@ public class StreamHealthMonitorTests
         return FfmpegProgressSnapshot.FromDictionary(raw);
     }
 
+    private static StreamHealthMonitor Monitor(int consecutiveNeeded, int warmupSamples = 0, int recoverySamples = 0)
+        => new(targetFps: 30, consecutiveNeeded: consecutiveNeeded, warmupSamples: warmupSamples, recoverySamples: recoverySamples);
+
     [Fact]
     public void Observe_DoesNotWarn_WhenFpsNearTarget()
     {
-        var monitor = new StreamHealthMonitor(targetFps: 30, consecutiveNeeded: 3);
-        Assert.Null(monitor.Observe(Snap(fps: 29.5, speed: "1.00x")));
-        Assert.Null(monitor.Observe(Snap(fps: 30.1, speed: "0.99x")));
-        Assert.Null(monitor.Observe(Snap(fps: 28.0, speed: "1.01x")));
+        var monitor = Monitor(consecutiveNeeded: 3);
+        Assert.Null(monitor.Observe(Snap(fps: 29.5, speed: "1.00x")).Warning);
+        Assert.Null(monitor.Observe(Snap(fps: 30.1, speed: "0.99x")).Warning);
+        Assert.Null(monitor.Observe(Snap(fps: 28.0, speed: "1.01x")).Warning);
         Assert.Empty(monitor.Events);
     }
 
     [Fact]
     public void Observe_Warns_AfterSustainedLowFps()
     {
-        var monitor = new StreamHealthMonitor(targetFps: 30, consecutiveNeeded: 3);
-        Assert.Null(monitor.Observe(Snap(fps: 20, speed: "0.70x")));
-        Assert.Null(monitor.Observe(Snap(fps: 18, speed: "0.65x")));
+        var monitor = Monitor(consecutiveNeeded: 3);
+        Assert.Null(monitor.Observe(Snap(fps: 20, speed: "0.70x")).Warning);
+        Assert.Null(monitor.Observe(Snap(fps: 18, speed: "0.65x")).Warning);
         var warning = monitor.Observe(Snap(fps: 17, speed: "0.60x"));
 
-        Assert.NotNull(warning);
-        Assert.Equal(StreamHealthKind.EncoderOverload, warning!.Kind);
-        Assert.Contains("overloaded", warning.PlainStatus, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Lower video quality", warning.SuggestedAction, StringComparison.OrdinalIgnoreCase);
+        Assert.True(warning.Changed);
+        Assert.NotNull(warning.Warning);
+        Assert.Equal(StreamHealthKind.EncoderOverload, warning.Warning!.Kind);
+        Assert.Contains("overloaded", warning.Warning.PlainStatus, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Lower video quality", warning.Warning.SuggestedAction, StringComparison.OrdinalIgnoreCase);
         Assert.Single(monitor.Events);
+    }
+
+    [Fact]
+    public void Observe_DropFramesZero_DoesNotHideLowFpsOrSpeedOverload()
+    {
+        var monitor = Monitor(consecutiveNeeded: 3);
+        Assert.False(monitor.Observe(Snap(fps: 12, speed: "0.50x", dropFrames: 0)).Changed);
+        Assert.False(monitor.Observe(Snap(fps: 11, speed: "0.45x", dropFrames: 0)).Changed);
+        var warning = monitor.Observe(Snap(fps: 10, speed: "0.40x", dropFrames: 0));
+
+        Assert.True(warning.Changed);
+        Assert.Equal(StreamHealthKind.EncoderOverload, warning.Warning!.Kind);
+        Assert.Contains("overloaded", warning.Warning.PlainStatus, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Observe_DropFramesZero_DoesNotHideSpeedOverload_WhenFpsIsFine()
+    {
+        var monitor = Monitor(consecutiveNeeded: 2);
+        Assert.False(monitor.Observe(Snap(fps: 30, speed: "0.50x", dropFrames: 0)).Changed);
+        var warning = monitor.Observe(Snap(fps: 30, speed: "0.40x", dropFrames: 0));
+
+        Assert.True(warning.Changed);
+        Assert.Equal(StreamHealthKind.EncoderOverload, warning.Warning!.Kind);
     }
 
     [Fact]
     public void Observe_Warns_OnRisingDropFrames()
     {
-        var monitor = new StreamHealthMonitor(targetFps: 30, consecutiveNeeded: 3);
-        Assert.Null(monitor.Observe(Snap(fps: 30, speed: "1.0x", dropFrames: 0)));
+        var monitor = Monitor(consecutiveNeeded: 3);
+        Assert.Null(monitor.Observe(Snap(fps: 30, speed: "1.0x", dropFrames: 0)).Warning);
         var warning = monitor.Observe(Snap(fps: 30, speed: "1.0x", dropFrames: 120));
 
-        Assert.NotNull(warning);
-        Assert.Equal(StreamHealthKind.DroppedFrames, warning!.Kind);
-        Assert.Contains("dropped", warning.PlainStatus, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Lower video quality", warning.SuggestedAction, StringComparison.OrdinalIgnoreCase);
+        Assert.True(warning.Changed);
+        Assert.Equal(StreamHealthKind.DroppedFrames, warning.Warning!.Kind);
+        Assert.Contains("dropped", warning.Warning.PlainStatus, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Lower video quality", warning.Warning.SuggestedAction, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Observe_IgnoresStartupZeroFpsAndNaSpeed_ThenCountsThemAsOverload()
+    {
+        var monitor = Monitor(consecutiveNeeded: 2, warmupSamples: 3);
+        for (var i = 0; i < 3; i++)
+        {
+            var ignored = monitor.Observe(Snap(fps: 0, speed: "N/A"));
+            Assert.False(ignored.Changed);
+            Assert.Null(ignored.Warning);
+        }
+
+        Assert.Empty(monitor.Events);
+
+        Assert.False(monitor.Observe(Snap(fps: 0, speed: "N/A")).Changed);
+        var warning = monitor.Observe(Snap(fps: 0, speed: "N/A"));
+        Assert.True(warning.Changed);
+        Assert.Equal(StreamHealthKind.EncoderOverload, warning.Warning!.Kind);
+    }
+
+    [Fact]
+    public void Observe_RealLowFpsDuringWarmup_StillCounts()
+    {
+        var monitor = Monitor(consecutiveNeeded: 2, warmupSamples: 5);
+        Assert.False(monitor.Observe(Snap(fps: 10, speed: "0.50x")).Changed);
+        var warning = monitor.Observe(Snap(fps: 10, speed: "0.50x"));
+        Assert.Equal(StreamHealthKind.EncoderOverload, warning.Warning!.Kind);
+    }
+
+    [Fact]
+    public void Observe_FiresOverloadOnce_AndClearsAfterHealthySamples_EvenWhenDropFramesStayZero()
+    {
+        var monitor = Monitor(consecutiveNeeded: 3, recoverySamples: 3);
+        StreamHealthObservation raised = default;
+        for (var i = 0; i < 3; i++)
+        {
+            raised = monitor.Observe(Snap(fps: 10, speed: "0.40x", dropFrames: 0));
+        }
+
+        Assert.True(raised.Changed);
+        Assert.Equal(StreamHealthKind.EncoderOverload, raised.Warning!.Kind);
+
+        var repeat = monitor.Observe(Snap(fps: 10, speed: "0.40x", dropFrames: 0));
+        Assert.False(repeat.Changed);
+        Assert.Equal(StreamHealthKind.EncoderOverload, repeat.Warning!.Kind);
+        Assert.Single(monitor.Events, e => e.Kind == StreamHealthKind.EncoderOverload);
+
+        Assert.False(monitor.Observe(Snap(fps: 30, speed: "1.00x", dropFrames: 0)).Changed);
+        Assert.False(monitor.Observe(Snap(fps: 30, speed: "1.00x", dropFrames: 0)).Changed);
+        var cleared = monitor.Observe(Snap(fps: 30, speed: "1.00x", dropFrames: 0));
+        Assert.True(cleared.Changed);
+        Assert.Null(cleared.Warning);
+        Assert.Null(monitor.ActiveWarning);
+    }
+
+    [Fact]
+    public void ResetTransientState_ClearsStreakAndDropBaseline_KeepsEvents()
+    {
+        var monitor = Monitor(consecutiveNeeded: 3);
+        monitor.Observe(Snap(fps: 30, speed: "1.0x", dropFrames: 0));
+        Assert.False(monitor.Observe(Snap(fps: 10, speed: "0.40x", dropFrames: 0)).Changed);
+        Assert.False(monitor.Observe(Snap(fps: 10, speed: "0.40x", dropFrames: 0)).Changed);
+        Assert.Null(monitor.ActiveWarning);
+
+        monitor.ResetTransientState();
+
+        // Streak of 2 must not carry over: the next low sample is not yet an overload.
+        var after = monitor.Observe(Snap(fps: 10, speed: "0.40x", dropFrames: 40));
+        Assert.False(after.Changed);
+        Assert.Null(after.Warning);
+
+        // Drop baseline was cleared, so 40 is the first sample of the new process, not a delta.
+        Assert.DoesNotContain(monitor.Events, e => e.Kind == StreamHealthKind.DroppedFrames);
+    }
+
+    [Fact]
+    public void ResetTransientState_KeepsPriorEvents_AndClearsActiveWarning()
+    {
+        var monitor = Monitor(consecutiveNeeded: 1);
+        var raised = monitor.Observe(Snap(fps: 8, speed: "0.30x", dropFrames: 0));
+        Assert.Equal(StreamHealthKind.EncoderOverload, raised.Warning!.Kind);
+        var kept = monitor.Events.Count;
+
+        monitor.ResetTransientState();
+
+        Assert.Null(monitor.ActiveWarning);
+        Assert.Equal(kept, monitor.Events.Count);
+        Assert.Contains("overload", monitor.BuildPostStreamSummary(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
     public void ApplyStepDown_ReducesBitrate_AndRecordsEvent()
     {
-        var monitor = new StreamHealthMonitor(targetFps: 30, consecutiveNeeded: 2);
+        var monitor = Monitor(consecutiveNeeded: 2);
         monitor.Observe(Snap(fps: 10, speed: "0.4x"));
         monitor.Observe(Snap(fps: 10, speed: "0.4x"));
 
@@ -86,9 +203,67 @@ public class StreamHealthMonitorTests
     }
 
     [Fact]
+    public void ApplyStepDown_AtFloor_DoesNotLogNoOpStepDown()
+    {
+        var monitor = Monitor(consecutiveNeeded: 1);
+        var result = monitor.ApplyStepDown(currentBitrateKbps: 500, minBitrateKbps: 500);
+
+        Assert.Equal(500, result.PreviousBitrateKbps);
+        Assert.Equal(500, result.NewBitrateKbps);
+        Assert.DoesNotContain("from 500 kbps to 500 kbps", result.Explanation, StringComparison.Ordinal);
+        Assert.Contains("minimum", result.Explanation, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(monitor.Events, e => e.Kind == StreamHealthKind.StepDownApplied);
+    }
+
+    [Fact]
+    public async Task Observe_ApplyStepDown_AndSummary_CanRunConcurrently()
+    {
+        var monitor = Monitor(consecutiveNeeded: 2);
+        var errors = 0;
+        var tasks = Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+        {
+            for (var n = 0; n < 100; n++)
+            {
+                try
+                {
+                    if ((n + i) % 11 == 0)
+                    {
+                        monitor.ApplyStepDown(4000, 500);
+                    }
+                    else if ((n + i) % 7 == 0)
+                    {
+                        _ = monitor.BuildPostStreamSummary();
+                    }
+                    else if ((n + i) % 13 == 0)
+                    {
+                        monitor.ResetTransientState();
+                    }
+                    else
+                    {
+                        var low = (n + i) % 2 == 0;
+                        monitor.Observe(Snap(
+                            fps: low ? 10 : 30,
+                            speed: low ? "0.40x" : "1.00x",
+                            dropFrames: n % 50));
+                    }
+                }
+                catch
+                {
+                    Interlocked.Increment(ref errors);
+                }
+            }
+        })).ToArray();
+
+        await Task.WhenAll(tasks);
+        Assert.Equal(0, errors);
+        _ = monitor.BuildPostStreamSummary();
+        _ = monitor.Events.Count;
+    }
+
+    [Fact]
     public void BuildPostStreamSummary_RedactsNothingSecret_AndListsEvents()
     {
-        var monitor = new StreamHealthMonitor(targetFps: 30, consecutiveNeeded: 1);
+        var monitor = Monitor(consecutiveNeeded: 1);
         monitor.Observe(Snap(fps: 5, speed: "0.2x"));
         monitor.ApplyStepDown(6000, 500);
 

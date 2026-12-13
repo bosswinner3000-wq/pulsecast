@@ -1418,12 +1418,20 @@ public class MainForm : Form
         ApplyStatusToUi(status, _keyBox.Text);
     }
 
-    private void OnHealthChanged(StreamHealthWarning warning)
+    private void OnHealthChanged(StreamHealthWarning? warning)
     {
         if (IsDisposed) return;
         if (InvokeRequired)
         {
             BeginInvoke(() => OnHealthChanged(warning));
+            return;
+        }
+
+        if (warning is null)
+        {
+            _healthStatus.Text = string.Empty;
+            _stepDownButton.Visible = false;
+            _stepDownButton.Enabled = false;
             return;
         }
 
@@ -1477,20 +1485,13 @@ public class MainForm : Form
                 {
                     _activityLabel.Text = summary;
                 }
+            }
 
-                _stepDownButton.Visible = false;
-                _stepDownButton.Enabled = false;
-                if (status == StreamStatus.Stopped && string.IsNullOrWhiteSpace(_healthStatus.Text))
-                {
-                    _healthStatus.Text = string.Empty;
-                }
-            }
-            else
-            {
-                _healthStatus.Text = string.Empty;
-                _stepDownButton.Visible = false;
-                _stepDownButton.Enabled = false;
-            }
+            // Stopped and Failed must drop the live overload line. Leaving it up made a
+            // finished session look still overloaded. Starting clears the previous session too.
+            _healthStatus.Text = string.Empty;
+            _stepDownButton.Visible = false;
+            _stepDownButton.Enabled = false;
         }
         else if (status == StreamStatus.Running && _streamService.LastHealthWarning is { } warning)
         {

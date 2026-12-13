@@ -155,6 +155,48 @@ public class ConfigurationServiceTests : IDisposable
     }
 
     [Fact]
+    public void ApplyVideoQualityStepDown_PersistsReducedBitrate_WithoutAnotherGoLive()
+    {
+        ConfigurationService.Save(new StreamPreferences
+        {
+            ServerUrl = "rtmp://localhost/live",
+            Encoder = "Auto",
+            BitrateKbps = 6000,
+            Platform = StreamingPlatform.Custom
+        });
+
+        var service = new StreamService();
+        var result = service.ApplyVideoQualityStepDown(6000);
+        Assert.Equal(4500, result.NewBitrateKbps);
+
+        var loaded = ConfigurationService.Load();
+        Assert.Equal(4500, loaded.BitrateKbps);
+        Assert.Equal("rtmp://localhost/live", loaded.ServerUrl);
+        var raw = File.ReadAllText(ConfigurationService.ConfigFilePath);
+        Assert.DoesNotContain("StreamKey", raw, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("unit-test-key", raw, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ApplyVideoQualityStepDown_AtFloor_DoesNotRewriteSavedBitrate()
+    {
+        ConfigurationService.Save(new StreamPreferences
+        {
+            ServerUrl = "rtmp://localhost/live",
+            Encoder = "Auto",
+            BitrateKbps = 6000,
+            Platform = StreamingPlatform.Custom
+        });
+
+        var before = File.ReadAllText(ConfigurationService.ConfigFilePath);
+        var service = new StreamService();
+        var result = service.ApplyVideoQualityStepDown(500);
+        Assert.Equal(500, result.NewBitrateKbps);
+        Assert.DoesNotContain("from 500 kbps to 500 kbps", result.Explanation, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllText(ConfigurationService.ConfigFilePath));
+    }
+
+    [Fact]
     public void PathToPersist_KeepsCustomPath_AndDropsBlank()
     {
         Assert.Equal(@"D:\clips\custom.mp4", LocalRecordingPaths.PathToPersist(@"  D:\clips\custom.mp4  "));

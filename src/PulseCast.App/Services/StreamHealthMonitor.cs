@@ -25,15 +25,24 @@ public sealed record StepDownResult(
     string Explanation);
 
 /// <summary>
+/// Result of one progress sample. <see cref="Changed"/> is true only when the active
+/// warning is raised, replaced, or cleared. Repeating the same warning is not a change.
+/// </summary>
+public readonly record struct StreamHealthObservation(StreamHealthWarning? Warning, bool Changed);
+
+/// <summary>
 /// Detects encoder overload / dropped frames from FFmpeg <c>-progress</c> snapshots
-/// while live. Thresholds are predeclared (not assumed from telemetry that is not yet
-/// merged from 1.4 PipelineTelemetry):
+/// while live. Thresholds are predeclared:
 /// <list type="bullet">
 /// <item>FPS below 85% of target for <see cref="ConsecutiveNeeded"/> samples → overload</item>
 /// <item>Parsed speed below 0.90 for the same streak → overload</item>
 /// <item>Rising <c>drop_frames</c> by ≥30 between samples → dropped frames</item>
+/// <item><c>drop_frames</c> staying at 0 (or any delta below the threshold) does not skip fps/speed</item>
+/// <item>The first <see cref="WarmupSamples"/> <c>fps=0</c> / <c>speed=N/A</c> samples are ignored</item>
+/// <item>An active warning clears after <see cref="RecoverySamples"/> healthy samples</item>
 /// </list>
 /// Quality is never changed silently — callers must invoke <see cref="ApplyStepDown"/>.
+/// Shared fields are guarded so stdout drain, the UI step-down, and the post-stream summary can overlap.
 /// </summary>
 public sealed class StreamHealthMonitor
 {
@@ -41,158 +50,286 @@ public sealed class StreamHealthMonitor
     public const double SpeedFloor = 0.90;
     public const long DropFramesDeltaThreshold = 30;
     public const double StepDownFactor = 0.75;
+    public const int DefaultWarmupSamples = 3;
 
+    private readonly object _sync = new();
     private readonly double _targetFps;
+    private readonly int _warmupSamples;
+    private readonly List<StreamHealthEvent> _events = new();
     private int _lowStreak;
+    private int _healthyStreak;
+    private int _warmupRemaining;
     private long? _lastDropFrames;
     private StreamHealthWarning? _activeWarning;
 
-    public StreamHealthMonitor(double targetFps = 30, int consecutiveNeeded = 3)
+    public StreamHealthMonitor(
+        double targetFps = 30,
+        int consecutiveNeeded = 3,
+        int warmupSamples = DefaultWarmupSamples,
+        int recoverySamples = 0)
     {
         _targetFps = targetFps > 0 ? targetFps : 30;
         ConsecutiveNeeded = consecutiveNeeded < 1 ? 1 : consecutiveNeeded;
-        Events = new List<StreamHealthEvent>();
+        _warmupSamples = warmupSamples < 0 ? 0 : warmupSamples;
+        _warmupRemaining = _warmupSamples;
+        RecoverySamples = recoverySamples < 1 ? ConsecutiveNeeded : recoverySamples;
     }
 
     public int ConsecutiveNeeded { get; }
 
-    public IList<StreamHealthEvent> Events { get; }
+    public int RecoverySamples { get; }
 
-    public StreamHealthWarning? ActiveWarning => _activeWarning;
+    public int WarmupSamples => _warmupSamples;
 
-    public StreamHealthWarning? Observe(FfmpegProgressSnapshot snapshot)
+    public IReadOnlyList<StreamHealthEvent> Events
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _events.ToArray();
+            }
+        }
+    }
+
+    public StreamHealthWarning? ActiveWarning
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _activeWarning;
+            }
+        }
+    }
+
+    public StreamHealthObservation Observe(FfmpegProgressSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        lock (_sync)
+        {
+            var changed = false;
+            StreamHealthWarning? announced = null;
 
-        var dropWarning = ObserveDropFrames(snapshot);
-        if (dropWarning is not null)
-        {
-            return dropWarning;
-        }
+            // A stable drop counter, including drop_frames=0 on every sample, must not
+            // return before fps/speed are evaluated. Only a real rise raises a drop warning.
+            if (TryReadDropFrames(snapshot, out var drops))
+            {
+                if (_lastDropFrames is long prior)
+                {
+                    var delta = drops - prior;
+                    _lastDropFrames = drops;
+                    if (delta >= DropFramesDeltaThreshold &&
+                        TryRaise(
+                            StreamHealthKind.DroppedFrames,
+                            "Frames are being dropped under load.",
+                            "Lower video quality",
+                            $"drop_frames={drops} delta={delta}",
+                            out var dropWarning))
+                    {
+                        changed = true;
+                        announced = dropWarning;
+                    }
+                }
+                else
+                {
+                    _lastDropFrames = drops;
+                }
+            }
 
-        var overloaded = IsOverloadSample(snapshot);
-        if (overloaded)
-        {
-            _lowStreak++;
-        }
-        else
-        {
+            var kind = Classify(snapshot);
+            if (kind == SampleKind.Startup)
+            {
+                if (_warmupRemaining > 0)
+                {
+                    _warmupRemaining--;
+                    return Snapshot(changed, announced);
+                }
+
+                kind = SampleKind.Overload;
+            }
+            else
+            {
+                _warmupRemaining = 0;
+            }
+
+            if (kind == SampleKind.Overload)
+            {
+                _healthyStreak = 0;
+                _lowStreak++;
+                if (_lowStreak >= ConsecutiveNeeded &&
+                    TryRaise(
+                        StreamHealthKind.EncoderOverload,
+                        "Encoder looks overloaded — output is falling behind.",
+                        "Lower video quality",
+                        $"fps={Format(snapshot.Fps)} target={_targetFps:0.#} speed={snapshot.Speed ?? "n/a"} streak={_lowStreak}",
+                        out var overloadWarning))
+                {
+                    changed = true;
+                    announced = overloadWarning;
+                }
+
+                return Snapshot(changed, announced);
+            }
+
             _lowStreak = 0;
-        }
+            if (changed)
+            {
+                // This sample just raised a drop warning. Do not clear it as "healthy".
+                _healthyStreak = 0;
+                return Snapshot(true, announced);
+            }
 
-        if (_lowStreak < ConsecutiveNeeded)
-        {
-            return _activeWarning;
-        }
+            _healthyStreak++;
+            if (_activeWarning is not null && _healthyStreak >= RecoverySamples)
+            {
+                _activeWarning = null;
+                _healthyStreak = 0;
+                return new StreamHealthObservation(null, true);
+            }
 
-        return Raise(
-            StreamHealthKind.EncoderOverload,
-            "Encoder looks overloaded — output is falling behind.",
-            "Lower video quality",
-            $"fps={Format(snapshot.Fps)} target={_targetFps:0.#} speed={snapshot.Speed ?? "n/a"} streak={_lowStreak}");
+            return Snapshot(false, null);
+        }
     }
 
     public StepDownResult ApplyStepDown(int currentBitrateKbps, int minBitrateKbps)
     {
-        var previous = currentBitrateKbps;
-        var next = (int)Math.Round(currentBitrateKbps * StepDownFactor);
-        if (next < minBitrateKbps)
+        lock (_sync)
         {
-            next = minBitrateKbps;
-        }
+            var previous = currentBitrateKbps;
+            var next = (int)Math.Round(currentBitrateKbps * StepDownFactor);
+            if (next < minBitrateKbps)
+            {
+                next = minBitrateKbps;
+            }
 
-        if (next >= previous && previous > minBitrateKbps)
-        {
-            next = Math.Max(minBitrateKbps, previous - 500);
-        }
+            if (next >= previous && previous > minBitrateKbps)
+            {
+                next = Math.Max(minBitrateKbps, previous - 500);
+            }
 
-        var explanation =
-            $"Stepped down Video quality from {previous} kbps to {next} kbps (one click; not automatic).";
-        Events.Add(new StreamHealthEvent(
-            StreamHealthKind.StepDownApplied,
-            DateTimeOffset.UtcNow,
-            explanation,
-            SuggestedAction: string.Empty,
-            Detail: explanation));
-        _activeWarning = null;
-        _lowStreak = 0;
-        return new StepDownResult(previous, next, explanation);
+            if (next == previous)
+            {
+                _activeWarning = null;
+                _lowStreak = 0;
+                _healthyStreak = 0;
+                return new StepDownResult(
+                    previous,
+                    previous,
+                    $"Video quality is already at the minimum of {previous} kbps.");
+            }
+
+            var explanation =
+                $"Stepped down Video quality from {previous} kbps to {next} kbps (one click; not automatic).";
+            _events.Add(new StreamHealthEvent(
+                StreamHealthKind.StepDownApplied,
+                DateTimeOffset.UtcNow,
+                explanation,
+                SuggestedAction: string.Empty,
+                Detail: explanation));
+            _activeWarning = null;
+            _lowStreak = 0;
+            _healthyStreak = 0;
+            return new StepDownResult(previous, next, explanation);
+        }
     }
 
     public string BuildPostStreamSummary()
     {
-        if (Events.Count == 0)
+        lock (_sync)
         {
-            return "No overload or dropped-frame events this session.";
-        }
+            if (_events.Count == 0)
+            {
+                return "No overload or dropped-frame events this session.";
+            }
 
-        var lines = new List<string> { $"Session health: {Events.Count} event(s)." };
-        foreach (var e in Events)
-        {
-            lines.Add($"- {e.AtUtc:HH:mm:ss}Z · {DescribeKind(e.Kind)} · {e.PlainStatus}");
-        }
+            var lines = new List<string> { $"Session health: {_events.Count} event(s)." };
+            foreach (var e in _events)
+            {
+                lines.Add($"- {e.AtUtc:HH:mm:ss}Z · {DescribeKind(e.Kind)} · {e.PlainStatus}");
+            }
 
-        return string.Join(Environment.NewLine, lines);
+            return string.Join(Environment.NewLine, lines);
+        }
     }
 
     public void Reset()
     {
+        lock (_sync)
+        {
+            ClearTransientUnlocked();
+            _events.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Clears streak, drop baseline, warm-up, and the active warning for a republish.
+    /// Event history is kept for the post-stream summary.
+    /// </summary>
+    public void ResetTransientState()
+    {
+        lock (_sync)
+        {
+            ClearTransientUnlocked();
+        }
+    }
+
+    private void ClearTransientUnlocked()
+    {
         _lowStreak = 0;
+        _healthyStreak = 0;
         _lastDropFrames = null;
+        _warmupRemaining = _warmupSamples;
         _activeWarning = null;
-        Events.Clear();
     }
 
-    private StreamHealthWarning? ObserveDropFrames(FfmpegProgressSnapshot snapshot)
-    {
-        if (!TryReadDropFrames(snapshot, out var drops))
-        {
-            return null;
-        }
+    private StreamHealthObservation Snapshot(bool changed, StreamHealthWarning? announced)
+        => changed
+            ? new StreamHealthObservation(announced, true)
+            : new StreamHealthObservation(_activeWarning, false);
 
-        if (_lastDropFrames is long prior)
-        {
-            var delta = drops - prior;
-            _lastDropFrames = drops;
-            if (delta >= DropFramesDeltaThreshold)
-            {
-                return Raise(
-                    StreamHealthKind.DroppedFrames,
-                    "Frames are being dropped under load.",
-                    "Lower video quality",
-                    $"drop_frames={drops} delta={delta}");
-            }
-
-            return _activeWarning;
-        }
-
-        _lastDropFrames = drops;
-        return null;
-    }
-
-    private bool IsOverloadSample(FfmpegProgressSnapshot snapshot)
-    {
-        var fpsLow = snapshot.Fps is double fps && fps < _targetFps * FpsFloorRatio;
-        var speedLow = TryParseSpeed(snapshot.Speed, out var speed) && speed < SpeedFloor;
-        return fpsLow || speedLow;
-    }
-
-    private StreamHealthWarning Raise(
+    private bool TryRaise(
         StreamHealthKind kind,
         string plain,
         string action,
-        string detail)
+        string detail,
+        out StreamHealthWarning warning)
     {
-        var warning = new StreamHealthWarning(kind, plain, action);
         if (_activeWarning?.Kind == kind &&
             string.Equals(_activeWarning.PlainStatus, plain, StringComparison.Ordinal))
         {
-            return _activeWarning;
+            warning = _activeWarning;
+            return false;
         }
 
+        warning = new StreamHealthWarning(kind, plain, action);
         _activeWarning = warning;
-        Events.Add(new StreamHealthEvent(kind, DateTimeOffset.UtcNow, plain, action, detail));
-        return warning;
+        _events.Add(new StreamHealthEvent(kind, DateTimeOffset.UtcNow, plain, action, detail));
+        return true;
+    }
+
+    private enum SampleKind
+    {
+        Startup,
+        Overload,
+        Healthy
+    }
+
+    private SampleKind Classify(FfmpegProgressSnapshot snapshot)
+    {
+        var speedKnown = TryParseSpeed(snapshot.Speed, out var speed);
+        var fpsKnown = snapshot.Fps is double;
+        var fps = fpsKnown ? snapshot.Fps!.Value : 0;
+
+        // FFmpeg's first progress blocks are often fps=0.00 and speed=N/A.
+        if ((!fpsKnown || fps <= 0.0001) && !speedKnown)
+        {
+            return SampleKind.Startup;
+        }
+
+        var fpsLow = fpsKnown && fps < _targetFps * FpsFloorRatio;
+        var speedLow = speedKnown && speed < SpeedFloor;
+        return fpsLow || speedLow ? SampleKind.Overload : SampleKind.Healthy;
     }
 
     private static bool TryReadDropFrames(FfmpegProgressSnapshot snapshot, out long drops)
