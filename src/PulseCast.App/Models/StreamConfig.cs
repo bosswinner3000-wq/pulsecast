@@ -9,7 +9,17 @@ public sealed class StreamConfig
 {
     public string ServerUrl { get; set; } = "rtmp://localhost/live";
     public string StreamKey { get; set; } = string.Empty;
+    /// <summary>User request: Auto, NVENC, QSV, AMF, or x264.</summary>
     public string Encoder { get; set; } = "x264";
+
+    /// <summary>
+    /// Resolved FFmpeg encoder id after capability selection (e.g. h264_nvenc / libx264).
+    /// When null, <see cref="FfmpegCommandBuilder"/> maps <see cref="Encoder"/> labels directly.
+    /// </summary>
+    public string? ResolvedFfmpegEncoder { get; set; }
+
+    public CompositionMode CompositionMode { get; set; } = CompositionMode.Letterbox;
+
     public int BitrateKbps { get; set; } = 6000;
 
     /// <summary>Synthetic lavfi (1.2) or Windows capture pipes (1.3).</summary>

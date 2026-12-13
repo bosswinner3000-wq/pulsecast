@@ -52,7 +52,9 @@ public static class ConfigurationService
                 obj.Remove(name);
             }
 
-            return obj.Deserialize<StreamPreferences>(SerializerOptions) ?? new StreamPreferences();
+            var prefs = obj.Deserialize<StreamPreferences>(SerializerOptions) ?? new StreamPreferences();
+            prefs.Encoder = EncoderLabels.NormalizeSaved(prefs.Encoder);
+            return prefs;
         }
         catch (JsonException)
         {

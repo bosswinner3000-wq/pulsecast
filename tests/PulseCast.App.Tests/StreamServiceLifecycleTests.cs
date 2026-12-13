@@ -12,6 +12,8 @@ public class StreamServiceLifecycleTests
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
         Encoder = "x264",
+        // Skip live FFmpeg -encoders probe against the stub binary.
+        ResolvedFfmpegEncoder = "libx264",
         BitrateKbps = 2500
     };
 

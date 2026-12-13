@@ -104,12 +104,89 @@ public class MainForm : Form
         ApplyTheme();
         RefreshValidation();
         Shown += OnShownEnsurePickVisible;
+        Shown += OnShownRefreshEncoderLabels;
     }
 
     private void OnShownEnsurePickVisible(object? sender, EventArgs e)
     {
         Shown -= OnShownEnsurePickVisible;
         EnsurePickButtonVisibleInSettingsCard();
+    }
+
+    private async void OnShownRefreshEncoderLabels(object? sender, EventArgs e)
+    {
+        Shown -= OnShownRefreshEncoderLabels;
+        try
+        {
+            if (!FfmpegLocator.TryResolve(_streamService.FfmpegPath, out var ffmpegPath))
+            {
+                return;
+            }
+
+            var probe = new FfmpegProbe();
+            var result = await probe
+                .ProbeAsync(ffmpegPath, CancellationToken.None, verifyHardwareRuntime: true)
+                .ConfigureAwait(true);
+            if (!string.IsNullOrWhiteSpace(result.Failure))
+            {
+                return;
+            }
+
+            ApplyAdvertisedEncoderLabels(EncoderSelectionPolicy.AdvertisedLabels(result));
+        }
+        catch
+        {
+            // Keep the full catalog if discovery fails; Start still probes again.
+        }
+    }
+
+    private void ApplyAdvertisedEncoderLabels(IReadOnlyList<string> labels)
+    {
+        if (labels.Count == 0)
+        {
+            return;
+        }
+
+        var previous = EncoderLabels.NormalizeSaved(_encoderBox.Text);
+        _encoderBox.BeginUpdate();
+        try
+        {
+            _encoderBox.Items.Clear();
+            foreach (var label in labels)
+            {
+                _encoderBox.Items.Add(label);
+            }
+
+            var index = -1;
+            for (var i = 0; i < _encoderBox.Items.Count; i++)
+            {
+                if (string.Equals(_encoderBox.Items[i]?.ToString(), previous, StringComparison.OrdinalIgnoreCase))
+                {
+                    index = i;
+                    break;
+                }
+            }
+
+            if (index < 0)
+            {
+                for (var i = 0; i < _encoderBox.Items.Count; i++)
+                {
+                    if (string.Equals(_encoderBox.Items[i]?.ToString(), EncoderLabels.X264, StringComparison.OrdinalIgnoreCase))
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+
+            _encoderBox.SelectedIndex = index >= 0 ? index : 0;
+        }
+        finally
+        {
+            _encoderBox.EndUpdate();
+        }
+
+        RefreshValidation();
     }
 
     /// <summary>
@@ -452,10 +529,11 @@ public class MainForm : Form
             Tag = "input",
             TabIndex = 2,
             AccessibleName = "Encoder",
-            AccessibleDescription = "Select NVENC, QSV, AMF, or x264."
+            AccessibleDescription = "Select Auto, NVENC, QSV, AMF, or x264. Auto probes FFmpeg and never invents unsupported hardware."
         };
-        _encoderBox.Items.AddRange(new object[] { "NVENC", "QSV", "AMF", "x264" });
-        _encoderBox.SelectedIndex = 3;
+        // Full catalog until Shown probes FFmpeg and applies AdvertisedLabels.
+        _encoderBox.Items.AddRange(new object[] { "Auto", "NVENC", "QSV", "AMF", "x264" });
+        _encoderBox.SelectedIndex = Array.IndexOf(EncoderLabels.AllSelectable, EncoderLabels.X264);
 
         _bitrateBox = new NumericUpDown
         {
@@ -785,7 +863,8 @@ public class MainForm : Form
             ? "rtmp://localhost/live"
             : preferences.ServerUrl;
 
-        var encoder = preferences.Encoder ?? string.Empty;
+        // Blank/unknown saved encoder → x264, NOT Auto.
+        var encoder = EncoderLabels.NormalizeSaved(preferences.Encoder);
         var encoderIndex = -1;
         for (var i = 0; i < _encoderBox.Items.Count; i++)
         {
@@ -796,7 +875,19 @@ public class MainForm : Form
             }
         }
 
-        _encoderBox.SelectedIndex = encoderIndex >= 0 ? encoderIndex : 3;
+        if (encoderIndex < 0)
+        {
+            for (var i = 0; i < _encoderBox.Items.Count; i++)
+            {
+                if (string.Equals(_encoderBox.Items[i]?.ToString(), EncoderLabels.X264, StringComparison.OrdinalIgnoreCase))
+                {
+                    encoderIndex = i;
+                    break;
+                }
+            }
+        }
+
+        _encoderBox.SelectedIndex = encoderIndex >= 0 ? encoderIndex : 0;
 
         var bitrate = preferences.BitrateKbps;
         if (bitrate < StreamConfigValidator.MinBitrateKbps) bitrate = StreamConfigValidator.MinBitrateKbps;

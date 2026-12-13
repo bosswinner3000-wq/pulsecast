@@ -10,6 +10,7 @@ namespace PulseCast.App.Capture;
 public sealed class CapturePipeBridge : IAsyncDisposable
 {
     private readonly CaptureSession _session;
+    private readonly D3D11FrameCompositor _compositor;
     private readonly string _pipeLeafVideo;
     private readonly string _pipeLeafAudio;
     private CancellationTokenSource? _cts;
@@ -19,7 +20,12 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private NamedPipeServerStream? _audioPipe;
     private readonly CaptureFramePacer _pacer;
 
-    public CapturePipeBridge(CaptureSession session, int videoWidth, int videoHeight, double frameRate = 30)
+    public CapturePipeBridge(
+        CaptureSession session,
+        int videoWidth,
+        int videoHeight,
+        double frameRate = 30,
+        CompositionMode compositionMode = CompositionMode.Letterbox)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         if (videoWidth <= 0 || videoHeight <= 0)
@@ -27,8 +33,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(videoWidth));
         }
 
-        VideoWidth = BgraScaler.EvenFloor(videoWidth);
-        VideoHeight = BgraScaler.EvenFloor(videoHeight);
+        _compositor = new D3D11FrameCompositor(videoWidth, videoHeight, compositionMode);
+        VideoWidth = _compositor.OutputWidth;
+        VideoHeight = _compositor.OutputHeight;
         _pacer = new CaptureFramePacer(frameRate);
         var suffix = Guid.NewGuid().ToString("N");
         _pipeLeafVideo = "pulsecast-v-" + suffix;
@@ -39,6 +46,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     public string AudioPipePath => @"\\.\pipe\" + _pipeLeafAudio;
     public int VideoWidth { get; }
     public int VideoHeight { get; }
+    public D3D11FrameCompositor Compositor => _compositor;
 
     /// <summary>Creates pipe servers and begins waiting for FFmpeg clients (non-blocking).</summary>
     public void BeginAccept()
@@ -159,15 +167,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 try
                 {
-                    if (frame.Width == VideoWidth && frame.Height == VideoHeight)
-                    {
-                        latest = frame.Bgra.ToArray();
-                    }
-                    else
-                    {
-                        latest = BgraScaler.FitLetterbox(frame.Bgra, frame.Width, frame.Height, VideoWidth, VideoHeight);
-                        _session.Copies.AddCpuFormatConversion(latest.Length);
-                    }
+                    latest = _compositor.Compose(
+                        frame.Bgra,
+                        frame.Width,
+                        frame.Height,
+                        _session.Copies);
                 }
                 finally
                 {
@@ -194,6 +198,10 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 await pipe.WriteAsync(latest, token).ConfigureAwait(false);
                 _session.Copies.AddPipeWrite(latest.Length);
                 _session.Copies.AddPublishedVideo();
+                // Publish clock (monotonic), not capture timestamp — static/sparse sources
+                // still advance the FPS window. Pipeline latency is once per compose.
+                var publish100Ns = (long)(Stopwatch.GetTimestamp() * (10_000_000.0 / Stopwatch.Frequency));
+                _compositor.Telemetry.RecordPublishedVideo(publish100Ns);
             }
             catch (OperationCanceledException)
             {

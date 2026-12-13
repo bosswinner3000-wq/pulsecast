@@ -19,6 +19,7 @@ internal static class Program
         var eventsPath = Path.Combine(Environment.CurrentDirectory, "flash-beep-events.jsonl");
         var width = 960;
         var height = 540;
+        var fullscreen = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -42,6 +43,9 @@ internal static class Program
                 case "--height" when i + 1 < args.Length:
                     height = int.Parse(args[++i], CultureInfo.InvariantCulture);
                     break;
+                case "--fullscreen":
+                    fullscreen = true;
+                    break;
                 case "--help":
                 case "-h":
                     PrintUsage();
@@ -54,7 +58,7 @@ internal static class Program
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(eventsPath))!);
-        Application.Run(new FlashBeepForm(intervalSec, durationSec, flashMs, eventsPath, width, height));
+        Application.Run(new FlashBeepForm(intervalSec, durationSec, flashMs, eventsPath, width, height, fullscreen));
         return 0;
     }
 
@@ -70,6 +74,7 @@ internal static class Program
               --flash-ms N       White flash duration (default 100)
               --events PATH      JSONL event log path
               --width/--height   Window client size
+              --fullscreen       Borderless primary-monitor fullscreen (stronger full-frame flash)
             """);
     }
 }
@@ -87,7 +92,14 @@ internal sealed class FlashBeepForm : Form
     private double _nextMarkerSec;
     private double _endSec;
 
-    public FlashBeepForm(double intervalSec, double durationSec, int flashMs, string eventsPath, int width, int height)
+    public FlashBeepForm(
+        double intervalSec,
+        double durationSec,
+        int flashMs,
+        string eventsPath,
+        int width,
+        int height,
+        bool fullscreen = false)
     {
         _intervalSec = intervalSec;
         _durationSec = durationSec;
@@ -97,8 +109,18 @@ internal sealed class FlashBeepForm : Form
         Text = "PulseCast AV Skew Flash+Beep";
         BackColor = Color.Black;
         ForeColor = Color.White;
-        ClientSize = new Size(width, height);
-        StartPosition = FormStartPosition.CenterScreen;
+        if (fullscreen)
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+            Bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, width, height);
+        }
+        else
+        {
+            ClientSize = new Size(width, height);
+            StartPosition = FormStartPosition.CenterScreen;
+        }
+
         TopMost = true;
         DoubleBuffered = true;
 

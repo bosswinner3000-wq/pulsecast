@@ -68,4 +68,7 @@ public sealed class CopyAccounting
     public string Summarize() =>
         $"bridge=cpu-copy gpu→cpu={GpuToCpuBytes}B cpu-fmt={CpuFormatConversionBytes}B pipe={PipeWriteBytes}B " +
         $"v_pub={VideoFramesPublished} v_drop={DroppedVideoFrames} a_pub={AudioChunksPublished} a_drop={DroppedAudioChunks}";
+
+    public string SummarizeWith(PipelineTelemetry? telemetry) =>
+        telemetry is null ? Summarize() : Summarize() + " | " + telemetry.Summarize();
 }
