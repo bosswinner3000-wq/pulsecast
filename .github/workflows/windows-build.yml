@@ -5,10 +5,12 @@ on:
     branches:
       - main
       - "feat/**"
+      - "cursor/**"
   pull_request:
     branches:
       - main
       - "feat/**"
+      - "cursor/**"
   workflow_dispatch:
 
 jobs:

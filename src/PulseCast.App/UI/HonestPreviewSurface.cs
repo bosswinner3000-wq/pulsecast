@@ -21,13 +21,17 @@ public sealed class HonestPreviewSurface : Panel
     public const string PrivacyCoverText = "Privacy off — preview cleared.";
 
     private readonly PreviewFrameSlot _slot;
+    private readonly CoalescedUiMarshal _uiMarshal = new();
+    private readonly Action _refreshFromSlot;
     private Bitmap? _frameBitmap;
+    private byte[] _pixels = Array.Empty<byte>();
     private string _statusText = IdleStatusText;
     private bool _privacyCover;
 
     public HonestPreviewSurface(PreviewFrameSlot slot)
     {
         _slot = slot ?? throw new ArgumentNullException(nameof(slot));
+        _refreshFromSlot = RefreshFromSlot;
         Name = "honestPreviewSurface";
         DoubleBuffered = true;
         Tag = "preview";
@@ -109,20 +113,29 @@ public sealed class HonestPreviewSurface : Panel
         return new Rectangle(x, y, w, h);
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!IsDisposed)
+        {
+            RefreshFromSlot();
+        }
+    }
+
     private void OnSlotChanged()
     {
-        if (IsDisposed)
+        // InvokeRequired throws when the handle does not exist yet, and BeginInvoke
+        // from the encode thread must not queue one callback per frame.
+        if (IsDisposed || !IsHandleCreated)
         {
             return;
         }
 
-        if (InvokeRequired)
-        {
-            BeginInvoke(RefreshFromSlot);
-            return;
-        }
-
-        RefreshFromSlot();
+        _uiMarshal.TrySchedule(
+            canMarshal: true,
+            invokeRequired: InvokeRequired,
+            beginInvoke: action => BeginInvoke(action),
+            refresh: _refreshFromSlot);
     }
 
     private void RefreshFromSlot()
@@ -137,10 +150,10 @@ public sealed class HonestPreviewSurface : Panel
             return;
         }
 
-        if (_slot.TryGetLatest(out var bgra, out var width, out var height))
+        if (TryReadFrame(out var width, out var height))
         {
             _statusText = "Live composite (same canvas as encode; camera overlay deferred).";
-            ReplaceBitmap(bgra, width, height);
+            BlitReusable(width, height);
         }
         else
         {
@@ -152,25 +165,53 @@ public sealed class HonestPreviewSurface : Panel
         Invalidate();
     }
 
-    private void ReplaceBitmap(byte[] bgra, int width, int height)
+    private bool TryReadFrame(out int width, out int height)
     {
-        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-        var data = bitmap.LockBits(
+        if (_slot.TryCopyLatest(_pixels, out width, out height))
+        {
+            return true;
+        }
+
+        if (width <= 0 || height <= 0)
+        {
+            return false;
+        }
+
+        _pixels = new byte[checked(width * height * 4)];
+        return _slot.TryCopyLatest(_pixels, out width, out height);
+    }
+
+    private void BlitReusable(int width, int height)
+    {
+        if (_frameBitmap is null || _frameBitmap.Width != width || _frameBitmap.Height != height)
+        {
+            _frameBitmap?.Dispose();
+            _frameBitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        }
+
+        var data = _frameBitmap.LockBits(
             new Rectangle(0, 0, width, height),
             ImageLockMode.WriteOnly,
             PixelFormat.Format32bppArgb);
         try
         {
             // WinForms expects BGRA in memory for Format32bppArgb on little-endian Windows.
-            Marshal.Copy(bgra, 0, data.Scan0, Math.Min(bgra.Length, width * height * 4));
+            var rowBytes = width * 4;
+            if (data.Stride == rowBytes)
+            {
+                Marshal.Copy(_pixels, 0, data.Scan0, Math.Min(_pixels.Length, rowBytes * height));
+            }
+            else
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    Marshal.Copy(_pixels, y * rowBytes, IntPtr.Add(data.Scan0, y * data.Stride), rowBytes);
+                }
+            }
         }
         finally
         {
-            bitmap.UnlockBits(data);
+            _frameBitmap.UnlockBits(data);
         }
-
-        var previous = _frameBitmap;
-        _frameBitmap = bitmap;
-        previous?.Dispose();
     }
 }

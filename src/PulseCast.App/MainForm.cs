@@ -112,6 +112,7 @@ public class MainForm : Form
     {
         Shown -= OnShownEnsurePickVisible;
         EnsurePickButtonVisibleInSettingsCard();
+        EnsureSessionButtonsVisible();
     }
 
     private async void OnShownRefreshEncoderLabels(object? sender, EventArgs e)
@@ -209,6 +210,34 @@ public class MainForm : Form
         }
 
         var overflow = pickInCard.Bottom - card.ClientSize.Height + 8;
+        if (overflow > 0)
+        {
+            card.AutoScrollPosition = new Point(0, overflow);
+        }
+    }
+
+    /// <summary>
+    /// The session card is the short column under the large preview. Scroll just
+    /// enough that Start and Stop stay reachable at 1100×760 and 880×640.
+    /// </summary>
+    private void EnsureSessionButtonsVisible()
+    {
+        if (_startButton.Parent?.Parent?.Parent is not Panel card || !card.AutoScroll)
+        {
+            return;
+        }
+
+        card.PerformLayout();
+        var startInCard = card.RectangleToClient(_startButton.RectangleToScreen(_startButton.ClientRectangle));
+        var stopInCard = card.RectangleToClient(_stopButton.RectangleToScreen(_stopButton.ClientRectangle));
+        var top = Math.Min(startInCard.Top, stopInCard.Top);
+        var bottom = Math.Max(startInCard.Bottom, stopInCard.Bottom);
+        if (top >= 0 && bottom <= card.ClientSize.Height)
+        {
+            return;
+        }
+
+        var overflow = bottom - card.ClientSize.Height + 8;
         if (overflow > 0)
         {
             card.AutoScrollPosition = new Point(0, overflow);
@@ -725,19 +754,24 @@ public class MainForm : Form
     private Control BuildSessionCard()
     {
         var card = CreateCardPanel();
+        card.Name = "sessionCard";
+        // The workspace row is only ~24% of the window. Without scroll, Start/Stop
+        // clip at 1100×760 and 880×640.
+        card.AutoScroll = true;
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
             RowCount = 5,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (var row = 0; row < 5; row++)
+        {
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
 
         var title = CreateLabel("SESSION", "heading", 9F, bold: true);
         title.Margin = new Padding(0, 0, 0, 5);
@@ -755,8 +789,9 @@ public class MainForm : Form
 
         _sessionStatus.Text = "Ready — enter a stream key to start.";
         _sessionStatus.Name = "sessionStatusLabel";
-        _sessionStatus.Dock = DockStyle.Fill;
+        _sessionStatus.Dock = DockStyle.Top;
         _sessionStatus.AutoSize = false;
+        _sessionStatus.Height = 48;
         _sessionStatus.TextAlign = ContentAlignment.MiddleLeft;
         _sessionStatus.Margin = new Padding(0, 0, 0, 6);
         _sessionStatus.AccessibleName = "Session status";
@@ -765,7 +800,7 @@ public class MainForm : Form
 
         var buttons = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             AutoSize = true,
             WrapContents = false,
             FlowDirection = FlowDirection.LeftToRight,
@@ -803,6 +838,8 @@ public class MainForm : Form
 
         _footerLabel.Text = "Non-secret preferences are saved; stream keys are never written to disk.";
         _footerLabel.AutoSize = true;
+        _footerLabel.Dock = DockStyle.Top;
+        _footerLabel.MaximumSize = new Size(220, 0);
         _footerLabel.UseMnemonic = false;
         _footerLabel.TabStop = false;
         _footerLabel.Tag = "muted";

@@ -86,4 +86,83 @@ public class PreviewFrameSlotTests
         Assert.Equal(0, preview[1]);
         Assert.Equal(0, preview[2]);
     }
+
+    [Fact]
+    public void ShowPrivacyCover_RepeatedCalls_RaiseChangedOnlyOnce()
+    {
+        var slot = new PreviewFrameSlot();
+        var raises = 0;
+        slot.Changed += () => raises++;
+
+        slot.ShowPrivacyCover();
+        slot.ShowPrivacyCover();
+        slot.ShowPrivacyCover();
+
+        Assert.Equal(1, raises);
+        Assert.True(slot.IsPrivacyCoverVisible);
+        Assert.False(slot.TryGetLatest(out _, out _, out _));
+
+        slot.ClearPrivacyCover();
+        var before = raises;
+        slot.ShowPrivacyCover();
+        slot.ShowPrivacyCover();
+        Assert.Equal(before + 1, raises);
+    }
+
+    [Fact]
+    public void Publish_SameSizeFrames_ReusesStorageAndKeepsLatestPixels()
+    {
+        var slot = new PreviewFrameSlot();
+        var frame = SolidBgra(8, 4, 1, 2, 3);
+        slot.Publish(frame, 8, 4);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 40; i++)
+        {
+            frame[0] = (byte)i;
+            slot.Publish(frame, 8, 4);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        frame[0] = 200;
+
+        Assert.True(slot.TryGetLatest(out var copy, out var w, out var h));
+        Assert.Equal(8, w);
+        Assert.Equal(4, h);
+        Assert.Equal(39, copy[0]);
+        Assert.Equal(2, copy[1]);
+        Assert.Equal(3, copy[2]);
+        Assert.True(
+            allocated < frame.Length,
+            $"Publish allocated {allocated} bytes across 40 same-size frames; expected a reused buffer.");
+    }
+
+    [Fact]
+    public void TryCopyLatest_CopiesIntoCallerBuffer()
+    {
+        var slot = new PreviewFrameSlot();
+        var frame = SolidBgra(2, 2, 4, 5, 6);
+        slot.Publish(frame, 2, 2);
+
+        var destination = new byte[2 * 2 * 4];
+        Assert.True(slot.TryCopyLatest(destination, out var width, out var height));
+        Assert.Equal(2, width);
+        Assert.Equal(2, height);
+        Assert.Equal(4, destination[0]);
+        Assert.Equal(5, destination[1]);
+        Assert.Equal(6, destination[2]);
+
+        frame[0] = 1;
+        Assert.Equal(4, destination[0]);
+
+        var tooSmall = new byte[3];
+        Assert.False(slot.TryCopyLatest(tooSmall, out width, out height));
+        Assert.Equal(2, width);
+        Assert.Equal(2, height);
+
+        slot.ShowPrivacyCover();
+        Assert.False(slot.TryCopyLatest(destination, out width, out height));
+        Assert.Equal(0, width);
+        Assert.Equal(0, height);
+    }
 }

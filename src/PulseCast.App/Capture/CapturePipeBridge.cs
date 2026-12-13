@@ -161,7 +161,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 _session.VideoQueue.Flush();
                 latest = null;
-                _preview?.ShowPrivacyCover();
+                CoverPreview();
                 _pacer.Reset();
                 await Task.Delay(10, token).ConfigureAwait(false);
                 continue;
@@ -176,8 +176,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                         frame.Width,
                         frame.Height,
                         _session.Copies);
-                    // Same composed canvas as the pipe write — preview is an honest extra CPU copy.
-                    _preview?.Publish(latest, VideoWidth, VideoHeight);
+                    // Copy into the preview slot before the next Compose reuses this canvas.
+                    // Preview faults are isolated so they cannot kill the encode pipe.
+                    PublishPreview(latest);
                 }
                 finally
                 {
@@ -256,6 +257,42 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 chunk.Dispose();
             }
+        }
+    }
+
+    private void PublishPreview(byte[] bgra)
+    {
+        var preview = _preview;
+        if (preview is null)
+        {
+            return;
+        }
+
+        try
+        {
+            preview.Publish(bgra, VideoWidth, VideoHeight);
+        }
+        catch (Exception)
+        {
+            // A BeginInvoke or preview-sink fault must not fault _videoTask.
+        }
+    }
+
+    private void CoverPreview()
+    {
+        var preview = _preview;
+        if (preview is null)
+        {
+            return;
+        }
+
+        try
+        {
+            preview.ShowPrivacyCover();
+        }
+        catch (Exception)
+        {
+            // A BeginInvoke or preview-sink fault must not fault _videoTask.
         }
     }
 }

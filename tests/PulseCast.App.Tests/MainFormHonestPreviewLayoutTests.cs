@@ -161,4 +161,67 @@ public class MainFormHonestPreviewLayoutTests
             throw threadFault;
         }
     }
+
+    [Fact]
+    public void SessionStartStop_RemainReachable_At1100x760_And880x640()
+    {
+        Exception? threadFault = null;
+        var done = new ManualResetEventSlim(false);
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Application.EnableVisualStyles();
+                foreach (var size in new[] { new Size(1100, 760), new Size(880, 640) })
+                {
+                    using var form = new MainForm();
+                    form.StartPosition = FormStartPosition.Manual;
+                    form.Location = new Point(-4000, -4000);
+                    form.WindowState = FormWindowState.Normal;
+                    form.Size = size;
+                    form.Show();
+                    form.PerformLayout();
+                    Application.DoEvents();
+                    Application.DoEvents();
+
+                    var card = form.Controls.Find("sessionCard", true).FirstOrDefault() as Panel;
+                    Assert.NotNull(card);
+                    Assert.True(card!.AutoScroll, $"Session card must scroll at {size.Width}x{size.Height}.");
+
+                    var start = form.Controls.Find("startStreamButton", true).FirstOrDefault() as Button;
+                    var stop = form.Controls.Find("stopStreamButton", true).FirstOrDefault() as Button;
+                    Assert.NotNull(start);
+                    Assert.NotNull(stop);
+
+                    AssertButtonInCard(card, start!, size);
+                    AssertButtonInCard(card, stop!, size);
+                }
+            }
+            catch (Exception ex)
+            {
+                threadFault = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA session layout test timed out.");
+        if (threadFault is not null)
+        {
+            throw threadFault;
+        }
+    }
+
+    private static void AssertButtonInCard(Panel card, Button button, Size window)
+    {
+        var bounds = card.RectangleToClient(button.RectangleToScreen(button.ClientRectangle));
+        Assert.True(
+            bounds.Top >= 0 && bounds.Bottom <= card.ClientSize.Height && bounds.Width > 0 && bounds.Height > 0,
+            $"Start/Stop clipped at {window.Width}x{window.Height}: button={button.Name} bounds={bounds} client={card.ClientSize}");
+    }
 }

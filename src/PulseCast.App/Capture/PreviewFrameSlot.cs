@@ -8,6 +8,7 @@ namespace PulseCast.App.Capture;
 public sealed class PreviewFrameSlot
 {
     private readonly object _gate = new();
+    private byte[]? _storage;
     private byte[]? _latest;
     private int _width;
     private int _height;
@@ -35,7 +36,6 @@ public sealed class PreviewFrameSlot
             return;
         }
 
-        var copy = bgra.Slice(0, expected).ToArray();
         lock (_gate)
         {
             if (IsPrivacyCoverVisible)
@@ -43,12 +43,49 @@ public sealed class PreviewFrameSlot
                 return;
             }
 
-            _latest = copy;
+            if (_storage is null || _storage.Length != expected)
+            {
+                _storage = new byte[expected];
+            }
+
+            bgra.Slice(0, expected).CopyTo(_storage);
+            _latest = _storage;
             _width = width;
             _height = height;
         }
 
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Copies the latest frame into <paramref name="destination"/>.
+    /// When the slot is empty, width and height are 0.
+    /// When the destination is too small, returns false and reports the required size.
+    /// </summary>
+    public bool TryCopyLatest(Span<byte> destination, out int width, out int height)
+    {
+        lock (_gate)
+        {
+            if (IsPrivacyCoverVisible || _latest is null)
+            {
+                width = 0;
+                height = 0;
+                return false;
+            }
+
+            var bytes = _width * _height * 4;
+            if (destination.Length < bytes)
+            {
+                width = _width;
+                height = _height;
+                return false;
+            }
+
+            _latest.AsSpan(0, bytes).CopyTo(destination);
+            width = _width;
+            height = _height;
+            return true;
+        }
     }
 
     public bool TryGetLatest(out byte[] bgra, out int width, out int height)
@@ -72,7 +109,11 @@ public sealed class PreviewFrameSlot
 
     public void ShowPrivacyCover()
     {
-        Interlocked.Exchange(ref _privacyCover, 1);
+        if (Interlocked.Exchange(ref _privacyCover, 1) != 0)
+        {
+            return;
+        }
+
         lock (_gate)
         {
             _latest = null;
