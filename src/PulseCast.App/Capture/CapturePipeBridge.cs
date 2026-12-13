@@ -199,7 +199,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 _session.Copies.AddPipeWrite(latest.Length);
                 _session.Copies.AddPublishedVideo();
                 // Publish clock (monotonic), not capture timestamp — static/sparse sources
-                // and paced duplicates must still advance FPS / pipeline samples.
+                // still advance the FPS window. Pipeline latency is once per compose.
                 var publish100Ns = (long)(Stopwatch.GetTimestamp() * (10_000_000.0 / Stopwatch.Frequency));
                 _compositor.Telemetry.RecordPublishedVideo(publish100Ns);
             }
