@@ -1,0 +1,266 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace PulseCast.App.Capture;
+
+/// <summary>
+/// Per-stage compose/publish timing and FPS estimates for the CPU encoder bridge.
+/// Complements <see cref="CopyAccounting"/>; does not claim GPU residency.
+/// On stop, <see cref="WriteSessionReport"/> writes a JSON snapshot for Dev P95/drop checks.
+/// </summary>
+public sealed class PipelineTelemetry
+{
+    public const int MaxStoredSamples = 36_000; // ~20 min @ 30 fps
+
+    /// <summary>
+    /// Default findable path for the last session report:
+    /// <c>%LOCALAPPDATA%\PulseCast\telemetry\pipeline-last.json</c>
+    /// </summary>
+    public static string DefaultReportPath =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "PulseCast",
+            "telemetry",
+            "pipeline-last.json");
+
+    private readonly object _sampleGate = new();
+    private readonly List<double> _composeLatencyMs = new();
+    private readonly List<double> _pipelineLatencyMs = new();
+
+    private long _composeNanosTotal;
+    private long _composeSamples;
+    private long _lastComposeTimestamp100Ns;
+    private long _composeGeneration;
+    private long _lastPipelinedComposeGeneration;
+    private long _publishedVideoInWindow;
+    private long _windowStartTimestamp100Ns;
+    private int _fpsWindowStarted; // 0 = not started (allows publish ts == 0)
+    private long _estimatedFpsX100;
+    private string? _lastReportPath;
+
+    public long ComposeSamples => Interlocked.Read(ref _composeSamples);
+
+    public string? LastReportPath => _lastReportPath;
+
+    /// <summary>Mean compose time in milliseconds, or 0 when no samples.</summary>
+    public double MeanComposeLatencyMs
+    {
+        get
+        {
+            var samples = Interlocked.Read(ref _composeSamples);
+            if (samples <= 0)
+            {
+                return 0;
+            }
+
+            var nanos = Interlocked.Read(ref _composeNanosTotal);
+            return nanos / (double)samples / 1_000_000.0;
+        }
+    }
+
+    /// <summary>Recent publish FPS × 100 (e.g. 2997 ≈ 29.97).</summary>
+    public long EstimatedFpsX100 => Interlocked.Read(ref _estimatedFpsX100);
+
+    public void RecordCompose(TimeSpan elapsed, long timestamp100Ns)
+    {
+        if (elapsed < TimeSpan.Zero)
+        {
+            return;
+        }
+
+        Interlocked.Add(ref _composeNanosTotal, elapsed.Ticks * 100);
+        Interlocked.Increment(ref _composeSamples);
+        var ms = elapsed.TotalMilliseconds;
+        lock (_sampleGate)
+        {
+            AppendCapped(_composeLatencyMs, ms);
+        }
+
+        // Stamp first, then generation, so a publish observes the new stamp with the new id.
+        Interlocked.Exchange(ref _lastComposeTimestamp100Ns, timestamp100Ns);
+        Interlocked.Increment(ref _composeGeneration);
+    }
+
+    /// <summary>
+    /// Records a published video frame using a monotonic publish clock (100 ns ticks).
+    /// Pipeline latency is the delay from a compose to the first publish of that compose.
+    /// Paced repeats of a static frame keep the same compose and must not accumulate hold time.
+    /// </summary>
+    public void RecordPublishedVideo(long publishTimestamp100Ns)
+    {
+        var composeStamp = Interlocked.Read(ref _lastComposeTimestamp100Ns);
+        var composeGeneration = Interlocked.Read(ref _composeGeneration);
+        if (composeGeneration > 0 && composeStamp > 0 && publishTimestamp100Ns >= composeStamp)
+        {
+            var seen = Interlocked.Exchange(ref _lastPipelinedComposeGeneration, composeGeneration);
+            if (seen != composeGeneration)
+            {
+                var pipelineMs = (publishTimestamp100Ns - composeStamp) / 10_000.0;
+                lock (_sampleGate)
+                {
+                    AppendCapped(_pipelineLatencyMs, pipelineMs);
+                }
+            }
+        }
+
+        if (Interlocked.CompareExchange(ref _fpsWindowStarted, 1, 0) == 0)
+        {
+            Interlocked.Exchange(ref _windowStartTimestamp100Ns, publishTimestamp100Ns);
+            Interlocked.Exchange(ref _publishedVideoInWindow, 1);
+            return;
+        }
+
+        var windowStart = Interlocked.Read(ref _windowStartTimestamp100Ns);
+        var count = Interlocked.Increment(ref _publishedVideoInWindow);
+        var elapsed100Ns = publishTimestamp100Ns - windowStart;
+        if (elapsed100Ns >= 10_000_000) // ≥1 s
+        {
+            var fpsX100 = (long)Math.Round(count * 100.0 * 10_000_000.0 / elapsed100Ns);
+            Interlocked.Exchange(ref _estimatedFpsX100, fpsX100);
+            Interlocked.Exchange(ref _windowStartTimestamp100Ns, publishTimestamp100Ns);
+            Interlocked.Exchange(ref _publishedVideoInWindow, 0);
+        }
+    }
+
+    public double PercentileComposeLatencyMs(double percentile)
+    {
+        lock (_sampleGate)
+        {
+            return Percentile(_composeLatencyMs, percentile);
+        }
+    }
+
+    public double PercentilePipelineLatencyMs(double percentile)
+    {
+        lock (_sampleGate)
+        {
+            return Percentile(_pipelineLatencyMs, percentile);
+        }
+    }
+
+    /// <summary>
+    /// Writes session JSON for Dev gates (P95 ≤ 150 ms, drops ≤ 1%).
+    /// Returns the path written. Returns null and leaves any previous file in place
+    /// when this session has no compose or pipeline samples (empty or failed start).
+    /// </summary>
+    public string? WriteSessionReport(CopyAccounting? copies, string? path = null)
+    {
+        path ??= DefaultReportPath;
+        double[] compose;
+        double[] pipeline;
+        lock (_sampleGate)
+        {
+            compose = _composeLatencyMs.ToArray();
+            pipeline = _pipelineLatencyMs.ToArray();
+        }
+
+        if (compose.Length == 0 && pipeline.Length == 0)
+        {
+            return null;
+        }
+
+        var vPub = copies?.VideoFramesPublished ?? 0;
+        var vDrop = copies?.DroppedVideoFrames ?? 0;
+        var aPub = copies?.AudioChunksPublished ?? 0;
+        var aDrop = copies?.DroppedAudioChunks ?? 0;
+        var vTotal = vPub + vDrop;
+        var aTotal = aPub + aDrop;
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["schema"] = "pulsecast.pipeline-telemetry.v1",
+            ["writtenUtc"] = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            ["compose_ms_mean"] = MeanComposeLatencyMs,
+            ["compose_ms_p50"] = Percentile(compose, 0.50),
+            ["compose_ms_p95"] = Percentile(compose, 0.95),
+            ["compose_n"] = compose.Length,
+            ["pipeline_ms_mean"] = pipeline.Length == 0 ? 0.0 : pipeline.Average(),
+            ["pipeline_ms_p50"] = Percentile(pipeline, 0.50),
+            ["pipeline_ms_p95"] = Percentile(pipeline, 0.95),
+            ["pipeline_n"] = pipeline.Length,
+            ["fps_est"] = EstimatedFpsX100 / 100.0,
+            ["v_pub"] = vPub,
+            ["v_drop"] = vDrop,
+            ["a_pub"] = aPub,
+            ["a_drop"] = aDrop,
+            ["v_drop_rate"] = vTotal <= 0 ? 0.0 : vDrop / (double)vTotal,
+            ["a_drop_rate"] = aTotal <= 0 ? 0.0 : aDrop / (double)aTotal,
+            ["targets"] = new Dictionary<string, object>
+            {
+                ["p95_pipeline_ms_max"] = 150,
+                ["drop_rate_max"] = 0.01
+            }
+        };
+
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(path, json);
+        _lastReportPath = path;
+        return path;
+    }
+
+    public void Reset()
+    {
+        Interlocked.Exchange(ref _composeNanosTotal, 0);
+        Interlocked.Exchange(ref _composeSamples, 0);
+        Interlocked.Exchange(ref _lastComposeTimestamp100Ns, 0);
+        Interlocked.Exchange(ref _composeGeneration, 0);
+        Interlocked.Exchange(ref _lastPipelinedComposeGeneration, 0);
+        Interlocked.Exchange(ref _publishedVideoInWindow, 0);
+        Interlocked.Exchange(ref _windowStartTimestamp100Ns, 0);
+        Interlocked.Exchange(ref _fpsWindowStarted, 0);
+        Interlocked.Exchange(ref _estimatedFpsX100, 0);
+        lock (_sampleGate)
+        {
+            _composeLatencyMs.Clear();
+            _pipelineLatencyMs.Clear();
+        }
+    }
+
+    public string Summarize() =>
+        $"compose_ms_mean={MeanComposeLatencyMs:0.###} compose_n={ComposeSamples} " +
+        $"compose_p95={PercentileComposeLatencyMs(0.95):0.###} " +
+        $"pipeline_p95={PercentilePipelineLatencyMs(0.95):0.###} " +
+        $"fps_est={(EstimatedFpsX100 / 100.0):0.##}";
+
+    private static void AppendCapped(List<double> samples, double value)
+    {
+        if (samples.Count >= MaxStoredSamples)
+        {
+            samples.RemoveAt(0);
+        }
+
+        samples.Add(value);
+    }
+
+    private static double Percentile(IReadOnlyList<double> samples, double percentile)
+    {
+        if (samples.Count == 0)
+        {
+            return 0;
+        }
+
+        percentile = Math.Clamp(percentile, 0, 1);
+        var sorted = samples.OrderBy(static v => v).ToArray();
+        if (sorted.Length == 1)
+        {
+            return sorted[0];
+        }
+
+        var rank = percentile * (sorted.Length - 1);
+        var lo = (int)Math.Floor(rank);
+        var hi = (int)Math.Ceiling(rank);
+        if (lo == hi)
+        {
+            return sorted[lo];
+        }
+
+        var t = rank - lo;
+        return sorted[lo] + (sorted[hi] - sorted[lo]) * t;
+    }
+}

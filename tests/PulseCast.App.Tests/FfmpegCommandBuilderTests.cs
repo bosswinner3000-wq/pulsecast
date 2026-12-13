@@ -59,4 +59,23 @@ public class FfmpegCommandBuilderTests
         amf.Encoder = "amf";
         Assert.Contains("h264_amf", FfmpegCommandBuilder.BuildArgumentList(amf));
     }
+
+    [Fact]
+    public void BuildArgumentList_AutoWithoutResolvedId_UsesLibx264()
+    {
+        var auto = ValidConfig();
+        auto.Encoder = "Auto";
+        auto.ResolvedFfmpegEncoder = null;
+        Assert.Contains("libx264", FfmpegCommandBuilder.BuildArgumentList(auto));
+        Assert.DoesNotContain("h264_nvenc", FfmpegCommandBuilder.BuildArgumentList(auto));
+    }
+
+    [Fact]
+    public void BuildArgumentList_UsesResolvedFfmpegEncoderWhenSet()
+    {
+        var config = ValidConfig();
+        config.Encoder = "Auto";
+        config.ResolvedFfmpegEncoder = "h264_qsv";
+        Assert.Contains("h264_qsv", FfmpegCommandBuilder.BuildArgumentList(config));
+    }
 }

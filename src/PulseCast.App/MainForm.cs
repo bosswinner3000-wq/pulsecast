@@ -215,58 +215,81 @@ public class MainForm : Form
     private async void OnShownMaybeFirstRun(object? sender, EventArgs e)
     {
         Shown -= OnShownMaybeFirstRun;
-        if (SuppressFirstRunGuide)
+        try
         {
-            return;
-        }
+            if (SuppressFirstRunGuide)
+            {
+                return;
+            }
 
-        var prefs = ConfigurationService.Load();
-        if (prefs.FirstRunCompleted)
-        {
-            return;
-        }
+            var prefs = ConfigurationService.Load();
+            if (prefs.FirstRunCompleted)
+            {
+                return;
+            }
 
-        using var guide = new FirstRunGuideForm();
-        var result = guide.ShowDialog(this);
-        if (guide.RequestPickScreen)
-        {
-            await PickCaptureSourceAsync().ConfigureAwait(true);
-        }
+            using var guide = new FirstRunGuideForm();
+            var result = guide.ShowDialog(this);
+            if (guide.RequestPickScreen)
+            {
+                await PickCaptureSourceAsync().ConfigureAwait(true);
+            }
 
-        if (!string.IsNullOrWhiteSpace(guide.SelectedMicrophoneId))
-        {
-            SelectMicrophoneById(guide.SelectedMicrophoneId);
-        }
+            if (!string.IsNullOrWhiteSpace(guide.SelectedMicrophoneId))
+            {
+                SelectMicrophoneById(guide.SelectedMicrophoneId);
+            }
 
-        if (result == DialogResult.OK || guide.Completed)
-        {
-            _suppressPlatformUrlWrite = true;
+            if (result == DialogResult.OK || guide.Completed)
+            {
+                _suppressPlatformUrlWrite = true;
+                try
+                {
+                    var platform = guide.SelectedPlatform;
+                    var index = _platformBox.Items.IndexOf(platform);
+                    if (index >= 0)
+                    {
+                        _platformBox.SelectedIndex = index;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(guide.SuggestedServerUrl))
+                    {
+                        _urlBox.Text = guide.SuggestedServerUrl;
+                    }
+                }
+                finally
+                {
+                    _suppressPlatformUrlWrite = false;
+                }
+
+                // First-run implies Windows Capture for a real screen.
+                _inputKindBox.SelectedIndex = 1;
+            }
+
             try
             {
-                var platform = guide.SelectedPlatform;
-                var index = _platformBox.Items.IndexOf(platform);
-                if (index >= 0)
-                {
-                    _platformBox.SelectedIndex = index;
-                }
-
-                if (!string.IsNullOrWhiteSpace(guide.SuggestedServerUrl))
-                {
-                    _urlBox.Text = guide.SuggestedServerUrl;
-                }
+                ConfigurationService.MarkFirstRunCompleted();
             }
-            finally
+            catch (Exception)
             {
-                _suppressPlatformUrlWrite = false;
+                // async void: a failed preference write must not tear down the UI thread.
+                _activityLabel.Text = "Could not save first-run state.";
             }
 
-            // First-run implies Windows Capture for a real screen.
-            _inputKindBox.SelectedIndex = 1;
+            RefreshValidation();
+            EnsurePickButtonVisibleInSettingsCard();
         }
-
-        ConfigurationService.MarkFirstRunCompleted();
-        RefreshValidation();
-        EnsurePickButtonVisibleInSettingsCard();
+        catch (Exception)
+        {
+            try
+            {
+                _activityLabel.Text = "First-run guide could not finish.";
+            }
+            catch (Exception)
+            {
+                // The form may already be closing.
+            }
+        }
     }
 
     private void SelectMicrophoneById(string id)
@@ -645,6 +668,7 @@ public class MainForm : Form
             AccessibleName = "Encoder",
             AccessibleDescription = "Auto prefers NVENC, then QSV, AMF, then x264."
         };
+        // Full catalog until Shown probes FFmpeg and applies AdvertisedLabels. Default is Auto.
         _encoderBox.Items.AddRange(EncoderLabels.AllSelectable.Cast<object>().ToArray());
         _encoderBox.SelectedIndex = 0;
 
@@ -1208,7 +1232,8 @@ public class MainForm : Form
             CaptureHeight = _selectedCaptureItem?.Size.Height > 0 ? _selectedCaptureItem.Size.Height : 720,
             Platform = _platformBox.SelectedItem?.ToString() ?? StreamingPlatform.Custom,
             RecordLocally = _recordToggle.Checked,
-            LocalRecordingPath = _recordToggle.Checked ? _recordPathBox.Text.Trim() : null,
+            // Keep the typed path when Save a copy is off so the next enable does not lose it.
+            LocalRecordingPath = LocalRecordingPaths.PathToPersist(_recordPathBox.Text),
             TlsVerify = _tlsVerifyToggle.Checked,
             TlsCaFilePath = string.IsNullOrWhiteSpace(_tlsCaBox.Text) ? null : _tlsCaBox.Text.Trim()
         };

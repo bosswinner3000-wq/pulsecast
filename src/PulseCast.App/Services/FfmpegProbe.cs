@@ -208,7 +208,8 @@ public sealed class FfmpegProbe
             "-hide_banner",
             "-loglevel", "error",
             "-f", "lavfi",
-            "-i", "color=c=black:s=64x64:d=1",
+            // 640x360: some hardware encoders reject a 64x64 init probe.
+            "-i", "color=c=black:s=640x360:d=1",
             "-frames:v", "1",
             "-c:v", encoderId.Trim(),
             "-f", "null",

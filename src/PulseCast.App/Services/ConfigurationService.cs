@@ -54,6 +54,14 @@ public static class ConfigurationService
 
             var prefs = obj.Deserialize<StreamPreferences>(SerializerOptions) ?? new StreamPreferences();
             prefs.Encoder = EncoderLabels.NormalizeSaved(prefs.Encoder);
+            // Property initializers run before deserialize. A legacy pulsecast.json that omits
+            // Platform would otherwise keep the "Local test (MediaMTX)" initializer and skip
+            // InferFromServerUrl. Only infer when the file did not name a platform.
+            if (!HasProperty(obj, "Platform") || string.IsNullOrWhiteSpace(prefs.Platform))
+            {
+                prefs.Platform = StreamingPlatform.InferFromServerUrl(prefs.ServerUrl);
+            }
+
             return prefs;
         }
         catch (JsonException)
@@ -133,6 +141,19 @@ public static class ConfigurationService
         var prefs = Load();
         prefs.FirstRunCompleted = true;
         Save(prefs);
+    }
+
+    private static bool HasProperty(JsonObject obj, string name)
+    {
+        foreach (var property in obj)
+        {
+            if (string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static string SanitizePersistedServerUrl(string? serverUrl)
