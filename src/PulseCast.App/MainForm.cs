@@ -5,6 +5,7 @@ using PulseCast.App.Capture.Wasapi;
 using PulseCast.App.Capture.Wgc;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
+using PulseCast.App.UI;
 using PulseCast.App.Validation;
 using Windows.Graphics.Capture;
 
@@ -70,6 +71,7 @@ public class MainForm : Form
     private Label _tlsCaLabel = null!;
     private Button _pickSourceButton = null!;
     private Button _privacyOffButton = null!;
+    private HonestPreviewSurface _previewSurface = null!;
     private GraphicsCaptureItem? _selectedCaptureItem;
     private string? _selectedCaptureName;
     private bool _isLightTheme;
@@ -86,7 +88,7 @@ public class MainForm : Form
     {
         Text = "PulseCast";
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(880, 620);
+        MinimumSize = new Size(880, 640);
         AutoScroll = true;
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = GetCachedFont(9F, bold: false);
@@ -102,12 +104,11 @@ public class MainForm : Form
         _root.RowCount = 4;
         _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64F));
-        // Prefer workspace height on short laptop working areas (e.g. 1280×720) so
-        // STREAM SETTINGS can show Pick without hunting for a scrollbar; AutoScroll
-        // still covers leftover mic/loopback rows.
-        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 22F));
+        // Milestone 2.1: preview is the dominant region; settings/session orbit below.
+        // STREAM SETTINGS keeps AutoScroll so Pick/Privacy remain reachable on short heights.
         _root.RowStyles.Add(new RowStyle(SizeType.Percent, 62F));
-        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 16F));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 24F));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 14F));
         _root.Tag = "background";
 
         _root.Controls.Add(BuildHeader(), 0, 0);
@@ -134,6 +135,7 @@ public class MainForm : Form
     {
         Shown -= OnShownEnsurePickVisible;
         EnsurePickButtonVisibleInSettingsCard();
+        EnsureSessionButtonsVisible();
     }
 
     private async void OnShownRefreshEncoderLabels(object? sender, EventArgs e)
@@ -330,6 +332,34 @@ public class MainForm : Form
         }
     }
 
+    /// <summary>
+    /// The session card is the short column under the large preview. Scroll just
+    /// enough that Start and Stop stay reachable at 1100×760 and 880×640.
+    /// </summary>
+    private void EnsureSessionButtonsVisible()
+    {
+        if (_startButton.Parent?.Parent?.Parent is not Panel card || !card.AutoScroll)
+        {
+            return;
+        }
+
+        card.PerformLayout();
+        var startInCard = card.RectangleToClient(_startButton.RectangleToScreen(_startButton.ClientRectangle));
+        var stopInCard = card.RectangleToClient(_stopButton.RectangleToScreen(_stopButton.ClientRectangle));
+        var top = Math.Min(startInCard.Top, stopInCard.Top);
+        var bottom = Math.Max(startInCard.Bottom, stopInCard.Bottom);
+        if (top >= 0 && bottom <= card.ClientSize.Height)
+        {
+            return;
+        }
+
+        var overflow = bottom - card.ClientSize.Height + 8;
+        if (overflow > 0)
+        {
+            card.AutoScrollPosition = new Point(0, overflow);
+        }
+    }
+
     private bool _closeAfterStop;
     private bool _stopInProgress;
 
@@ -472,6 +502,7 @@ public class MainForm : Form
     private Control BuildPreviewCard()
     {
         var card = CreateCardPanel();
+        card.Name = "mainPreviewCard";
         card.Margin = new Padding(0, 0, 0, 14);
 
         var layout = new TableLayoutPanel
@@ -502,7 +533,8 @@ public class MainForm : Form
         sectionTitle.TextAlign = ContentAlignment.MiddleLeft;
         sectionTitle.Margin = new Padding(0);
 
-        var availability = CreateLabel("NOT CONNECTED IN 1.1", "muted", 8F, bold: true);
+        var availability = CreateLabel("WYSIWYG · CAMERA DEFERRED", "muted", 8F, bold: true);
+        availability.Name = "previewAvailabilityLabel";
         availability.Dock = DockStyle.Fill;
         availability.AutoSize = false;
         availability.TextAlign = ContentAlignment.MiddleRight;
@@ -511,27 +543,16 @@ public class MainForm : Form
         header.Controls.Add(sectionTitle, 0, 0);
         header.Controls.Add(availability, 1, 0);
 
-        var previewSurface = new Panel
+        _previewSurface = new HonestPreviewSurface(_streamService.Preview)
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(0, 10, 0, 0),
             Padding = new Padding(18),
-            Tag = "preview",
-            AccessibleName = "Unavailable video preview",
-            AccessibleDescription = "Preview remains unavailable until Milestone 1.2 receiver-verified streaming."
+            Font = GetCachedFont(11F, bold: false)
         };
-        var previewMessage = CreateLabel(
-            "No live preview compositor in 1.3.\r\nPick a display/window, then Start with Windows Capture.",
-            "muted",
-            11F);
-        previewMessage.Dock = DockStyle.Fill;
-        previewMessage.AutoSize = false;
-        previewMessage.TextAlign = ContentAlignment.MiddleCenter;
-        previewMessage.Margin = new Padding(0);
-        previewSurface.Controls.Add(previewMessage);
 
         layout.Controls.Add(header, 0, 0);
-        layout.Controls.Add(previewSurface, 0, 1);
+        layout.Controls.Add(_previewSurface, 0, 1);
         card.Controls.Add(layout);
         return card;
     }
@@ -540,6 +561,7 @@ public class MainForm : Form
     {
         var workspace = new TableLayoutPanel
         {
+            Name = "mainWorkspace",
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 1,
@@ -745,7 +767,7 @@ public class MainForm : Form
         _privacyOffButton.Click += (_, _) =>
         {
             _streamService.PrivacyOff();
-            _activityLabel.Text = "Privacy off — capture queues flushed."
+            _activityLabel.Text = "Privacy off — capture queues flushed; preview cleared."
                 + (string.IsNullOrWhiteSpace(_streamService.LastCaptureBridgeSummary)
                     ? string.Empty
                     : " " + _streamService.LastCaptureBridgeSummary);
@@ -984,21 +1006,26 @@ public class MainForm : Form
     private Control BuildSessionCard()
     {
         var card = CreateCardPanel();
+        card.Name = "sessionCard";
+        // The workspace row is only ~24% of the window. Without scroll, Start/Stop
+        // clip at 1100×760 and 880×640.
+        card.AutoScroll = true;
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
             RowCount = 7,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        // All AutoSize so health, Start/Stop, and the step-down button scroll
+        // instead of being clipped by a percent row in the short session card.
+        for (var row = 0; row < 7; row++)
+        {
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
 
         var title = CreateLabel("SESSION", "heading", 9F, bold: true);
         title.Margin = new Padding(0, 0, 0, 5);
@@ -1016,8 +1043,9 @@ public class MainForm : Form
 
         _sessionStatus.Text = "Ready — enter a stream key to start.";
         _sessionStatus.Name = "sessionStatusLabel";
-        _sessionStatus.Dock = DockStyle.Fill;
+        _sessionStatus.Dock = DockStyle.Top;
         _sessionStatus.AutoSize = false;
+        _sessionStatus.Height = 48;
         _sessionStatus.TextAlign = ContentAlignment.MiddleLeft;
         _sessionStatus.Margin = new Padding(0, 0, 0, 6);
         _sessionStatus.AccessibleName = "Session status";
@@ -1038,7 +1066,7 @@ public class MainForm : Form
 
         var buttons = new FlowLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             AutoSize = true,
             WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight,
@@ -1091,6 +1119,8 @@ public class MainForm : Form
 
         _footerLabel.Text = "Non-secret preferences are saved; stream keys are never written to disk.";
         _footerLabel.AutoSize = true;
+        _footerLabel.Dock = DockStyle.Top;
+        _footerLabel.MaximumSize = new Size(220, 0);
         _footerLabel.UseMnemonic = false;
         _footerLabel.TabStop = false;
         _footerLabel.Tag = "muted";
@@ -1532,6 +1562,7 @@ public class MainForm : Form
         BackColor = theme.Background;
         ForeColor = theme.Foreground;
         ApplyThemeToControl(_root, theme);
+        _previewSurface?.ApplyTheme(theme.Preview, theme.Muted);
     }
 
     private static void ApplyThemeToControl(Control control, ThemeColors theme)
