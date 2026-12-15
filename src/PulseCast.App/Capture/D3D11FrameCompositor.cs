@@ -6,7 +6,8 @@ namespace PulseCast.App.Capture;
 /// Composes WGC/D3D11-sourced CPU BGRA frames onto a fixed encoder canvas
 /// (scale / crop / letterbox). This is the honest post-readback composition path:
 /// it does not claim GPU-resident composition or zero-copy texture submission to
-/// NVENC/QSV/AMF. Camera overlay is deferred (see docs/MILESTONE-1.4.md).
+/// NVENC/QSV/AMF. Overlay layers (including a stub camera) are applied after
+/// Compose by <see cref="LayerOverlayCompositor"/> (Milestone 2.2).
 /// </summary>
 public sealed class D3D11FrameCompositor
 {

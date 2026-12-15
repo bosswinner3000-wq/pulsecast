@@ -1,0 +1,210 @@
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+
+namespace PulseCast.App.Capture;
+
+/// <summary>
+/// CPU BGRA overlay pass after the base screen letterbox/crop/scale. Same canvas
+/// feeds the encode pipe and the honest preview. Camera layers are stubs.
+/// </summary>
+public static class LayerOverlayCompositor
+{
+    public static void Apply(byte[] canvas, int canvasWidth, int canvasHeight, PreviewLayerGraph graph)
+    {
+        if (canvas is null)
+        {
+            throw new ArgumentNullException(nameof(canvas));
+        }
+
+        if (graph is null)
+        {
+            throw new ArgumentNullException(nameof(graph));
+        }
+
+        if (canvasWidth <= 0 || canvasHeight <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(canvasWidth));
+        }
+
+        var layers = graph.SnapshotVisible();
+        foreach (var layer in layers)
+        {
+            BlitLayer(canvas, canvasWidth, canvasHeight, layer);
+        }
+    }
+
+    private static void BlitLayer(byte[] canvas, int canvasWidth, int canvasHeight, PreviewLayer layer)
+    {
+        var destX = (int)Math.Round(layer.X * canvasWidth);
+        var destY = (int)Math.Round(layer.Y * canvasHeight);
+        var destW = Math.Max(1, (int)Math.Round(layer.Width * canvasWidth));
+        var destH = Math.Max(1, (int)Math.Round(layer.Height * canvasHeight));
+        destX = Math.Clamp(destX, 0, Math.Max(0, canvasWidth - 1));
+        destY = Math.Clamp(destY, 0, Math.Max(0, canvasHeight - 1));
+        if (destX + destW > canvasWidth)
+        {
+            destW = canvasWidth - destX;
+        }
+
+        if (destY + destH > canvasHeight)
+        {
+            destH = canvasHeight - destY;
+        }
+
+        if (destW <= 0 || destH <= 0)
+        {
+            return;
+        }
+
+        var opacity = Math.Clamp(layer.Opacity, 0f, 1f);
+        if (opacity <= 0f)
+        {
+            return;
+        }
+
+        switch (layer.Kind)
+        {
+            case PreviewLayerKind.CameraStub:
+                BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, layer.StubB, layer.StubG, layer.StubR, opacity);
+                break;
+            case PreviewLayerKind.Image:
+                BlitImage(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity);
+                break;
+            case PreviewLayerKind.Text:
+                BlitText(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity);
+                break;
+        }
+    }
+
+    private static void BlitImage(
+        byte[] canvas,
+        int canvasWidth,
+        int destX,
+        int destY,
+        int destW,
+        int destH,
+        PreviewLayer layer,
+        float opacity)
+    {
+        if (!layer.TryGetSource(out var source, out var srcW, out var srcH))
+        {
+            BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, 32, 140, 210, opacity);
+            return;
+        }
+
+        var cropL = (int)Math.Floor(layer.CropLeft * srcW);
+        var cropT = (int)Math.Floor(layer.CropTop * srcH);
+        var cropR = (int)Math.Floor(layer.CropRight * srcW);
+        var cropB = (int)Math.Floor(layer.CropBottom * srcH);
+        var usableW = Math.Max(1, srcW - cropL - cropR);
+        var usableH = Math.Max(1, srcH - cropT - cropB);
+
+        for (var y = 0; y < destH; y++)
+        {
+            var srcY = cropT + Math.Min(usableH - 1, y * usableH / destH);
+            for (var x = 0; x < destW; x++)
+            {
+                var srcX = cropL + Math.Min(usableW - 1, x * usableW / destW);
+                var si = (srcY * srcW + srcX) * 4;
+                var di = ((destY + y) * canvasWidth + (destX + x)) * 4;
+                BlendPixel(canvas, di, source[si], source[si + 1], source[si + 2], opacity);
+            }
+        }
+    }
+
+    private static void BlitText(
+        byte[] canvas,
+        int canvasWidth,
+        int destX,
+        int destY,
+        int destW,
+        int destH,
+        PreviewLayer layer,
+        float opacity)
+    {
+        // Soft panel behind glyphs so text stays readable on any base frame.
+        BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, 18, 18, 18, Math.Min(1f, opacity * 0.72f));
+
+        using var bitmap = new Bitmap(destW, destH, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bitmap))
+        {
+            g.Clear(Color.Transparent);
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            using var brush = new SolidBrush(Color.FromArgb(235, 242, 246));
+            using var font = new Font("Segoe UI", Math.Max(8f, destH * 0.45f), FontStyle.Bold, GraphicsUnit.Pixel);
+            var text = string.IsNullOrWhiteSpace(layer.TextContent) ? "Text" : layer.TextContent;
+            g.DrawString(text, font, brush, new RectangleF(4, 2, destW - 8, destH - 4));
+        }
+
+        var data = bitmap.LockBits(
+            new Rectangle(0, 0, destW, destH),
+            ImageLockMode.ReadOnly,
+            PixelFormat.Format32bppArgb);
+        try
+        {
+            var row = new byte[destW * 4];
+            for (var y = 0; y < destH; y++)
+            {
+                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
+                for (var x = 0; x < destW; x++)
+                {
+                    var si = x * 4;
+                    var a = row[si + 3];
+                    if (a == 0)
+                    {
+                        continue;
+                    }
+
+                    var di = ((destY + y) * canvasWidth + (destX + x)) * 4;
+                    var pixelOpacity = opacity * (a / 255f);
+                    BlendPixel(canvas, di, row[si], row[si + 1], row[si + 2], pixelOpacity);
+                }
+            }
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
+    }
+
+    private static void BlitSolid(
+        byte[] canvas,
+        int canvasWidth,
+        int destX,
+        int destY,
+        int destW,
+        int destH,
+        byte b,
+        byte g,
+        byte r,
+        float opacity)
+    {
+        for (var y = 0; y < destH; y++)
+        {
+            for (var x = 0; x < destW; x++)
+            {
+                var di = ((destY + y) * canvasWidth + (destX + x)) * 4;
+                BlendPixel(canvas, di, b, g, r, opacity);
+            }
+        }
+    }
+
+    private static void BlendPixel(byte[] canvas, int di, byte b, byte g, byte r, float opacity)
+    {
+        opacity = Math.Clamp(opacity, 0f, 1f);
+        if (opacity >= 0.999f)
+        {
+            canvas[di] = b;
+            canvas[di + 1] = g;
+            canvas[di + 2] = r;
+            canvas[di + 3] = 255;
+            return;
+        }
+
+        canvas[di] = (byte)Math.Clamp(canvas[di] + (int)((b - canvas[di]) * opacity), 0, 255);
+        canvas[di + 1] = (byte)Math.Clamp(canvas[di + 1] + (int)((g - canvas[di + 1]) * opacity), 0, 255);
+        canvas[di + 2] = (byte)Math.Clamp(canvas[di + 2] + (int)((r - canvas[di + 2]) * opacity), 0, 255);
+        canvas[di + 3] = 255;
+    }
+}

@@ -43,6 +43,9 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Shared latest composed frame for the large honest preview (Milestone 2.1).</summary>
     public PreviewFrameSlot Preview { get; } = new();
 
+    /// <summary>Short overlay graph for Milestone 2.2 (stub camera / image / text).</summary>
+    public PreviewLayerGraph Layers { get; } = new();
+
     public StreamService()
         : this(info => new Process { StartInfo = info, EnableRaisingEvents = true })
     {
@@ -309,7 +312,8 @@ public sealed class StreamService : IAsyncDisposable
             height,
             frameRate,
             config.CompositionMode,
-            Preview);
+            Preview,
+            Layers);
         bridge.BeginAccept();
         config.CaptureVideoPipePath = bridge.VideoPipePath;
         config.CaptureAudioPipePath = bridge.AudioPipePath;
@@ -858,7 +862,7 @@ public sealed class StreamService : IAsyncDisposable
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
         Preview.ClearPrivacyCover();
-        var bridge = new CapturePipeBridge(session, width, height, frameRate, config.CompositionMode, Preview);
+        var bridge = new CapturePipeBridge(session, width, height, frameRate, config.CompositionMode, Preview, Layers);
         try
         {
             bridge.BeginAccept();

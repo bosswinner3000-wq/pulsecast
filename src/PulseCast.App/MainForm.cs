@@ -58,6 +58,7 @@ public class MainForm : Form
     private Button _pickSourceButton = null!;
     private Button _privacyOffButton = null!;
     private HonestPreviewSurface _previewSurface = null!;
+    private LayerInspectorPanel _layerInspector = null!;
     private GraphicsCaptureItem? _selectedCaptureItem;
     private string? _selectedCaptureName;
     private bool _isLightTheme;
@@ -416,7 +417,7 @@ public class MainForm : Form
         sectionTitle.TextAlign = ContentAlignment.MiddleLeft;
         sectionTitle.Margin = new Padding(0);
 
-        var availability = CreateLabel("WYSIWYG · CAMERA DEFERRED", "muted", 8F, bold: true);
+        var availability = CreateLabel("WYSIWYG · LAYERS · CAMERA PLACEHOLDER", "muted", 8F, bold: true);
         availability.Name = "previewAvailabilityLabel";
         availability.Dock = DockStyle.Fill;
         availability.AutoSize = false;
@@ -426,7 +427,7 @@ public class MainForm : Form
         header.Controls.Add(sectionTitle, 0, 0);
         header.Controls.Add(availability, 1, 0);
 
-        _previewSurface = new HonestPreviewSurface(_streamService.Preview)
+        _previewSurface = new HonestPreviewSurface(_streamService.Preview, _streamService.Layers)
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(0, 10, 0, 0),
@@ -446,23 +447,42 @@ public class MainForm : Form
         {
             Name = "mainWorkspace",
             Dock = DockStyle.Fill,
-            ColumnCount = 2,
+            ColumnCount = 3,
             RowCount = 1,
             Margin = new Padding(0, 0, 0, 14),
             Tag = "background"
         };
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
+        // Preview stays dominant in the row above; layers stay a short list here.
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46F));
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26F));
         workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         var settings = BuildSettingsCard();
-        settings.Margin = new Padding(0, 0, 8, 0);
+        settings.Margin = new Padding(0, 0, 6, 0);
+        var layers = BuildLayersCard();
+        layers.Margin = new Padding(6, 0, 6, 0);
         var session = BuildSessionCard();
-        session.Margin = new Padding(8, 0, 0, 0);
+        session.Margin = new Padding(6, 0, 0, 0);
 
         workspace.Controls.Add(settings, 0, 0);
-        workspace.Controls.Add(session, 1, 0);
+        workspace.Controls.Add(layers, 1, 0);
+        workspace.Controls.Add(session, 2, 0);
         return workspace;
+    }
+
+    private Control BuildLayersCard()
+    {
+        var card = CreateCardPanel();
+        card.Name = "layersCard";
+        card.AutoScroll = true;
+        _layerInspector = new LayerInspectorPanel(_streamService.Layers)
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0)
+        };
+        card.Controls.Add(_layerInspector);
+        return card;
     }
 
     private Control BuildSettingsCard()
@@ -1174,6 +1194,7 @@ public class MainForm : Form
         ForeColor = theme.Foreground;
         ApplyThemeToControl(_root, theme);
         _previewSurface?.ApplyTheme(theme.Preview, theme.Muted);
+        _layerInspector?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
     }
 
     private static void ApplyThemeToControl(Control control, ThemeColors theme)

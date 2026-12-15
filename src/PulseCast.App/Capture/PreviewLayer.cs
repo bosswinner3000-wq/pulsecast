@@ -1,0 +1,174 @@
+namespace PulseCast.App.Capture;
+
+/// <summary>
+/// One overlay on the large preview / encode canvas. Geometry is normalized
+/// to the canvas (0–1). Camera remains a stub until a live source exists.
+/// </summary>
+public sealed class PreviewLayer
+{
+    public const float MinNormalizedSize = 0.05f;
+    public const string CameraStubHonesty =
+        "Camera source deferred — placeholder layer only (no live device yet).";
+
+    private byte[]? _sourceBgra;
+    private int _sourceWidth;
+    private int _sourceHeight;
+
+    private PreviewLayer(string id, PreviewLayerKind kind, string displayName)
+    {
+        Id = id;
+        Kind = kind;
+        DisplayName = displayName;
+    }
+
+    public string Id { get; }
+    public PreviewLayerKind Kind { get; }
+    public string DisplayName { get; set; }
+    public bool Visible { get; set; } = true;
+
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float Width { get; set; }
+    public float Height { get; set; }
+
+    public float Opacity { get; set; } = 1f;
+    public float CropLeft { get; set; }
+    public float CropTop { get; set; }
+    public float CropRight { get; set; }
+    public float CropBottom { get; set; }
+
+    public string TextContent { get; set; } = "Text";
+    public string? ImagePath { get; set; }
+
+    public byte StubB { get; set; } = 48;
+    public byte StubG { get; set; } = 96;
+    public byte StubR { get; set; } = 180;
+
+    public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub;
+
+    public string HonestyNote => Kind == PreviewLayerKind.CameraStub
+        ? CameraStubHonesty
+        : string.Empty;
+
+    public static PreviewLayer CreateDefault(PreviewLayerKind kind)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        return kind switch
+        {
+            PreviewLayerKind.CameraStub => new PreviewLayer(id, kind, "Your camera (placeholder)")
+            {
+                X = 0.68f,
+                Y = 0.62f,
+                Width = 0.28f,
+                Height = 0.32f,
+                StubB = 48,
+                StubG = 96,
+                StubR = 180
+            },
+            PreviewLayerKind.Image => new PreviewLayer(id, kind, "Image")
+            {
+                X = 0.08f,
+                Y = 0.08f,
+                Width = 0.28f,
+                Height = 0.28f
+            },
+            PreviewLayerKind.Text => new PreviewLayer(id, kind, "Text")
+            {
+                X = 0.08f,
+                Y = 0.78f,
+                Width = 0.36f,
+                Height = 0.12f,
+                TextContent = "PulseCast"
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+    }
+
+    public void SetSolidSource(int width, int height, byte b, byte g, byte r, byte a = 255)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width));
+        }
+
+        var buf = new byte[checked(width * height * 4)];
+        for (var i = 0; i < buf.Length; i += 4)
+        {
+            buf[i] = b;
+            buf[i + 1] = g;
+            buf[i + 2] = r;
+            buf[i + 3] = a;
+        }
+
+        SetSourceBgra(buf, width, height);
+    }
+
+    public void SetSourceBgra(byte[] bgra, int width, int height)
+    {
+        if (bgra is null)
+        {
+            throw new ArgumentNullException(nameof(bgra));
+        }
+
+        if (width <= 0 || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width));
+        }
+
+        if (bgra.Length < checked(width * height * 4))
+        {
+            throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(bgra));
+        }
+
+        _sourceBgra = bgra;
+        _sourceWidth = width;
+        _sourceHeight = height;
+    }
+
+    public bool TryGetSource(out ReadOnlySpan<byte> bgra, out int width, out int height)
+    {
+        if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+        {
+            bgra = default;
+            width = 0;
+            height = 0;
+            return false;
+        }
+
+        bgra = _sourceBgra;
+        width = _sourceWidth;
+        height = _sourceHeight;
+        return true;
+    }
+
+    public void ClampGeometry()
+    {
+        Width = Math.Clamp(Width, MinNormalizedSize, 1f);
+        Height = Math.Clamp(Height, MinNormalizedSize, 1f);
+        X = Math.Clamp(X, 0f, 1f - Width);
+        Y = Math.Clamp(Y, 0f, 1f - Height);
+        Opacity = Math.Clamp(Opacity, 0f, 1f);
+        ClampCrop();
+    }
+
+    public void ClampCrop()
+    {
+        CropLeft = Math.Clamp(CropLeft, 0f, 0.9f);
+        CropTop = Math.Clamp(CropTop, 0f, 0.9f);
+        CropRight = Math.Clamp(CropRight, 0f, 0.9f);
+        CropBottom = Math.Clamp(CropBottom, 0f, 0.9f);
+        if (CropLeft + CropRight >= 0.95f)
+        {
+            var scale = 0.94f / (CropLeft + CropRight);
+            CropLeft *= scale;
+            CropRight *= scale;
+        }
+
+        if (CropTop + CropBottom >= 0.95f)
+        {
+            var scale = 0.94f / (CropTop + CropBottom);
+            CropTop *= scale;
+            CropBottom *= scale;
+        }
+    }
+}

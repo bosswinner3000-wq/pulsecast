@@ -141,7 +141,10 @@ public class MainFormHonestPreviewLayoutTests
                 var surface = form.Controls.Find("honestPreviewSurface", true).FirstOrDefault() as HonestPreviewSurface;
                 Assert.NotNull(surface);
                 Assert.Contains("camera", surface!.StatusText, StringComparison.OrdinalIgnoreCase);
-                Assert.Contains("deferred", surface.StatusText, StringComparison.OrdinalIgnoreCase);
+                Assert.True(
+                    surface.StatusText.Contains("placeholder", StringComparison.OrdinalIgnoreCase)
+                    || surface.StatusText.Contains("deferred", StringComparison.OrdinalIgnoreCase),
+                    "Idle preview must document camera honesty (placeholder/deferred).");
             }
             catch (Exception ex)
             {
