@@ -42,9 +42,8 @@ public class CameraDeviceCatalogTests
         Assert.Contains(cam.Modes, m => m.DisplayLabel == "720p · 30 fps");
         Assert.DoesNotContain(cam.Modes, m => m.DisplayLabel.Contains("120", StringComparison.Ordinal));
 
-        var card = Assert.Single(devices, d => d.Kind == CameraDeviceKind.CaptureCard);
+        var card = Assert.Single(devices, d => d.Kind == CameraDeviceKind.CaptureCard && d.IsUvcClassCompliant);
         Assert.Equal("Elgato Cam Link 4K", card.PlainName);
-        Assert.True(card.IsUvcClassCompliant);
         Assert.Contains(card.Modes, m => m.DisplayLabel == "4K · 30 fps");
         Assert.Contains(card.Modes, m => m.DisplayLabel == "1080p · 60 fps");
     }

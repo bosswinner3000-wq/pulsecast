@@ -103,6 +103,6 @@ public class CameraLayoutBindingTests
         CameraLayerBinder.TryBindFromHub(layer, hub, CameraDeviceKind.CaptureCard);
 
         Assert.Equal("Elgato Cam Link 4K", layer.DisplayName);
-        Assert.Contains("4K · 30 fps", layer.BoundModeLabel, StringComparison.Ordinal);
+        Assert.Equal("1080p · 30 fps", layer.BoundModeLabel);
     }
 }

@@ -15,7 +15,7 @@ public class CameraHotPlugTests
 
         Assert.True(hub.Devices.Count >= 3);
         Assert.Contains(hub.Devices, d => d.PlainName == "Logitech C920");
-        Assert.Contains(hub.BackendDescription, "sim", StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("sim", hub.BackendDescription, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

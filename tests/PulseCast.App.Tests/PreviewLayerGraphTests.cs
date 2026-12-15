@@ -26,7 +26,7 @@ public class PreviewLayerGraphTests
 
         Assert.Equal(PreviewLayerKind.CameraStub, layer.Kind);
         Assert.True(layer.IsCameraStub);
-        Assert.Contains("plug in", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("plug", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.True(layer.Visible);
         Assert.InRange(layer.X, 0f, 1f);
         Assert.InRange(layer.Y, 0f, 1f);

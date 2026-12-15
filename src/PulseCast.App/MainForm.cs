@@ -826,6 +826,14 @@ public class MainForm : Form
             AccessibleName = "Camera mode",
             AccessibleDescription = "Modes the connected device reports, such as 4K · 30 fps."
         };
+        _cameraHonestyLabel = CreateLabel(
+            _streamService.Cameras.BackendDescription + " " + CameraDeviceInfo.VendorNonUvcHonesty,
+            "muted",
+            8F,
+            bold: false);
+        _cameraHonestyLabel.Name = "cameraHonestyLabel";
+        _cameraHonestyLabel.Margin = new Padding(0, 4, 0, 0);
+
         _cameraBox.SelectedIndexChanged += OnCameraDeviceChanged;
         _cameraModeBox.SelectedIndexChanged += OnCameraModeChanged;
         PopulateCameraDevices();
@@ -842,14 +850,6 @@ public class MainForm : Form
         };
         layout.Controls.Add(_cameraBox, 0, 14);
         layout.Controls.Add(_cameraModeBox, 1, 14);
-
-        _cameraHonestyLabel = CreateLabel(
-            _streamService.Cameras.BackendDescription + " " + CameraDeviceInfo.VendorNonUvcHonesty,
-            "muted",
-            8F,
-            bold: false);
-        _cameraHonestyLabel.Name = "cameraHonestyLabel";
-        _cameraHonestyLabel.Margin = new Padding(0, 4, 0, 0);
         layout.Controls.Add(_cameraHonestyLabel, 0, 15);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
@@ -1032,6 +1032,11 @@ public class MainForm : Form
 
     private void RefreshCameraHonesty()
     {
+        if (_cameraHonestyLabel is null)
+        {
+            return;
+        }
+
         var device = SelectedCameraDevice();
         if (device is null)
         {
