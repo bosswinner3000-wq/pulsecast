@@ -22,6 +22,17 @@ public class DiagnosticRedactorTests
     }
 
     [Fact]
+    public void Redact_MasksSrtAndWhipDestinations()
+    {
+        var redacted = DiagnosticRedactor.Redact(
+            "srt://127.0.0.1:9000?streamid=x https://edge.example/whip/endpoint");
+
+        Assert.DoesNotContain("srt://", redacted, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("https://edge.example", redacted, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(DiagnosticRedactor.DestinationMask, redacted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RedactException_DoesNotLeakSecret()
     {
         const string secret = "super-secret-key";

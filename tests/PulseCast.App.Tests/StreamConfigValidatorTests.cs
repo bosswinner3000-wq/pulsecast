@@ -16,6 +16,52 @@ public class StreamConfigValidatorTests
     }
 
     [Theory]
+    [InlineData("srt://127.0.0.1:9000")]
+    [InlineData("srt://encoder.example:9000")]
+    public void ValidateUrl_AcceptsSrt(string url)
+    {
+        Assert.Null(StreamConfigValidator.ValidateUrl(url, PulseCast.App.Services.OutputProtocol.Srt));
+    }
+
+    [Theory]
+    [InlineData("https://example.com/whip")]
+    [InlineData("whip://edge.example/whip/endpoint")]
+    public void ValidateUrl_AcceptsWhip(string url)
+    {
+        Assert.Null(StreamConfigValidator.ValidateUrl(url, PulseCast.App.Services.OutputProtocol.Whip));
+    }
+
+    [Fact]
+    public void TryValidate_RecordToThisPc_RequiresMp4Path_NotStreamKey()
+    {
+        var config = new StreamConfig
+        {
+            Destination = PulseCast.App.Services.OutputDestination.RecordToThisPc,
+            RecordLocally = true,
+            LocalRecordingPath = @"C:\Videos\PulseCast\copy.mp4",
+            ServerUrl = string.Empty,
+            StreamKey = string.Empty,
+            Encoder = "x264",
+            BitrateKbps = 2500
+        };
+
+        Assert.True(StreamConfigValidator.TryValidate(config, out var error), error);
+    }
+
+    [Fact]
+    public void JoinDestination_Srt_AddsStreamId()
+    {
+        var joined = StreamConfigValidator.JoinDestination(
+            "srt://127.0.0.1:9000",
+            "live/demo",
+            PulseCast.App.Services.OutputProtocol.Srt);
+
+        Assert.StartsWith("srt://127.0.0.1:9000", joined, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("streamid=", joined, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("live%2Fdemo", joined, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]

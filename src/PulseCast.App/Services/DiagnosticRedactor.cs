@@ -13,8 +13,8 @@ public static class DiagnosticRedactor
     public const string DestinationMask = "[REDACTED_DESTINATION]";
     public const string SafeFailureCode = "REDACTION_UNAVAILABLE";
 
-    private static readonly Regex RtmpUriPattern = new(
-        @"rtmps?://[^\s""']+",
+    private static readonly Regex DestinationUriPattern = new(
+        @"(?:rtmps?|srt|whip|https?)://[^\s""']+",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static string Redact(string? value, params string?[] secrets)
@@ -37,7 +37,7 @@ public static class DiagnosticRedactor
                 }
             }
 
-            result = RtmpUriPattern.Replace(result, DestinationMask);
+            result = DestinationUriPattern.Replace(result, DestinationMask);
             return result;
         }
         catch

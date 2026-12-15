@@ -751,6 +751,11 @@ public sealed class StreamService : IAsyncDisposable
         Process? candidate = null;
         try
         {
+            if (config.RecordLocally && !string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+            {
+                LocalRecordingPaths.EnsureParentDirectory(config.LocalRecordingPath);
+            }
+
             var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
             LaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
             if (LastEncoderSelection is { } enc)
@@ -968,7 +973,10 @@ public sealed class StreamService : IAsyncDisposable
         CaptureHeight = config.CaptureHeight,
         CaptureFrameRate = config.CaptureFrameRate,
         CaptureVideoPipePath = config.CaptureVideoPipePath,
-        CaptureAudioPipePath = config.CaptureAudioPipePath
+        CaptureAudioPipePath = config.CaptureAudioPipePath,
+        Destination = config.Destination,
+        RecordLocally = config.RecordLocally,
+        LocalRecordingPath = config.LocalRecordingPath
     };
 
     private async Task DrainStdoutAsync(Process process)

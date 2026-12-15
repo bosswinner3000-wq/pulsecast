@@ -1,4 +1,5 @@
 using PulseCast.App.Capture;
+using PulseCast.App.Services;
 
 namespace PulseCast.App.Models;
 
@@ -48,11 +49,27 @@ public sealed class StreamConfig
 
     public double CaptureFrameRate { get; set; } = 30.0;
 
+    /// <summary>Platform-first destination label (Twitch, Record to this PC, Custom SRT, …).</summary>
+    public string Destination { get; set; } = OutputDestination.LocalTest;
+
+    /// <summary>When true, also write a local MP4 (Save a copy) or record-only destination.</summary>
+    public bool RecordLocally { get; set; }
+
+    /// <summary>Destination path for local recording (required when <see cref="RecordLocally"/>).</summary>
+    public string? LocalRecordingPath { get; set; }
+
+    public bool IsRecordOnly => OutputDestination.IsRecordOnly(Destination);
+
+    public OutputProtocol Protocol => OutputDestination.ResolveProtocol(Destination);
+
     public StreamPreferences ToPreferences() => new()
     {
         ServerUrl = ServerUrl,
         Encoder = Encoder,
-        BitrateKbps = BitrateKbps
+        BitrateKbps = BitrateKbps,
+        Destination = Destination,
+        RecordLocally = RecordLocally,
+        LocalRecordingPath = LocalRecordingPath
     };
 
     public static StreamConfig FromPreferences(StreamPreferences preferences) => new()
@@ -60,6 +77,11 @@ public sealed class StreamConfig
         ServerUrl = preferences.ServerUrl,
         Encoder = preferences.Encoder,
         BitrateKbps = preferences.BitrateKbps,
+        Destination = string.IsNullOrWhiteSpace(preferences.Destination)
+            ? OutputDestination.InferFromServerUrl(preferences.ServerUrl)
+            : preferences.Destination,
+        RecordLocally = preferences.RecordLocally,
+        LocalRecordingPath = preferences.LocalRecordingPath,
         StreamKey = string.Empty
     };
 }

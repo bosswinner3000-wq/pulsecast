@@ -1,3 +1,4 @@
+using System.Text;
 using PulseCast.App.Capture;
 using PulseCast.App.Models;
 using PulseCast.App.Validation;
@@ -11,17 +12,30 @@ public static class FfmpegCommandBuilder
         ArgumentNullException.ThrowIfNull(config);
 
         var (encoder, preset) = ResolveEncoder(config);
+        var protocol = config.Protocol;
+        var recordOnly = config.IsRecordOnly;
+        var recordWithPublish = config.RecordLocally && !recordOnly;
 
-        var destination = StreamConfigValidator.JoinDestination(config.ServerUrl, config.StreamKey);
         // -nostdin is intentionally omitted: stdin stays open so Stop can send graceful 'q'.
+        // -y is required with that open stdin. Without it, a second session (or reconnect)
+        // that hits an existing MP4 makes FFmpeg prompt "Overwrite?" and hang on stdin.
         // -progress pipe:1 + -nostats emit machine-readable blocks on stdout for the drain parser.
         var args = new List<string>
         {
+            "-y",
             "-hide_banner",
             "-loglevel", "error",
             "-nostats",
             "-progress", "pipe:1"
         };
+
+        if (protocol == OutputProtocol.Whip &&
+            !recordOnly &&
+            !string.IsNullOrWhiteSpace(config.StreamKey))
+        {
+            args.Add("-headers");
+            args.Add("Authorization: Bearer " + config.StreamKey.Trim() + "\r\n");
+        }
 
         if (config.InputKind == CaptureInputKind.WindowsCapture)
         {
@@ -60,7 +74,7 @@ public static class FfmpegCommandBuilder
         args.Add("-b:v");
         args.Add($"{config.BitrateKbps}k");
         args.Add("-c:a");
-        args.Add("aac");
+        args.Add(protocol == OutputProtocol.Whip ? "libopus" : "aac");
         args.Add("-b:a");
         args.Add("128k");
         args.Add("-ar");
@@ -74,10 +88,65 @@ public static class FfmpegCommandBuilder
             args.Add("-shortest");
         }
 
+        if (recordOnly)
+        {
+            if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+            {
+                throw new InvalidOperationException("Record to this PC requires LocalRecordingPath.");
+            }
+
+            args.Add("-f");
+            args.Add("mp4");
+            args.Add(config.LocalRecordingPath);
+            return args;
+        }
+
+        var destination = StreamConfigValidator.JoinDestination(
+            config.ServerUrl,
+            config.StreamKey,
+            protocol);
+
+        if (!recordWithPublish)
+        {
+            AppendPublishOutput(args, protocol, destination);
+            return args;
+        }
+
+        if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+        {
+            throw new InvalidOperationException("RecordLocally requires LocalRecordingPath.");
+        }
+
+        // One encode, two muxers. Codec options stay on the parent so both slaves share packets.
         args.Add("-f");
-        args.Add("flv");
-        args.Add(destination);
+        args.Add("tee");
+        args.Add(BuildRecordingTeeSpec(config, destination, protocol));
         return args;
+    }
+
+    /// <summary>
+    /// Tee slave list: publish muxer plus a local MP4. <c>onfail=abort</c> keeps publish and
+    /// the local copy coupled (one failure stops both).
+    /// </summary>
+    internal static string BuildRecordingTeeSpec(
+        StreamConfig config,
+        string destination,
+        OutputProtocol protocol)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+        {
+            throw new InvalidOperationException("RecordLocally requires LocalRecordingPath.");
+        }
+
+        var publishSlave = protocol switch
+        {
+            OutputProtocol.Srt => "[f=mpegts:onfail=abort]" + NormalizeTeeTarget(destination),
+            OutputProtocol.Whip => "[f=whip:onfail=abort]" + NormalizeTeeTarget(destination),
+            _ => "[f=flv:onfail=abort]" + NormalizeTeeTarget(destination)
+        };
+        var mp4Slave = "[f=mp4:movflags=+faststart:onfail=abort]" + NormalizeTeeTarget(config.LocalRecordingPath);
+        return publishSlave + "|" + mp4Slave;
     }
 
     internal static (string EncoderId, string? Preset) ResolveEncoder(StreamConfig config)
@@ -98,6 +167,39 @@ public static class FfmpegCommandBuilder
             "auto" => ("libx264", "veryfast"), // without a probe, Auto must not invent HW
             _ => ("libx264", "veryfast")
         };
+    }
+
+    private static void AppendPublishOutput(List<string> args, OutputProtocol protocol, string destination)
+    {
+        args.Add("-f");
+        args.Add(protocol switch
+        {
+            OutputProtocol.Srt => "mpegts",
+            OutputProtocol.Whip => "whip",
+            _ => "flv"
+        });
+        args.Add(destination);
+    }
+
+    /// <summary>
+    /// Tee parses the whole slave string with backslash escapes and '|' separators
+    /// (<c>av_get_token</c>). Forward slashes keep Windows paths intact.
+    /// </summary>
+    internal static string NormalizeTeeTarget(string target)
+    {
+        var normalized = target.Replace('\\', '/');
+        var builder = new StringBuilder(normalized.Length);
+        foreach (var c in normalized)
+        {
+            if (c is '|' or '\\')
+            {
+                builder.Append('\\');
+            }
+
+            builder.Append(c);
+        }
+
+        return builder.ToString();
     }
 
     private static void AppendCaptureInputs(List<string> args, StreamConfig config)

@@ -51,8 +51,14 @@ public class MainForm : Form
     private readonly Label _footerLabel = new();
     private readonly Button _startButton = new();
     private readonly Button _stopButton = new();
+    private ComboBox _destinationBox = null!;
+    private Label _destinationLabel = null!;
+    private Label _urlLabel = null!;
+    private Label _destinationHonestyLabel = null!;
     private TextBox _urlBox = null!;
     private TextBox _keyBox = null!;
+    private CheckBox _saveACopyToggle = null!;
+    private TextBox _recordPathBox = null!;
     private ComboBox _encoderBox = null!;
     private NumericUpDown _bitrateBox = null!;
     private ComboBox _inputKindBox = null!;
@@ -76,6 +82,7 @@ public class MainForm : Form
     private Label _layoutHonestyLabel = null!;
     private bool _suppressLayoutUi;
     private bool _suppressCameraUi;
+    private bool _suppressDestinationUi;
     private GraphicsCaptureItem? _selectedCaptureItem;
     private string? _selectedCaptureName;
     private bool _isLightTheme;
@@ -613,12 +620,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 20,
+            RowCount = 24,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 20; row++)
+        for (var row = 0; row < 24; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -628,10 +635,43 @@ public class MainForm : Form
         layout.Controls.Add(title, 0, 0);
         layout.SetColumnSpan(title, 2);
 
-        var urlLabel = CreateLabel("RTMP / RTMPS URL", "muted", 8F, bold: true);
-        urlLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(urlLabel, 0, 1);
-        layout.SetColumnSpan(urlLabel, 2);
+        _destinationLabel = CreateLabel("WHERE TO SEND / RECORD", "muted", 8F, bold: true);
+        _destinationLabel.Name = "destinationLabel";
+        _destinationLabel.Margin = new Padding(0, 2, 0, 3);
+        layout.Controls.Add(_destinationLabel, 0, 1);
+        layout.SetColumnSpan(_destinationLabel, 2);
+
+        _destinationBox = new ComboBox
+        {
+            Name = "destinationComboBox",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0, 0, 0, 3),
+            Tag = "input",
+            TabIndex = 0,
+            AccessibleName = "Destination",
+            AccessibleDescription = "Choose a platform or Record to this PC first. Protocol names stay secondary."
+        };
+        _destinationBox.Items.AddRange(OutputDestination.All.Cast<object>().ToArray());
+        _destinationBox.SelectedItem = OutputDestination.LocalTest;
+        _destinationBox.SelectedIndexChanged += (_, _) => OnDestinationChanged();
+        layout.Controls.Add(_destinationBox, 0, 2);
+        layout.SetColumnSpan(_destinationBox, 2);
+
+        _destinationHonestyLabel = CreateLabel(OutputDestination.NonRtmpReceiverHonesty, "muted", 8F, bold: false);
+        _destinationHonestyLabel.Name = "destinationHonestyLabel";
+        _destinationHonestyLabel.Margin = new Padding(0, 0, 0, 5);
+        _destinationHonestyLabel.MaximumSize = new Size(420, 0);
+        _destinationHonestyLabel.AutoSize = true;
+        layout.Controls.Add(_destinationHonestyLabel, 0, 3);
+        layout.SetColumnSpan(_destinationHonestyLabel, 2);
+
+        _urlLabel = CreateLabel("SERVER URL (SECONDARY)", "muted", 8F, bold: true);
+        _urlLabel.Name = "serverUrlLabel";
+        _urlLabel.Margin = new Padding(0, 2, 0, 3);
+        layout.Controls.Add(_urlLabel, 0, 4);
+        layout.SetColumnSpan(_urlLabel, 2);
 
         _urlBox = new TextBox
         {
@@ -642,16 +682,16 @@ public class MainForm : Form
             BorderStyle = BorderStyle.FixedSingle,
             Margin = new Padding(0, 0, 0, 5),
             Tag = "input",
-            TabIndex = 0,
-            AccessibleName = "RTMP or RTMPS URL",
-            AccessibleDescription = "Enter the destination URL. Stream keys stay ephemeral and are not persisted."
+            TabIndex = 1,
+            AccessibleName = "Server URL",
+            AccessibleDescription = "Protocol URL for the chosen destination. Stream keys stay ephemeral and are not persisted."
         };
-        layout.Controls.Add(_urlBox, 0, 2);
+        layout.Controls.Add(_urlBox, 0, 5);
         layout.SetColumnSpan(_urlBox, 2);
 
         var keyLabel = CreateLabel("STREAM KEY (NOT SAVED)", "muted", 8F, bold: true);
         keyLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(keyLabel, 0, 3);
+        layout.Controls.Add(keyLabel, 0, 6);
         layout.SetColumnSpan(keyLabel, 2);
 
         _keyBox = new TextBox
@@ -663,19 +703,19 @@ public class MainForm : Form
             BorderStyle = BorderStyle.FixedSingle,
             Margin = new Padding(0, 0, 0, 5),
             Tag = "input",
-            TabIndex = 1,
+            TabIndex = 2,
             AccessibleName = "Stream key, masked",
             AccessibleDescription = "The stream key remains masked, is never persisted, and is never shown in status text."
         };
-        layout.Controls.Add(_keyBox, 0, 4);
+        layout.Controls.Add(_keyBox, 0, 7);
         layout.SetColumnSpan(_keyBox, 2);
 
         var encoderLabel = CreateLabel("ENCODER", "muted", 8F, bold: true);
         encoderLabel.Margin = new Padding(0, 2, 8, 3);
         var bitrateLabel = CreateLabel("BITRATE (KBPS)", "muted", 8F, bold: true);
         bitrateLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(encoderLabel, 0, 5);
-        layout.Controls.Add(bitrateLabel, 1, 5);
+        layout.Controls.Add(encoderLabel, 0, 8);
+        layout.Controls.Add(bitrateLabel, 1, 8);
 
         _encoderBox = new ComboBox
         {
@@ -685,7 +725,7 @@ public class MainForm : Form
             FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 0, 8, 0),
             Tag = "input",
-            TabIndex = 2,
+            TabIndex = 3,
             AccessibleName = "Encoder",
             AccessibleDescription = "Select Auto, NVENC, QSV, AMF, or x264. Auto probes FFmpeg and never invents unsupported hardware."
         };
@@ -704,16 +744,16 @@ public class MainForm : Form
             TextAlign = HorizontalAlignment.Right,
             Margin = new Padding(0),
             Tag = "input",
-            TabIndex = 3,
+            TabIndex = 4,
             AccessibleName = "Bitrate in kilobits per second",
             AccessibleDescription = "Choose a bitrate from 500 through 50,000 kilobits per second."
         };
-        layout.Controls.Add(_encoderBox, 0, 6);
-        layout.Controls.Add(_bitrateBox, 1, 6);
+        layout.Controls.Add(_encoderBox, 0, 9);
+        layout.Controls.Add(_bitrateBox, 1, 9);
 
         var inputLabel = CreateLabel("INPUT", "muted", 8F, bold: true);
         inputLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(inputLabel, 0, 7);
+        layout.Controls.Add(inputLabel, 0, 10);
         layout.SetColumnSpan(inputLabel, 2);
 
         _inputKindBox = new ComboBox
@@ -730,12 +770,12 @@ public class MainForm : Form
         _inputKindBox.Items.AddRange(new object[] { "Synthetic (lavfi)", "Windows Capture (WGC)" });
         _inputKindBox.SelectedIndex = 0;
         _inputKindBox.SelectedIndexChanged += (_, _) => RefreshValidation();
-        layout.Controls.Add(_inputKindBox, 0, 8);
+        layout.Controls.Add(_inputKindBox, 0, 11);
         layout.SetColumnSpan(_inputKindBox, 2);
 
         _captureSourceLabel = CreateLabel("Capture source: (none)", "muted", 8F, bold: false);
         _captureSourceLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_captureSourceLabel, 0, 9);
+        layout.Controls.Add(_captureSourceLabel, 0, 12);
         layout.SetColumnSpan(_captureSourceLabel, 2);
 
         _pickSourceButton = new Button
@@ -750,7 +790,7 @@ public class MainForm : Form
             AccessibleDescription = "Opens the Windows Graphics Capture picker. Cancel and deny are handled explicitly."
         };
         _pickSourceButton.Click += async (_, _) => await PickCaptureSourceAsync();
-        layout.Controls.Add(_pickSourceButton, 0, 10);
+        layout.Controls.Add(_pickSourceButton, 0, 13);
 
         _privacyOffButton = new Button
         {
@@ -771,14 +811,14 @@ public class MainForm : Form
                     ? string.Empty
                     : " " + _streamService.LastCaptureBridgeSummary);
         };
-        layout.Controls.Add(_privacyOffButton, 1, 10);
+        layout.Controls.Add(_privacyOffButton, 1, 13);
 
         var micLabel = CreateLabel("MICROPHONE", "muted", 8F, bold: true);
         micLabel.Margin = new Padding(0, 2, 8, 3);
         var loopLabel = CreateLabel("DESKTOP AUDIO", "muted", 8F, bold: true);
         loopLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(micLabel, 0, 11);
-        layout.Controls.Add(loopLabel, 1, 11);
+        layout.Controls.Add(micLabel, 0, 14);
+        layout.Controls.Add(loopLabel, 1, 14);
 
         _micBox = new ComboBox
         {
@@ -801,23 +841,23 @@ public class MainForm : Form
             AccessibleName = "Desktop audio loopback"
         };
         PopulateAudioEndpoints();
-        layout.Controls.Add(_micBox, 0, 12);
-        layout.Controls.Add(_loopbackBox, 1, 12);
+        layout.Controls.Add(_micBox, 0, 15);
+        layout.Controls.Add(_loopbackBox, 1, 15);
 
         _audioMixerStrip = new AudioMixerStripPanel(_streamService.Mixer)
         {
             Dock = DockStyle.Top,
             Margin = new Padding(0, 4, 0, 4)
         };
-        layout.Controls.Add(_audioMixerStrip, 0, 13);
+        layout.Controls.Add(_audioMixerStrip, 0, 16);
         layout.SetColumnSpan(_audioMixerStrip, 2);
 
         var cameraLabel = CreateLabel("CAMERA", "muted", 8F, bold: true);
         cameraLabel.Margin = new Padding(0, 8, 8, 3);
         var modeLabel = CreateLabel("CAMERA MODE", "muted", 8F, bold: true);
         modeLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(cameraLabel, 0, 14);
-        layout.Controls.Add(modeLabel, 1, 14);
+        layout.Controls.Add(cameraLabel, 0, 17);
+        layout.Controls.Add(modeLabel, 1, 17);
 
         _cameraBox = new ComboBox
         {
@@ -863,9 +903,9 @@ public class MainForm : Form
                 PopulateCameraDevices();
             }
         };
-        layout.Controls.Add(_cameraBox, 0, 15);
-        layout.Controls.Add(_cameraModeBox, 1, 15);
-        layout.Controls.Add(_cameraHonestyLabel, 0, 16);
+        layout.Controls.Add(_cameraBox, 0, 18);
+        layout.Controls.Add(_cameraModeBox, 1, 18);
+        layout.Controls.Add(_cameraHonestyLabel, 0, 19);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
         _useMyPhoneButton = new Button
@@ -881,7 +921,7 @@ public class MainForm : Form
                 "Select a plugged-in or Windows-connected phone, or show a QR code for the no-install browser page."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
-        layout.Controls.Add(_useMyPhoneButton, 0, 17);
+        layout.Controls.Add(_useMyPhoneButton, 0, 20);
 
         _phonePairingLabel = CreateLabel(
             SourceCatalog.PhoneWaitingHonesty,
@@ -890,11 +930,31 @@ public class MainForm : Form
             bold: false);
         _phonePairingLabel.Name = "phonePairingLabel";
         _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
-        layout.Controls.Add(_phonePairingLabel, 1, 17);
+        layout.Controls.Add(_phonePairingLabel, 1, 20);
+
+        var recordPathLabel = CreateLabel("SAVE A COPY PATH", "muted", 8F, bold: true);
+        recordPathLabel.Margin = new Padding(0, 8, 0, 3);
+        layout.Controls.Add(recordPathLabel, 0, 21);
+        layout.SetColumnSpan(recordPathLabel, 2);
+
+        _recordPathBox = new TextBox
+        {
+            Name = "localRecordingPathTextBox",
+            Dock = DockStyle.Fill,
+            Height = 30,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "input",
+            Text = LocalRecordingPaths.DefaultRecordingPath(),
+            AccessibleName = "Local recording path",
+            AccessibleDescription = "MP4 path used when Save a copy is on or destination is Record to this PC."
+        };
+        layout.Controls.Add(_recordPathBox, 0, 22);
+        layout.SetColumnSpan(_recordPathBox, 2);
 
         var wgcStatus = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         wgcStatus.Margin = new Padding(0, 6, 0, 0);
-        layout.Controls.Add(wgcStatus, 0, 18);
+        layout.Controls.Add(wgcStatus, 0, 23);
         layout.SetColumnSpan(wgcStatus, 2);
 
         card.Controls.Add(layout);
@@ -1328,16 +1388,37 @@ public class MainForm : Form
             Tag = "surface"
         };
 
-        _startButton.Text = "Start Stream";
+        _startButton.Text = "Go live";
         _startButton.Name = "startStreamButton";
         _startButton.Tag = "primary";
         _startButton.AutoSize = true;
         _startButton.MinimumSize = new Size(142, 38);
         _startButton.Margin = new Padding(0, 0, 8, 0);
         _startButton.TabIndex = 0;
-        _startButton.AccessibleName = "Start stream";
-        _startButton.AccessibleDescription = "Validates inputs and starts the async stream service.";
+        _startButton.AccessibleName = "Go live";
+        _startButton.AccessibleDescription = "Validates inputs and starts publishing or local recording. Stream keys are never persisted.";
         _startButton.Click += async (_, _) => await StartStreamAsync();
+
+        _saveACopyToggle = new CheckBox
+        {
+            Name = "saveACopyCheckBox",
+            Text = "Save a copy",
+            AutoSize = true,
+            Margin = new Padding(0, 8, 8, 0),
+            Tag = "surface",
+            TabIndex = 1,
+            AccessibleName = "Save a copy",
+            AccessibleDescription = "Also write a local MP4 beside Go live, or record-only when destination is Record to this PC."
+        };
+        _saveACopyToggle.CheckedChanged += (_, _) =>
+        {
+            if (OutputDestination.IsRecordOnly(_destinationBox.SelectedItem?.ToString()))
+            {
+                _saveACopyToggle.Checked = true;
+            }
+
+            RefreshValidation();
+        };
 
         _stopButton.Text = "Stop";
         _stopButton.Name = "stopStreamButton";
@@ -1346,12 +1427,13 @@ public class MainForm : Form
         _stopButton.MinimumSize = new Size(82, 38);
         _stopButton.Enabled = false;
         _stopButton.Margin = new Padding(0);
-        _stopButton.TabIndex = 1;
+        _stopButton.TabIndex = 2;
         _stopButton.AccessibleName = "Stop stream";
         _stopButton.AccessibleDescription = "Stops the stream service. Stop is idempotent.";
         _stopButton.Click += async (_, _) => await StopStreamAsync();
 
         buttons.Controls.Add(_startButton);
+        buttons.Controls.Add(_saveACopyToggle);
         buttons.Controls.Add(_stopButton);
         layout.Controls.Add(buttons, 0, 3);
 
@@ -1408,9 +1490,31 @@ public class MainForm : Form
     private void LoadPreferencesIntoUi()
     {
         var preferences = ConfigurationService.Load();
+        var destination = string.IsNullOrWhiteSpace(preferences.Destination)
+            ? OutputDestination.InferFromServerUrl(preferences.ServerUrl)
+            : preferences.Destination;
+        var destinationIndex = _destinationBox.Items.IndexOf(destination);
+        _suppressDestinationUi = true;
+        try
+        {
+            _destinationBox.SelectedIndex = destinationIndex >= 0
+                ? destinationIndex
+                : _destinationBox.Items.IndexOf(OutputDestination.LocalTest);
+        }
+        finally
+        {
+            _suppressDestinationUi = false;
+        }
+
         _urlBox.Text = string.IsNullOrWhiteSpace(preferences.ServerUrl)
-            ? "rtmp://localhost/live"
+            ? OutputDestination.SuggestedServerUrl(_destinationBox.SelectedItem?.ToString()) ?? "rtmp://localhost/live"
             : preferences.ServerUrl;
+
+        _saveACopyToggle.Checked = preferences.RecordLocally
+            || OutputDestination.IsRecordOnly(_destinationBox.SelectedItem?.ToString());
+        _recordPathBox.Text = string.IsNullOrWhiteSpace(preferences.LocalRecordingPath)
+            ? LocalRecordingPaths.DefaultRecordingPath()
+            : preferences.LocalRecordingPath;
 
         // Blank/unknown saved encoder → x264, NOT Auto.
         var encoder = EncoderLabels.NormalizeSaved(preferences.Encoder);
@@ -1443,6 +1547,8 @@ public class MainForm : Form
         if (bitrate > StreamConfigValidator.MaxBitrateKbps) bitrate = StreamConfigValidator.MaxBitrateKbps;
         _bitrateBox.Value = bitrate;
 
+        ApplyDestinationUiState();
+
         if (preferences.LastSavedUtc is { } saved)
         {
             _activityLabel.Text = $"Loaded non-secret preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
@@ -1455,6 +1561,49 @@ public class MainForm : Form
         _keyBox.TextChanged += (_, _) => RefreshValidation();
         _encoderBox.SelectedIndexChanged += (_, _) => RefreshValidation();
         _bitrateBox.ValueChanged += (_, _) => RefreshValidation();
+        _recordPathBox.TextChanged += (_, _) => RefreshValidation();
+    }
+
+    private void OnDestinationChanged()
+    {
+        if (_suppressDestinationUi)
+        {
+            return;
+        }
+
+        var destination = _destinationBox.SelectedItem?.ToString() ?? OutputDestination.CustomRtmp;
+        var suggested = OutputDestination.SuggestedServerUrl(destination);
+        if (suggested is not null)
+        {
+            _urlBox.Text = suggested;
+        }
+
+        if (OutputDestination.IsRecordOnly(destination))
+        {
+            _saveACopyToggle.Checked = true;
+        }
+
+        ApplyDestinationUiState();
+        RefreshValidation();
+    }
+
+    private void ApplyDestinationUiState()
+    {
+        var destination = _destinationBox.SelectedItem?.ToString() ?? OutputDestination.LocalTest;
+        var recordOnly = OutputDestination.IsRecordOnly(destination);
+        var protocol = OutputDestination.ProtocolLabel(destination);
+        var editing = _destinationBox.Enabled;
+        _urlLabel.Text = recordOnly
+            ? "SERVER URL (NOT USED)"
+            : $"SERVER URL · {protocol}";
+        _urlBox.Enabled = editing && !recordOnly;
+        _keyBox.Enabled = editing && !recordOnly;
+        _destinationHonestyLabel.Visible =
+            OutputDestination.ResolveProtocol(destination) is OutputProtocol.Srt or OutputProtocol.Whip;
+        if (recordOnly)
+        {
+            _saveACopyToggle.Checked = true;
+        }
     }
 
     private StreamConfig ReadConfigFromUi()
@@ -1462,12 +1611,17 @@ public class MainForm : Form
         var mic = _micBox.SelectedItem as EndpointItem;
         var loop = _loopbackBox.SelectedItem as EndpointItem;
         var windowsCapture = _inputKindBox.SelectedIndex == 1;
+        var destination = _destinationBox.SelectedItem?.ToString() ?? OutputDestination.LocalTest;
+        var recordOnly = OutputDestination.IsRecordOnly(destination);
         return new StreamConfig
         {
             ServerUrl = _urlBox.Text.Trim(),
             StreamKey = _keyBox.Text,
             Encoder = _encoderBox.Text,
             BitrateKbps = (int)_bitrateBox.Value,
+            Destination = destination,
+            RecordLocally = recordOnly || _saveACopyToggle.Checked,
+            LocalRecordingPath = LocalRecordingPaths.PathToPersist(_recordPathBox.Text),
             InputKind = windowsCapture ? CaptureInputKind.WindowsCapture : CaptureInputKind.Synthetic,
             CaptureSourceDisplayName = _selectedCaptureName,
             MicrophoneDeviceId = mic?.Id,
@@ -1677,14 +1831,24 @@ public class MainForm : Form
 
     private void SetEditingEnabled(bool enabled)
     {
-        _urlBox.Enabled = enabled;
-        _keyBox.Enabled = enabled;
+        _destinationBox.Enabled = enabled;
+        _saveACopyToggle.Enabled = enabled;
+        _recordPathBox.Enabled = enabled;
         _encoderBox.Enabled = enabled;
         _bitrateBox.Enabled = enabled;
         _inputKindBox.Enabled = enabled;
         _micBox.Enabled = enabled;
         _loopbackBox.Enabled = enabled;
         _pickSourceButton.Enabled = enabled;
+        if (enabled)
+        {
+            ApplyDestinationUiState();
+        }
+        else
+        {
+            _urlBox.Enabled = false;
+            _keyBox.Enabled = false;
+        }
     }
 
     private void ApplyTheme()

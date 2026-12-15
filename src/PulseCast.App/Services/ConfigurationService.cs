@@ -54,6 +54,13 @@ public static class ConfigurationService
 
             var prefs = obj.Deserialize<StreamPreferences>(SerializerOptions) ?? new StreamPreferences();
             prefs.Encoder = EncoderLabels.NormalizeSaved(prefs.Encoder);
+            // Property initializers run before deserialize. Legacy pulsecast.json without
+            // Destination should infer from ServerUrl instead of keeping Local test.
+            if (!HasProperty(obj, "Destination") || string.IsNullOrWhiteSpace(prefs.Destination))
+            {
+                prefs.Destination = OutputDestination.InferFromServerUrl(prefs.ServerUrl);
+            }
+
             return prefs;
         }
         catch (JsonException)
@@ -80,6 +87,13 @@ public static class ConfigurationService
             ServerUrl = SanitizePersistedServerUrl(preferences.ServerUrl),
             Encoder = preferences.Encoder?.Trim() ?? "x264",
             BitrateKbps = preferences.BitrateKbps,
+            Destination = string.IsNullOrWhiteSpace(preferences.Destination)
+                ? OutputDestination.LocalTest
+                : preferences.Destination.Trim(),
+            RecordLocally = preferences.RecordLocally,
+            LocalRecordingPath = string.IsNullOrWhiteSpace(preferences.LocalRecordingPath)
+                ? null
+                : preferences.LocalRecordingPath.Trim(),
             LastSavedUtc = DateTime.UtcNow
         };
 
@@ -110,6 +124,19 @@ public static class ConfigurationService
     {
         ArgumentNullException.ThrowIfNull(config);
         Save(config.ToPreferences());
+    }
+
+    private static bool HasProperty(JsonObject obj, string name)
+    {
+        foreach (var property in obj)
+        {
+            if (string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static string SanitizePersistedServerUrl(string? serverUrl)
