@@ -92,6 +92,11 @@ public class MainForm : Form
     private Button _useMyPhoneButton = null!;
     private Label _phonePairingLabel = null!;
     private PhonePairingSession? _phonePairing;
+    private Button _pulseCastRemoteButton = null!;
+    private Label _remotePairingLabel = null!;
+    private LocalControlSurface? _localControl;
+    private LocalLanControlRouter? _lanRouter;
+    private readonly LoadWarningHolder _loadWarning = new();
     private Label _captureSourceLabel = null!;
     private Button _pickSourceButton = null!;
     private Button _privacyOffButton = null!;
@@ -653,12 +658,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 36,
+            RowCount = 38,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 36; row++)
+        for (var row = 0; row < 38; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -1054,9 +1059,33 @@ public class MainForm : Form
         _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
         layout.Controls.Add(_phonePairingLabel, 1, 29);
 
+        _pulseCastRemoteButton = new Button
+        {
+            Text = "PulseCast Remote",
+            Name = "pulseCastRemoteButton",
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(140, 32),
+            Margin = new Padding(0, 8, 8, 4),
+            AccessibleName = "PulseCast Remote",
+            AccessibleDescription =
+                "Show a QR code so a phone on the same Wi-Fi can control layouts, mute, and Go live."
+        };
+        _pulseCastRemoteButton.Click += (_, _) => OnPulseCastRemoteClicked();
+        layout.Controls.Add(_pulseCastRemoteButton, 0, 30);
+
+        _remotePairingLabel = CreateLabel(
+            PulseCastRemote.CombinedHonesty,
+            "muted",
+            8F,
+            bold: false);
+        _remotePairingLabel.Name = "remotePairingLabel";
+        _remotePairingLabel.Margin = new Padding(0, 10, 0, 0);
+        layout.Controls.Add(_remotePairingLabel, 1, 30);
+
         var recordPathLabel = CreateLabel("SAVE A COPY PATH", "muted", 8F, bold: true);
         recordPathLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(recordPathLabel, 0, 30);
+        layout.Controls.Add(recordPathLabel, 0, 31);
         layout.SetColumnSpan(recordPathLabel, 2);
 
         _recordPathBox = new TextBox
@@ -1071,12 +1100,12 @@ public class MainForm : Form
             AccessibleName = "Local recording path",
             AccessibleDescription = "MP4 path used when Save a copy is on or destination is Record to this PC."
         };
-        layout.Controls.Add(_recordPathBox, 0, 31);
+        layout.Controls.Add(_recordPathBox, 0, 32);
         layout.SetColumnSpan(_recordPathBox, 2);
 
         var wgcStatus = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         wgcStatus.Margin = new Padding(0, 6, 0, 0);
-        layout.Controls.Add(wgcStatus, 0, 32);
+        layout.Controls.Add(wgcStatus, 0, 33);
         layout.SetColumnSpan(wgcStatus, 2);
 
         _settingsAdvancedToggle = new CheckBox
@@ -1094,12 +1123,12 @@ public class MainForm : Form
         {
             _settingsAdvancedPanel.Visible = _settingsAdvancedToggle.Checked;
         };
-        layout.Controls.Add(_settingsAdvancedToggle, 0, 33);
+        layout.Controls.Add(_settingsAdvancedToggle, 0, 34);
         layout.SetColumnSpan(_settingsAdvancedToggle, 2);
 
         _settingsAdvancedPanel = BuildSettingsAdvancedPanel();
         _settingsAdvancedPanel.Visible = false;
-        layout.Controls.Add(_settingsAdvancedPanel, 0, 34);
+        layout.Controls.Add(_settingsAdvancedPanel, 0, 35);
         layout.SetColumnSpan(_settingsAdvancedPanel, 2);
 
         _replayStudioHonestyLabel = CreateLabel(
@@ -1112,7 +1141,7 @@ public class MainForm : Form
         _replayStudioHonestyLabel.Margin = new Padding(0, 4, 0, 0);
         _replayStudioHonestyLabel.MaximumSize = new Size(420, 0);
         _replayStudioHonestyLabel.AutoSize = true;
-        layout.Controls.Add(_replayStudioHonestyLabel, 0, 35);
+        layout.Controls.Add(_replayStudioHonestyLabel, 0, 36);
         layout.SetColumnSpan(_replayStudioHonestyLabel, 2);
 
         card.Controls.Add(layout);
@@ -1496,12 +1525,13 @@ public class MainForm : Form
             EnsurePhoneLayerBound(result.Device);
             _phonePairingLabel.Text =
                 $"{result.Device.PlainName} selected — USB webcam or Windows connected camera. "
-                + "Remote control is Milestone 5.4.";
+                + "PulseCast Remote can still pair on the same Wi-Fi.";
             _activityLabel.Text = $"Use my phone — {result.Device.PlainName}.";
             return;
         }
 
         _phonePairing = result.Pairing ?? pairing;
+        EnsureLanRouter(_phonePairing);
         _phonePairingLabel.Text =
             $"Code {_phonePairing.PairingCode} — scan QR / open {_phonePairing.PairingUrl}. "
             + "For Windows connected camera first-time pairing, open Mobile devices in Windows Settings "
@@ -1510,6 +1540,49 @@ public class MainForm : Form
         _activityLabel.Text =
             "Use my phone — scan the QR code on the same Wi-Fi. Nothing to install on the phone.";
     }
+
+    private void OnPulseCastRemoteClicked()
+    {
+        EnsureLocalControlSurface();
+        var host = TryGetLanIPv4() ?? "127.0.0.1";
+        _phonePairing ??= PhonePairingSession.Start(host, port: 8787);
+        EnsureLanRouter(_phonePairing);
+        _remotePairingLabel.Text =
+            $"Code {_phonePairing.PairingCode} — scan QR / open {_phonePairing.RemoteUrl}. "
+            + "Layouts, mute, and Go live from the phone. "
+            + PulseCastRemote.CombinedHonesty;
+        _activityLabel.Text =
+            "PulseCast Remote — same Wi-Fi pairing as Use my phone. Local network only.";
+    }
+
+    private void EnsureLanRouter(PhonePairingSession pairing)
+    {
+        EnsureLocalControlSurface();
+        if (_localControl is null)
+        {
+            return;
+        }
+
+        var layoutLabels = NamedLayoutCatalog.Entries.Select(e => e.DisplayName).ToArray();
+        _lanRouter = new LocalLanControlRouter(
+            pairing.PairingCode,
+            _localControl,
+            phonePageHtml: PhoneWebAppPage.RenderHtml(new PhoneWebAppPageModel(
+                pairing.PairingCode,
+                new[] { "720p", "1080p", "Best the phone reports" })),
+            remotePageHtml: RemoteControlPage.RenderHtml(new RemoteControlPageModel(
+                pairing.PairingCode,
+                layoutLabels)));
+    }
+
+    /// <summary>Test hook for the LAN remote router built from the current pairing session.</summary>
+    internal LocalLanControlRouter? LanRouterForTests => _lanRouter;
+
+    /// <summary>Test hook to set a plain-words 1.6-style load warning for remote status.</summary>
+    internal void SetLoadWarningForTests(string? plain) => _loadWarning.PlainText = plain;
+
+    /// <summary>Test hook for the reusable local control surface.</summary>
+    internal ILocalControlSurface? LocalControlForTests => _localControl;
 
     private void SelectCameraDevice(string deviceId)
     {
@@ -2132,6 +2205,7 @@ public class MainForm : Form
 
     private void RebuildHotkeyDispatcher()
     {
+        EnsureLocalControlSurface();
         var hotkeys = new StudioHotkeys
         {
             GoLive = string.IsNullOrWhiteSpace(_hotkeyGoLiveBox.Text) ? "F9" : _hotkeyGoLiveBox.Text.Trim(),
@@ -2139,7 +2213,82 @@ public class MainForm : Form
             Mute = string.IsNullOrWhiteSpace(_hotkeyMuteBox.Text) ? "F8" : _hotkeyMuteBox.Text.Trim(),
             LayoutSwitch = string.IsNullOrWhiteSpace(_hotkeyLayoutBox.Text) ? "F7" : _hotkeyLayoutBox.Text.Trim()
         };
-        _hotkeyDispatcher = new HotkeyDispatcher(hotkeys, new MainFormSessionCommands(this));
+        _hotkeyDispatcher = new HotkeyDispatcher(hotkeys, _localControl!);
+    }
+
+    private void EnsureLocalControlSurface()
+    {
+        _localControl = new LocalControlSurface(
+            goLive: ExecuteGoLiveFromHotkey,
+            stop: ExecuteStopFromHotkey,
+            mixer: _streamService.Mixer,
+            layouts: _streamService.Layouts,
+            status: () => _streamService.Status,
+            loadWarningPlain: () => _loadWarning.PlainText,
+            afterMuteChanged: SyncMixerMuteUiFromControlSurface,
+            afterLayoutChanged: SyncLayoutUiFromControlSurface);
+    }
+
+    private void SyncMixerMuteUiFromControlSurface()
+    {
+        void Apply()
+        {
+            var micBox = Controls.Find("micMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
+            if (micBox is not null)
+            {
+                micBox.Checked = _streamService.Mixer.Microphone.IsMuted;
+            }
+
+            var desktopBox = Controls.Find("desktopMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
+            if (desktopBox is not null)
+            {
+                desktopBox.Checked = _streamService.Mixer.Desktop.IsMuted;
+            }
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(Apply);
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    private void SyncLayoutUiFromControlSurface()
+    {
+        void Apply()
+        {
+            var current = _streamService.Layouts.Current;
+            _suppressLayoutUi = true;
+            try
+            {
+                for (var i = 0; i < _layoutBox.Items.Count; i++)
+                {
+                    if (_layoutBox.Items[i] is NamedLayoutCatalog.Entry entry && entry.Kind == current)
+                    {
+                        _layoutBox.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                _suppressLayoutUi = false;
+            }
+
+            _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(Apply);
+        }
+        else
+        {
+            Apply();
+        }
     }
 
     /// <summary>Test hook for Advanced hotkey dispatch without synthesizing Win32 key messages.</summary>
@@ -2176,49 +2325,14 @@ public class MainForm : Form
 
     private void ExecuteMuteToggleFromHotkey()
     {
-        var mic = _streamService.Mixer.Microphone;
-        mic.IsMuted = !mic.IsMuted;
-        var muteBox = Controls.Find("micMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
-        if (muteBox is not null)
-        {
-            muteBox.Checked = mic.IsMuted;
-        }
+        EnsureLocalControlSurface();
+        _localControl!.ToggleMute();
     }
 
     private void ExecuteLayoutSwitchFromHotkey()
     {
-        var next = StudioHotkeys.NextLayout(_streamService.Layouts.Current);
-        _streamService.Layouts.Apply(next);
-        _suppressLayoutUi = true;
-        try
-        {
-            for (var i = 0; i < _layoutBox.Items.Count; i++)
-            {
-                if (_layoutBox.Items[i] is NamedLayoutCatalog.Entry entry && entry.Kind == next)
-                {
-                    _layoutBox.SelectedIndex = i;
-                    break;
-                }
-            }
-        }
-        finally
-        {
-            _suppressLayoutUi = false;
-        }
-
-        _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
-    }
-
-    private sealed class MainFormSessionCommands : ISessionCommands
-    {
-        private readonly MainForm _form;
-
-        public MainFormSessionCommands(MainForm form) => _form = form;
-
-        public void GoLive() => _form.ExecuteGoLiveFromHotkey();
-        public void Stop() => _form.ExecuteStopFromHotkey();
-        public void ToggleMute() => _form.ExecuteMuteToggleFromHotkey();
-        public void SwitchLayout() => _form.ExecuteLayoutSwitchFromHotkey();
+        EnsureLocalControlSurface();
+        _localControl!.SwitchLayout();
     }
 
     private void RefreshValidation()

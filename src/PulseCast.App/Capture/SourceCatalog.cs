@@ -42,7 +42,9 @@ public static class SourceCatalog
         + "Windows connected camera (Phone Link), or a no-install browser page over Wi-Fi. "
         + "Android webcam mode and Windows connected camera are not guaranteed on every phone; "
         + "iPhone Continuity Camera is Mac-only; browser pairing needs trusted local HTTPS and the phone awake. "
-        + "WebRTC ingest is partial until soaked. Remote control is Milestone 5.4 — not this path.";
+        + "WebRTC ingest is partial until soaked. "
+        + "PulseCast Remote (5.4) pairs on the same Wi-Fi and can run together with phone-as-camera; "
+        + "a native store remote app is a separate product — local network only.";
 
     public const string PhoneWaitingHonesty =
         "Waiting for Your phone — plug in USB webcam mode, link a Windows connected camera, "

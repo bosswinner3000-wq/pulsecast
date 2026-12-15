@@ -4,7 +4,7 @@ namespace PulseCast.App.Capture.Phone;
 
 /// <summary>
 /// Basic settings Use my phone: if a phone is already plugged or linked, select it;
-/// otherwise show the QR / pairing panel. Does not implement remote control (5.4).
+/// otherwise show the QR / pairing panel. Remote control shares the same pairing (5.4).
 /// </summary>
 public static class PhoneUseMyPhoneFlow
 {

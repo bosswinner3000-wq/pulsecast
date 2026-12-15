@@ -85,7 +85,7 @@ public sealed class StudioHotkeys
 
 public readonly record struct HotkeyChord(Keys Key, Keys Modifiers);
 
-/// <summary>Thin command surface for hotkeys (and later PulseCast Remote).</summary>
+/// <summary>Thin command surface for hotkeys. Milestone 5.4 extends this via <c>ILocalControlSurface</c>.</summary>
 public interface ISessionCommands
 {
     void GoLive();

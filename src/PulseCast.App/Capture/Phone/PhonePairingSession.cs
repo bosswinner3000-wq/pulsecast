@@ -1,7 +1,8 @@
 namespace PulseCast.App.Capture.Phone;
 
 /// <summary>
-/// Local Wi-Fi pairing: short code + QR URL for the no-install browser page.
+/// Local Wi-Fi pairing: short code + QR URL for the no-install browser camera page
+/// and the PulseCast Remote control page (Milestone 5.4). Same code, same host.
 /// WebRTC ingest remains honest/partial until a live soak proves frames.
 /// </summary>
 public sealed class PhonePairingSession
@@ -12,12 +13,14 @@ public sealed class PhonePairingSession
         "Browser pairing page and reconnect copy are live; WebRTC phone-frame ingest is partial "
         + "until a trusted local HTTPS soak proves the feed on hardware. "
         + "Android USB webcam mode and Windows connected camera still work as normal cameras when Windows lists them. "
-        + "Remote control is Milestone 5.4 — not this path.";
+        + "Phone-as-camera and PulseCast Remote can run together on the same phone. "
+        + PulseCastRemote.CombinedHonesty;
 
-    private PhonePairingSession(string pairingCode, string pairingUrl)
+    private PhonePairingSession(string pairingCode, string pairingUrl, string remoteUrl)
     {
         PairingCode = pairingCode;
         PairingUrl = pairingUrl;
+        RemoteUrl = remoteUrl;
         State = PhonePairingState.ShowingQr;
         StatusLine = "Scan the QR code on your phone — nothing to install.";
         QualityLabel = "Phone · best the phone reports";
@@ -26,7 +29,9 @@ public sealed class PhonePairingSession
 
     public string PairingCode { get; }
     public string PairingUrl { get; }
+    public string RemoteUrl { get; }
     public string QrPayload => PairingUrl;
+    public string RemoteQrPayload => RemoteUrl;
     public PhonePairingState State { get; private set; }
     public string StatusLine { get; private set; }
     public string? ConnectedPhoneLabel { get; private set; }
@@ -53,8 +58,11 @@ public sealed class PhonePairingSession
             throw new InvalidOperationException("Pairing code must be at least 4 characters.");
         }
 
-        var url = $"https://{lanHost.Trim()}:{port}/phone?code={Uri.EscapeDataString(code)}";
-        return new PhonePairingSession(code, url);
+        var host = lanHost.Trim();
+        var escaped = Uri.EscapeDataString(code);
+        var phoneUrl = $"https://{host}:{port}/phone?code={escaped}";
+        var remoteUrl = $"https://{host}:{port}/remote?code={escaped}";
+        return new PhonePairingSession(code, phoneUrl, remoteUrl);
     }
 
     public void MarkBrowserConnected(string phoneLabel, string? reportedQuality = null)
