@@ -5,13 +5,13 @@ public static class NamedLayoutCatalog
 {
     public sealed class Entry
     {
-        public Entry(LayoutKind kind, string displayName)
+        public Entry(NamedLayoutKind kind, string displayName)
         {
             Kind = kind;
             DisplayName = displayName;
         }
 
-        public LayoutKind Kind { get; }
+        public NamedLayoutKind Kind { get; }
         public string DisplayName { get; }
 
         public override string ToString() => DisplayName;
@@ -19,12 +19,12 @@ public static class NamedLayoutCatalog
 
     public static readonly IReadOnlyList<Entry> Entries = new[]
     {
-        new Entry(LayoutKind.Screen, "Screen"),
-        new Entry(LayoutKind.ScreenAndCamera, "Screen and camera"),
-        new Entry(LayoutKind.Camera, "Camera")
+        new Entry(NamedLayoutKind.Screen, "Screen"),
+        new Entry(NamedLayoutKind.ScreenAndCamera, "Screen and camera"),
+        new Entry(NamedLayoutKind.Camera, "Camera")
     };
 
-    public static Entry Get(LayoutKind kind) =>
+    public static Entry Get(NamedLayoutKind kind) =>
         Entries.FirstOrDefault(e => e.Kind == kind)
         ?? throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown layout.");
 }

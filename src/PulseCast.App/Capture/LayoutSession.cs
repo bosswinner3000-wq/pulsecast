@@ -11,7 +11,7 @@ public sealed class LayoutSession
     public LayoutSession(PreviewLayerGraph graph)
     {
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
-        Current = LayoutKind.Screen;
+        Current = NamedLayoutKind.Screen;
         HonestyNote = ScreenHonesty;
         StatusLine = "Layout: Screen";
     }
@@ -25,7 +25,7 @@ public sealed class LayoutSession
     public const string CameraLayoutHonesty =
         "Layout: Camera — live camera is deferred; showing a full-frame placeholder.";
 
-    public LayoutKind Current { get; private set; }
+    public NamedLayoutKind Current { get; private set; }
 
     public string CurrentDisplayName => NamedLayoutCatalog.Get(Current).DisplayName;
 
@@ -35,22 +35,22 @@ public sealed class LayoutSession
 
     public event Action? Changed;
 
-    public void Apply(LayoutKind kind)
+    public void Apply(NamedLayoutKind kind)
     {
         Current = kind;
         switch (kind)
         {
-            case LayoutKind.Screen:
+            case NamedLayoutKind.Screen:
                 HideDeviceStubs();
                 HonestyNote = ScreenHonesty;
                 StatusLine = "Layout: Screen";
                 break;
-            case LayoutKind.ScreenAndCamera:
+            case NamedLayoutKind.ScreenAndCamera:
                 EnsureCamera(pip: true);
                 HonestyNote = ScreenAndCameraHonesty;
                 StatusLine = "Layout: Screen and camera";
                 break;
-            case LayoutKind.Camera:
+            case NamedLayoutKind.Camera:
                 EnsureCamera(pip: false);
                 HonestyNote = CameraLayoutHonesty;
                 StatusLine = "Layout: Camera";

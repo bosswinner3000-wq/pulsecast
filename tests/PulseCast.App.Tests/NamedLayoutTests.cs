@@ -23,9 +23,9 @@ public class NamedLayoutTests
         graph.AddFromCatalog(PreviewLayerKind.CameraStub);
         var session = new LayoutSession(graph);
 
-        session.Apply(LayoutKind.Screen);
+        session.Apply(NamedLayoutKind.Screen);
 
-        Assert.Equal(LayoutKind.Screen, session.Current);
+        Assert.Equal(NamedLayoutKind.Screen, session.Current);
         Assert.Equal("Screen", session.CurrentDisplayName);
         Assert.Empty(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub && l.Visible));
         Assert.DoesNotContain("collection", session.StatusLine, StringComparison.OrdinalIgnoreCase);
@@ -37,7 +37,7 @@ public class NamedLayoutTests
         var graph = new PreviewLayerGraph();
         var session = new LayoutSession(graph);
 
-        session.Apply(LayoutKind.ScreenAndCamera);
+        session.Apply(NamedLayoutKind.ScreenAndCamera);
 
         var camera = Assert.Single(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub));
         Assert.True(camera.Visible);
@@ -53,7 +53,7 @@ public class NamedLayoutTests
         var graph = new PreviewLayerGraph();
         var session = new LayoutSession(graph);
 
-        session.Apply(LayoutKind.Camera);
+        session.Apply(NamedLayoutKind.Camera);
 
         var camera = Assert.Single(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub));
         Assert.True(camera.Visible);
@@ -69,11 +69,11 @@ public class NamedLayoutTests
         var text = graph.AddFromCatalog(PreviewLayerKind.Text);
         var session = new LayoutSession(graph);
 
-        session.Apply(LayoutKind.ScreenAndCamera);
-        session.Apply(LayoutKind.Screen);
-        session.Apply(LayoutKind.Camera);
+        session.Apply(NamedLayoutKind.ScreenAndCamera);
+        session.Apply(NamedLayoutKind.Screen);
+        session.Apply(NamedLayoutKind.Camera);
 
         Assert.Contains(graph.Layers, l => l.Id == text.Id);
-        Assert.Equal(LayoutKind.Camera, session.Current);
+        Assert.Equal(NamedLayoutKind.Camera, session.Current);
     }
 }

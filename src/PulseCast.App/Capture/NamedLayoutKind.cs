@@ -1,7 +1,7 @@
 namespace PulseCast.App.Capture;
 
 /// <summary>Few named layouts — not OBS scene collections.</summary>
-public enum LayoutKind
+public enum NamedLayoutKind
 {
     Screen,
     ScreenAndCamera,
