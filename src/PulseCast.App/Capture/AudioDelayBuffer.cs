@@ -58,9 +58,9 @@ public sealed class AudioDelayBuffer
         }
 
         var length = quantum.Length - (quantum.Length % FrameBytes);
+        Span<byte> delayed = stackalloc byte[FrameBytes];
         for (var i = 0; i < length; i += FrameBytes)
         {
-            Span<byte> delayed = stackalloc byte[FrameBytes];
             _buffer.AsSpan(_pos, FrameBytes).CopyTo(delayed);
             quantum.Slice(i, FrameBytes).CopyTo(_buffer.AsSpan(_pos, FrameBytes));
             delayed.CopyTo(quantum.Slice(i, FrameBytes));

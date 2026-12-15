@@ -122,13 +122,16 @@ public class AudioSyncTests
     public void Mixer_ProcessAlignedPair_AppliesCompensationDelay()
     {
         var mixer = new AudioMixer();
+        // NR+EQ+Comp = 11 ms > mix quantum (~10 ms) so the first quantum is fully delayed silence.
         mixer.Microphone.NoiseReductionEnabled = true;
+        mixer.Microphone.EqEnabled = true;
+        mixer.Microphone.CompressorEnabled = true;
+        Assert.True(mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone) > 10);
 
         var mic = ToneS16Stereo(3000, CaptureSession.MixQuantumBytes / 4);
         var desk = ToneS16Stereo(4000, CaptureSession.MixQuantumBytes / 4);
         mixer.ProcessAlignedPair(mic, desk);
 
-        // With filter compensation active, first quantum of each path is delayed (silence).
         Assert.True(AllZero(mic));
         Assert.True(AllZero(desk));
         Assert.Contains("VST", mixer.DeepVstHonesty, StringComparison.OrdinalIgnoreCase);
