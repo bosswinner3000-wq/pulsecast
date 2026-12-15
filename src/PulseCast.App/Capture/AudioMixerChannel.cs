@@ -2,15 +2,23 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// One plain mixer strip channel: level, mute, optional monitoring, and filters off until asked.
+/// Milestone 4.2 adds filter delay reporting, measured sync status, and a manual offset.
 /// </summary>
 public sealed class AudioMixerChannel
 {
+    public const double MinManualSyncOffsetMs = -250;
+    public const double MaxManualSyncOffsetMs = 250;
+    /// <summary>Absolute measured skew at or below this is shown as "In sync".</summary>
+    public const double InSyncAbsMs = 10.0;
+
     private float _level = 1f;
     private float _peak;
     private float _gateEnvelope;
     private float _eqLowState;
     private float _eqHighState;
     private float _compEnvelope;
+    private double _manualSyncOffsetMs;
+    private double? _measuredSkewMs;
 
     public AudioMixerChannel(AudioMixerChannelId id, string plainName)
     {
@@ -42,8 +50,70 @@ public sealed class AudioMixerChannel
     /// <summary>Peak compressor; off until asked.</summary>
     public bool CompressorEnabled { get; set; }
 
+    /// <summary>
+    /// Manual sync offset (ms) behind Advanced. Positive = later; negative = earlier.
+    /// Clamped to <see cref="MinManualSyncOffsetMs"/>..<see cref="MaxManualSyncOffsetMs"/>.
+    /// </summary>
+    public double ManualSyncOffsetMs
+    {
+        get => _manualSyncOffsetMs;
+        set => _manualSyncOffsetMs = Math.Clamp(value, MinManualSyncOffsetMs, MaxManualSyncOffsetMs);
+    }
+
+    /// <summary>
+    /// Sum of declared delays for enabled filters. Zero when all filters are off.
+    /// </summary>
+    public double ReportedFilterDelayMs
+    {
+        get
+        {
+            var total = 0.0;
+            if (NoiseReductionEnabled) total += AudioFilterLatency.NoiseReductionMs;
+            if (EqEnabled) total += AudioFilterLatency.EqMs;
+            if (CompressorEnabled) total += AudioFilterLatency.CompressorMs;
+            return total;
+        }
+    }
+
+    /// <summary>Last measured A/V (or source) skew in ms; null until measured. Positive = late.</summary>
+    public double? MeasuredSkewMs => _measuredSkewMs;
+
+    /// <summary>Plain sync status from measured values only — never invented from filter delay.</summary>
+    public string SyncStatusPlain => FormatSyncStatus(PlainName, _measuredSkewMs);
+
     /// <summary>Recent peak meter 0..1 (post-process).</summary>
     public float PeakLevel => Volatile.Read(ref _peak);
+
+    /// <summary>Record a measured skew (ms). Null clears back to "Not measured yet".</summary>
+    public void SetMeasuredSkewMs(double? skewMs) => _measuredSkewMs = skewMs;
+
+    /// <summary>
+    /// Plain-English sync line. Examples: "In sync", "Mic about 40 ms late".
+    /// </summary>
+    public static string FormatSyncStatus(string plainName, double? measuredSkewMs, double inSyncAbsMs = InSyncAbsMs)
+    {
+        if (measuredSkewMs is null)
+        {
+            return "Not measured yet";
+        }
+
+        var skew = measuredSkewMs.Value;
+        if (Math.Abs(skew) <= inSyncAbsMs)
+        {
+            return "In sync";
+        }
+
+        var label = plainName switch
+        {
+            "Microphone" => "Mic",
+            "Desktop audio" => "Desktop",
+            _ => plainName
+        };
+        var ms = (int)Math.Round(Math.Abs(skew));
+        return skew > 0
+            ? $"{label} about {ms} ms late"
+            : $"{label} about {ms} ms early";
+    }
 
     internal void ResetMeter()
     {

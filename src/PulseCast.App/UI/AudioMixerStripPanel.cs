@@ -5,8 +5,9 @@ using PulseCast.App.Capture;
 namespace PulseCast.App.UI;
 
 /// <summary>
-/// Slim Milestone 4.1 mixer strip: plain Mic / Desktop audio with level, mute,
-/// optional monitoring, and filters off until asked. Not a new workspace.
+/// Slim Milestone 4.1/4.2 mixer strip: plain Mic / Desktop audio with level, mute,
+/// optional monitoring, filters off until asked, sync status, and Advanced manual offset.
+/// Not a new workspace.
 /// </summary>
 public sealed class AudioMixerStripPanel : Panel
 {
@@ -15,6 +16,8 @@ public sealed class AudioMixerStripPanel : Panel
     private readonly ChannelRow _desktopRow;
     private readonly Label _honestyLabel = new();
     private readonly Label _titleLabel = new();
+    private readonly CheckBox _advancedBox = new();
+    private readonly Panel _advancedPanel = new();
     private System.Windows.Forms.Timer? _meterTimer;
 
     public AudioMixerStripPanel(AudioMixer mixer)
@@ -38,6 +41,8 @@ public sealed class AudioMixerStripPanel : Panel
         ForeColor = foreground;
         _titleLabel.ForeColor = muted;
         _honestyLabel.ForeColor = muted;
+        _advancedBox.ForeColor = foreground;
+        _advancedPanel.BackColor = surface;
         foreach (var row in new[] { _micRow, _desktopRow })
         {
             row.ApplyTheme(elevated, foreground, muted, input, border);
@@ -64,15 +69,15 @@ public sealed class AudioMixerStripPanel : Panel
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 4,
+            RowCount = 6,
             Margin = new Padding(0),
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (var i = 0; i < 6; i++)
+        {
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
 
         _titleLabel.Text = "AUDIO MIXER";
         _titleLabel.Name = "audioMixerTitleLabel";
@@ -85,12 +90,51 @@ public sealed class AudioMixerStripPanel : Panel
         _honestyLabel.AutoSize = true;
         _honestyLabel.Tag = "muted";
         _honestyLabel.Margin = new Padding(0, 4, 0, 0);
-        _honestyLabel.Text = _mixer.MultiSourceRoutingHonesty + " " + _mixer.MonitoringHonesty;
+        _honestyLabel.Text = _mixer.MultiSourceRoutingHonesty
+            + " " + _mixer.MonitoringHonesty
+            + " " + _mixer.DeepVstHonesty;
+
+        _advancedBox.Name = "audioMixerAdvancedCheckBox";
+        _advancedBox.Text = "Advanced";
+        _advancedBox.AutoSize = true;
+        _advancedBox.Margin = new Padding(0, 6, 0, 2);
+        _advancedBox.AccessibleName = "Advanced audio sync";
+        _advancedBox.AccessibleDescription = "Show manual sync offset per source.";
+        _advancedBox.CheckedChanged += (_, _) =>
+        {
+            _advancedPanel.Visible = _advancedBox.Checked;
+        };
+
+        _advancedPanel.Name = "audioMixerAdvancedPanel";
+        _advancedPanel.Dock = DockStyle.Top;
+        _advancedPanel.AutoSize = true;
+        _advancedPanel.Visible = false;
+        _advancedPanel.Tag = "surface";
+        _advancedPanel.Margin = new Padding(0, 0, 0, 4);
+
+        var advancedLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0),
+            Tag = "surface"
+        };
+        advancedLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        advancedLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        advancedLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        advancedLayout.Controls.Add(_micRow.AdvancedRoot, 0, 0);
+        advancedLayout.Controls.Add(_desktopRow.AdvancedRoot, 0, 1);
+        _advancedPanel.Controls.Add(advancedLayout);
 
         layout.Controls.Add(_titleLabel, 0, 0);
         layout.Controls.Add(_micRow.Root, 0, 1);
         layout.Controls.Add(_desktopRow.Root, 0, 2);
-        layout.Controls.Add(_honestyLabel, 0, 3);
+        layout.Controls.Add(_advancedBox, 0, 3);
+        layout.Controls.Add(_advancedPanel, 0, 4);
+        layout.Controls.Add(_honestyLabel, 0, 5);
         Controls.Add(layout);
     }
 
@@ -101,6 +145,8 @@ public sealed class AudioMixerStripPanel : Panel
         {
             _micRow.RefreshMeter();
             _desktopRow.RefreshMeter();
+            _micRow.RefreshSyncStatus();
+            _desktopRow.RefreshSyncStatus();
         };
         _meterTimer.Start();
     }
@@ -109,6 +155,7 @@ public sealed class AudioMixerStripPanel : Panel
     {
         private readonly AudioMixerChannel _channel;
         private readonly Label _nameLabel = new();
+        private readonly Label _syncStatusLabel = new();
         private readonly TrackBar _levelBar = new();
         private readonly ProgressBar _meter = new();
         private readonly CheckBox _muteBox = new();
@@ -116,6 +163,8 @@ public sealed class AudioMixerStripPanel : Panel
         private readonly CheckBox _noiseBox = new();
         private readonly CheckBox _eqBox = new();
         private readonly CheckBox _compBox = new();
+        private readonly Label _offsetLabel = new();
+        private readonly NumericUpDown _offsetBox = new();
         private bool _suppress;
 
         public ChannelRow(AudioMixerChannel channel, string namePrefix)
@@ -128,14 +177,15 @@ public sealed class AudioMixerStripPanel : Panel
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
-                RowCount = 3,
+                RowCount = 4,
                 Margin = new Padding(0, 0, 0, 6),
                 Tag = "surface"
             };
             Root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            Root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            Root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            Root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (var i = 0; i < 4; i++)
+            {
+                Root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            }
 
             var top = new TableLayoutPanel
             {
@@ -200,6 +250,13 @@ public sealed class AudioMixerStripPanel : Panel
             top.Controls.Add(_muteBox, 2, 0);
             top.Controls.Add(_monitorBox, 3, 0);
 
+            _syncStatusLabel.Name = namePrefix + "MixerSyncStatusLabel";
+            _syncStatusLabel.AutoSize = true;
+            _syncStatusLabel.Tag = "muted";
+            _syncStatusLabel.Margin = new Padding(0, 2, 0, 0);
+            _syncStatusLabel.AccessibleName = channel.PlainName + " sync status";
+            _syncStatusLabel.Text = channel.SyncStatusPlain;
+
             _meter.Name = namePrefix + "MixerMeter";
             _meter.Dock = DockStyle.Top;
             _meter.Height = 10;
@@ -254,12 +311,54 @@ public sealed class AudioMixerStripPanel : Panel
             filters.Controls.Add(_compBox);
 
             Root.Controls.Add(top, 0, 0);
-            Root.Controls.Add(_meter, 0, 1);
-            Root.Controls.Add(filters, 0, 2);
+            Root.Controls.Add(_syncStatusLabel, 0, 1);
+            Root.Controls.Add(_meter, 0, 2);
+            Root.Controls.Add(filters, 0, 3);
+
+            AdvancedRoot = new TableLayoutPanel
+            {
+                Name = namePrefix + "MixerAdvancedRow",
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 2, 0, 2),
+                Tag = "surface"
+            };
+            AdvancedRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            AdvancedRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100F));
+
+            _offsetLabel.Text = channel.PlainName + " sync offset (ms)";
+            _offsetLabel.Name = namePrefix + "MixerSyncOffsetLabel";
+            _offsetLabel.AutoSize = true;
+            _offsetLabel.Dock = DockStyle.Fill;
+            _offsetLabel.TextAlign = ContentAlignment.MiddleLeft;
+            _offsetLabel.Tag = "muted";
+
+            _offsetBox.Name = namePrefix + "MixerSyncOffsetBox";
+            _offsetBox.Minimum = (decimal)AudioMixerChannel.MinManualSyncOffsetMs;
+            _offsetBox.Maximum = (decimal)AudioMixerChannel.MaxManualSyncOffsetMs;
+            _offsetBox.DecimalPlaces = 0;
+            _offsetBox.Increment = 1;
+            _offsetBox.Dock = DockStyle.Fill;
+            _offsetBox.Tag = "input";
+            _offsetBox.AccessibleName = channel.PlainName + " manual sync offset";
+            _offsetBox.AccessibleDescription = "Manual sync offset in milliseconds. Positive makes this source later.";
+            _offsetBox.ValueChanged += (_, _) =>
+            {
+                if (_suppress) return;
+                _channel.ManualSyncOffsetMs = (double)_offsetBox.Value;
+            };
+
+            AdvancedRoot.Controls.Add(_offsetLabel, 0, 0);
+            AdvancedRoot.Controls.Add(_offsetBox, 1, 0);
+
             SyncFromModel();
         }
 
         public TableLayoutPanel Root { get; }
+        public TableLayoutPanel AdvancedRoot { get; }
 
         public void RefreshMeter()
         {
@@ -270,15 +369,27 @@ public sealed class AudioMixerStripPanel : Panel
             }
         }
 
+        public void RefreshSyncStatus()
+        {
+            var text = _channel.SyncStatusPlain;
+            if (!string.Equals(_syncStatusLabel.Text, text, StringComparison.Ordinal))
+            {
+                _syncStatusLabel.Text = text;
+            }
+        }
+
         public void ApplyTheme(Color elevated, Color foreground, Color muted, Color input, Color border)
         {
             _nameLabel.ForeColor = muted;
+            _syncStatusLabel.ForeColor = muted;
+            _offsetLabel.ForeColor = muted;
             _muteBox.ForeColor = foreground;
             _monitorBox.ForeColor = foreground;
             _noiseBox.ForeColor = foreground;
             _eqBox.ForeColor = foreground;
             _compBox.ForeColor = foreground;
             _levelBar.BackColor = input;
+            _offsetBox.BackColor = input;
             _meter.BackColor = elevated;
         }
 
@@ -293,6 +404,8 @@ public sealed class AudioMixerStripPanel : Panel
                 _noiseBox.Checked = _channel.NoiseReductionEnabled;
                 _eqBox.Checked = _channel.EqEnabled;
                 _compBox.Checked = _channel.CompressorEnabled;
+                _offsetBox.Value = (decimal)_channel.ManualSyncOffsetMs;
+                _syncStatusLabel.Text = _channel.SyncStatusPlain;
             }
             finally
             {

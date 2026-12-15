@@ -209,20 +209,19 @@ public sealed class CaptureSession : IAsyncDisposable
                 {
                     var micSlice = TakeQuantum(ref micCarry);
                     var loopSlice = TakeQuantum(ref loopCarry);
-                    Mixer.ProcessChannel(AudioMixerChannelId.Microphone, micSlice);
-                    Mixer.ProcessChannel(AudioMixerChannelId.Desktop, loopSlice);
+                    Mixer.ProcessAlignedPair(micSlice, loopSlice);
                     quantum = AudioFormatConverter.MixS16Stereo(micSlice, loopSlice);
                     Copies.AddCpuFormatConversion(quantum.Length);
                 }
                 else if (haveMic)
                 {
                     quantum = TakeQuantum(ref micCarry);
-                    Mixer.ProcessChannel(AudioMixerChannelId.Microphone, quantum);
+                    Mixer.ProcessAlignedSolo(AudioMixerChannelId.Microphone, quantum);
                 }
                 else if (haveLoop)
                 {
                     quantum = TakeQuantum(ref loopCarry);
-                    Mixer.ProcessChannel(AudioMixerChannelId.Desktop, quantum);
+                    Mixer.ProcessAlignedSolo(AudioMixerChannelId.Desktop, quantum);
                 }
                 else
                 {

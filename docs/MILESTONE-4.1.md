@@ -24,7 +24,7 @@ A slim mixer on the 1.3 WASAPI mic + desktop path: plain names, level, mute, opt
 ## Explicit honesty / deferrals
 - **Multi-source routing** — mic + desktop only; per-layout / per-source buses wait for later (3.x-richer graphs)
 - **Monitoring playback** — optional mark is wired; live speaker/headphones soak is **PulseCast Dev** evidence (PARTIAL until proven)
-- **Deep VST / filter latency compensation** — Milestone 4.2
+- **Deep VST / filter latency compensation** — Milestone 4.2 (`feat/m42-audio-sync`)
 - Live Dell soak — **NOT RUN** (Dev ownership)
 
 ## Acceptance matrix
