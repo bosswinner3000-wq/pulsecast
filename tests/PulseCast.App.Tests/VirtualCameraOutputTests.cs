@@ -53,6 +53,6 @@ public class VirtualCameraOutputTests
         Assert.Contains("virtual", VirtualCameraOutput.OsDriverHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("soak", VirtualCameraOutput.SoakHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Dev", VirtualCameraOutput.SoakHonesty, StringComparison.Ordinal);
-        Assert.DoesNotContain("proven green", VirtualCameraOutput.OsDriverHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not claimed proven green", VirtualCameraOutput.OsDriverHonesty, StringComparison.OrdinalIgnoreCase);
     }
 }
