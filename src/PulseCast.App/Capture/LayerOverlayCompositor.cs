@@ -141,6 +141,9 @@ public static class LayerOverlayCompositor
         switch (layer.Kind)
         {
             case PreviewLayerKind.CameraStub:
+            case PreviewLayerKind.PhoneStub:
+            case PreviewLayerKind.CaptureCardStub:
+            case PreviewLayerKind.VirtualCameraStub:
                 BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, layer.StubB, layer.StubG, layer.StubR, opacity);
                 break;
             case PreviewLayerKind.Image:

@@ -247,13 +247,13 @@ public sealed class HonestPreviewSurface : Panel
             var rect = MapLayerRect(layer, dest);
             using var fill = new SolidBrush(Color.FromArgb(
                 (int)(180 * Math.Clamp(layer.Opacity, 0f, 1f)),
-                layer.Kind == PreviewLayerKind.CameraStub ? layer.StubR : 40,
-                layer.Kind == PreviewLayerKind.CameraStub ? layer.StubG : 120,
-                layer.Kind == PreviewLayerKind.CameraStub ? layer.StubB : 180));
+                layer.IsDeviceStub ? layer.StubR : 40,
+                layer.IsDeviceStub ? layer.StubG : 120,
+                layer.IsDeviceStub ? layer.StubB : 180));
             g.FillRectangle(fill, rect);
             using var pen = new Pen(Color.FromArgb(200, 235, 242, 246), 1f);
             g.DrawRectangle(pen, rect);
-            var label = layer.IsCameraStub ? "Camera (placeholder)" : layer.DisplayName;
+            var label = layer.IsDeviceStub ? layer.DisplayName + " (placeholder)" : layer.DisplayName;
             if (layer.Kind == PreviewLayerKind.Text)
             {
                 label = layer.TextContent;

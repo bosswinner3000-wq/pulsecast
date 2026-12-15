@@ -33,7 +33,7 @@ public class MainFormPreviewLayersTests
 
                 var addBox = form.Controls.Find("addLayerComboBox", true).FirstOrDefault() as ComboBox;
                 Assert.NotNull(addBox);
-                Assert.Equal(PreviewLayerGraph.Catalog.Count, addBox!.Items.Count);
+                Assert.Equal(SourceCatalog.Addable.Count, addBox!.Items.Count);
                 Assert.DoesNotContain(
                     addBox.Items.Cast<object>().Select(o => o.ToString() ?? string.Empty),
                     s => s.Contains("studio", StringComparison.OrdinalIgnoreCase));
@@ -103,7 +103,10 @@ public class MainFormPreviewLayersTests
 
                 var honesty = form.Controls.Find("layerHonestyLabel", true).FirstOrDefault() as Label;
                 Assert.NotNull(honesty);
-                Assert.Contains("placeholder", honesty!.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.True(
+                    honesty!.Text.Contains("placeholder", StringComparison.OrdinalIgnoreCase)
+                    || honesty.Text.Contains("deferred", StringComparison.OrdinalIgnoreCase),
+                    "Camera stub honesty should mention placeholder or deferred.");
 
                 var surface = form.Controls.Find("honestPreviewSurface", true).FirstOrDefault() as HonestPreviewSurface;
                 Assert.NotNull(surface);

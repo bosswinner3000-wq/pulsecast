@@ -1,16 +1,20 @@
 namespace PulseCast.App.Capture;
 
 /// <summary>
-/// Short overlay list for the large preview. Catalog stays three plain entries;
-/// crop/opacity live on the selected layer (light inspector), not a new window.
+/// Short overlay list for the large preview. Add-source UI uses
+/// <see cref="SourceCatalog"/> plain names; crop/opacity stay in the light inspector.
 /// </summary>
 public sealed class PreviewLayerGraph
 {
-    public readonly record struct CatalogEntry(PreviewLayerKind Kind, string DisplayName);
+    public readonly record struct CatalogEntry(PreviewLayerKind Kind, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
 
+    /// <summary>Legacy short overlay catalog (2.2). Prefer <see cref="SourceCatalog.Addable"/> in UI.</summary>
     public static readonly IReadOnlyList<CatalogEntry> Catalog = new[]
     {
-        new CatalogEntry(PreviewLayerKind.CameraStub, "Your camera (placeholder)"),
+        new CatalogEntry(PreviewLayerKind.CameraStub, "Your camera"),
         new CatalogEntry(PreviewLayerKind.Image, "Image"),
         new CatalogEntry(PreviewLayerKind.Text, "Text")
     };
@@ -43,6 +47,11 @@ public sealed class PreviewLayerGraph
         }
     }
 
+    public PreviewLayer AddFromSource(SourceKind sourceKind)
+    {
+        return AddFromCatalog(SourceCatalog.ToLayerKind(sourceKind));
+    }
+
     public PreviewLayer AddFromCatalog(PreviewLayerKind kind)
     {
         var layer = PreviewLayer.CreateDefault(kind);
@@ -60,6 +69,42 @@ public sealed class PreviewLayerGraph
 
         RaiseChanged();
         return layer;
+    }
+
+    /// <summary>Move toward the start of the list (drawn earlier / under later layers).</summary>
+    public bool MoveEarlier(string id)
+    {
+        lock (_gate)
+        {
+            var index = _layers.FindIndex(l => l.Id == id);
+            if (index <= 0)
+            {
+                return false;
+            }
+
+            (_layers[index - 1], _layers[index]) = (_layers[index], _layers[index - 1]);
+        }
+
+        RaiseChanged();
+        return true;
+    }
+
+    /// <summary>Move toward the end of the list (drawn later / on top).</summary>
+    public bool MoveLater(string id)
+    {
+        lock (_gate)
+        {
+            var index = _layers.FindIndex(l => l.Id == id);
+            if (index < 0 || index >= _layers.Count - 1)
+            {
+                return false;
+            }
+
+            (_layers[index + 1], _layers[index]) = (_layers[index], _layers[index + 1]);
+        }
+
+        RaiseChanged();
+        return true;
     }
 
     public bool Remove(string id)

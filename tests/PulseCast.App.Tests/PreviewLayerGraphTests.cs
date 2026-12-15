@@ -15,6 +15,7 @@ public class PreviewLayerGraphTests
         Assert.Contains(names, n => n.Contains("image", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(names, n => n.Contains("text", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(names, n => n.Contains("studio", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(names, n => n.Contains("collection", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -25,7 +26,7 @@ public class PreviewLayerGraphTests
 
         Assert.Equal(PreviewLayerKind.CameraStub, layer.Kind);
         Assert.True(layer.IsCameraStub);
-        Assert.Contains("placeholder", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("deferred", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.True(layer.Visible);
         Assert.InRange(layer.X, 0f, 1f);
         Assert.InRange(layer.Y, 0f, 1f);
