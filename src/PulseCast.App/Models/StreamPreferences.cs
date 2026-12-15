@@ -16,5 +16,17 @@ public sealed class StreamPreferences
     /// <summary>Milestone 5.2 Also send to destination label (never includes the also stream key).</summary>
     public string AlsoSendTo { get; set; } = DualOutput.Off;
     public string AlsoServerUrl { get; set; } = string.Empty;
+
+    /// <summary>Milestone 5.3 — off until enabled.</summary>
+    public bool ReplayBufferEnabled { get; set; }
+    public int ReplayBufferSeconds { get; set; } = ReplayBuffer.DefaultSeconds;
+    public bool VirtualCameraEnabled { get; set; }
+    public bool StudioModeEnabled { get; set; }
+    public string StudioTransition { get; set; } = "Cut";
+    public string HotkeyGoLive { get; set; } = "F9";
+    public string HotkeyStop { get; set; } = "F10";
+    public string HotkeyMute { get; set; } = "F8";
+    public string HotkeyLayoutSwitch { get; set; } = "F7";
+
     public DateTime? LastSavedUtc { get; set; }
 }

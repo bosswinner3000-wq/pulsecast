@@ -100,6 +100,20 @@ public static class ConfigurationService
                 ? DualOutput.Off
                 : preferences.AlsoSendTo.Trim(),
             AlsoServerUrl = SanitizePersistedServerUrl(preferences.AlsoServerUrl ?? string.Empty),
+            ReplayBufferEnabled = preferences.ReplayBufferEnabled,
+            ReplayBufferSeconds = ReplayBuffer.ClampSeconds(
+                preferences.ReplayBufferSeconds <= 0 ? ReplayBuffer.DefaultSeconds : preferences.ReplayBufferSeconds),
+            VirtualCameraEnabled = preferences.VirtualCameraEnabled,
+            StudioModeEnabled = preferences.StudioModeEnabled,
+            StudioTransition = string.IsNullOrWhiteSpace(preferences.StudioTransition)
+                ? "Cut"
+                : StudioMode.DisplayName(StudioMode.ParseTransition(preferences.StudioTransition)),
+            HotkeyGoLive = string.IsNullOrWhiteSpace(preferences.HotkeyGoLive) ? "F9" : preferences.HotkeyGoLive.Trim(),
+            HotkeyStop = string.IsNullOrWhiteSpace(preferences.HotkeyStop) ? "F10" : preferences.HotkeyStop.Trim(),
+            HotkeyMute = string.IsNullOrWhiteSpace(preferences.HotkeyMute) ? "F8" : preferences.HotkeyMute.Trim(),
+            HotkeyLayoutSwitch = string.IsNullOrWhiteSpace(preferences.HotkeyLayoutSwitch)
+                ? "F7"
+                : preferences.HotkeyLayoutSwitch.Trim(),
             LastSavedUtc = DateTime.UtcNow
         };
 

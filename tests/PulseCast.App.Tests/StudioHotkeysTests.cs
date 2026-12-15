@@ -1,0 +1,105 @@
+using System.Windows.Forms;
+using PulseCast.App.Capture;
+using PulseCast.App.Services;
+using Xunit;
+
+namespace PulseCast.App.Tests;
+
+/// <summary>Milestone 5.3: Advanced hotkeys for go live, stop, mute, layout switch.</summary>
+public class StudioHotkeysTests
+{
+    [Fact]
+    public void Defaults_LiveInAdvanced_WithSensibleBindings()
+    {
+        var hotkeys = StudioHotkeys.CreateDefaults();
+        Assert.Equal("F9", hotkeys.GoLive);
+        Assert.Equal("F10", hotkeys.Stop);
+        Assert.Equal("F8", hotkeys.Mute);
+        Assert.Equal("F7", hotkeys.LayoutSwitch);
+        Assert.True(StudioHotkeys.ConfiguredInAdvanced);
+    }
+
+    [Fact]
+    public void Parse_AcceptsFunctionAndModifierKeys()
+    {
+        Assert.True(StudioHotkeys.TryParse("F9", out var goLive));
+        Assert.Equal(Keys.F9, goLive.Key);
+        Assert.Equal(Keys.None, goLive.Modifiers);
+
+        Assert.True(StudioHotkeys.TryParse("Ctrl+M", out var mute));
+        Assert.Equal(Keys.M, mute.Key);
+        Assert.Equal(Keys.Control, mute.Modifiers);
+
+        Assert.False(StudioHotkeys.TryParse("not-a-key", out _));
+        Assert.False(StudioHotkeys.TryParse("", out _));
+    }
+
+    [Fact]
+    public void Dispatcher_RoutesGoLiveStopMuteLayout()
+    {
+        var commands = new RecordingSessionCommands();
+        var hotkeys = new StudioHotkeys
+        {
+            GoLive = "F9",
+            Stop = "F10",
+            Mute = "F8",
+            LayoutSwitch = "F7"
+        };
+        var dispatcher = new HotkeyDispatcher(hotkeys, commands);
+
+        Assert.True(dispatcher.TryHandle(Keys.F9, Keys.None));
+        Assert.Equal(1, commands.GoLiveCount);
+
+        Assert.True(dispatcher.TryHandle(Keys.F10, Keys.None));
+        Assert.Equal(1, commands.StopCount);
+
+        Assert.True(dispatcher.TryHandle(Keys.F8, Keys.None));
+        Assert.Equal(1, commands.MuteToggleCount);
+
+        Assert.True(dispatcher.TryHandle(Keys.F7, Keys.None));
+        Assert.Equal(1, commands.LayoutSwitchCount);
+
+        Assert.False(dispatcher.TryHandle(Keys.A, Keys.None));
+        Assert.Equal(1, commands.GoLiveCount);
+    }
+
+    [Fact]
+    public void LayoutSwitch_CyclesNamedLayouts()
+    {
+        var next = StudioHotkeys.NextLayout(NamedLayoutKind.Screen);
+        Assert.Equal(NamedLayoutKind.ScreenAndCamera, next);
+        next = StudioHotkeys.NextLayout(next);
+        Assert.Equal(NamedLayoutKind.Camera, next);
+        next = StudioHotkeys.NextLayout(next);
+        Assert.Equal(NamedLayoutKind.Screen, next);
+    }
+
+    [Fact]
+    public void RoundTrip_PreferencesStrings()
+    {
+        var hotkeys = new StudioHotkeys
+        {
+            GoLive = "Ctrl+L",
+            Stop = "Ctrl+Shift+S",
+            Mute = "Ctrl+M",
+            LayoutSwitch = "Ctrl+1"
+        };
+        Assert.True(StudioHotkeys.TryParse(hotkeys.GoLive, out _));
+        Assert.True(StudioHotkeys.TryParse(hotkeys.Stop, out _));
+        Assert.True(StudioHotkeys.TryParse(hotkeys.Mute, out _));
+        Assert.True(StudioHotkeys.TryParse(hotkeys.LayoutSwitch, out _));
+    }
+
+    private sealed class RecordingSessionCommands : ISessionCommands
+    {
+        public int GoLiveCount { get; private set; }
+        public int StopCount { get; private set; }
+        public int MuteToggleCount { get; private set; }
+        public int LayoutSwitchCount { get; private set; }
+
+        public void GoLive() => GoLiveCount++;
+        public void Stop() => StopCount++;
+        public void ToggleMute() => MuteToggleCount++;
+        public void SwitchLayout() => LayoutSwitchCount++;
+    }
+}

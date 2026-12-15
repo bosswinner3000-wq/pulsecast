@@ -70,6 +70,15 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Milestone 5.2 per-destination status (primary + optional Also send to).</summary>
     public DestinationLaneSet Lanes { get; } = new();
 
+    /// <summary>Milestone 5.3 replay buffer — off until enabled.</summary>
+    public ReplayBuffer Replay { get; } = new();
+
+    /// <summary>Milestone 5.3 virtual camera output — off until enabled.</summary>
+    public VirtualCameraOutput VirtualCamera { get; } = new();
+
+    /// <summary>Milestone 5.3 optional studio mode — not the default window.</summary>
+    public StudioMode Studio { get; } = new();
+
     public StreamService()
         : this(info => new Process { StartInfo = info, EnableRaisingEvents = true })
     {

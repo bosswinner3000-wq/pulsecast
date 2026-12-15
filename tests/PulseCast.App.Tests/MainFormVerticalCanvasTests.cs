@@ -36,8 +36,10 @@ public class MainFormVerticalCanvasTests
                 Assert.NotNull(surface);
                 Assert.False(surface!.ShowsVerticalCanvas);
 
-                // No Studio Mode on day one.
-                Assert.Null(form.Controls.Find("studioModeToggle", true).FirstOrDefault());
+                // Milestone 5.3: studio mode exists in Advanced but stays off and is not default window chrome.
+                var studio = form.Controls.Find("studioModeToggle", true).FirstOrDefault() as CheckBox;
+                Assert.NotNull(studio);
+                Assert.False(studio!.Checked);
                 var availability = form.Controls.Find("previewAvailabilityLabel", true).FirstOrDefault() as Label;
                 Assert.NotNull(availability);
                 Assert.DoesNotContain("studio", availability!.Text, StringComparison.OrdinalIgnoreCase);
