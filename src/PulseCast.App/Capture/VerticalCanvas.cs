@@ -3,15 +3,15 @@ namespace PulseCast.App.Capture;
 /// <summary>
 /// Second portrait canvas (Milestone 2.3). Same layer sources as landscape, with
 /// its own crop of the base frame and its own per-layer layout. Not Studio Mode.
-/// Dual destination to a second platform waits on Milestone 5.2.
+/// Milestone 5.2 sends this canvas via Also send to when dual output is enabled.
 /// </summary>
 public sealed class VerticalCanvas
 {
     public const string DualDestinationHonesty =
-        "Portrait preview/record path only — dual destination to a second platform waits on Milestone 5.2.";
+        "Also send to routes this vertical canvas to a second destination; landscape stays on the primary. Live receiver proof is PulseCast Dev soak evidence.";
 
     public const string RecordingHonesty =
-        "Save a copy records the landscape canvas beside Go live. A separate vertical recording waits on dual-output (Milestone 5.2).";
+        "Save a copy records the landscape canvas beside Go live. Vertical publish uses Also send to (Milestone 5.2); a separate vertical file is optional via Record to this PC on that lane later.";
 
     private readonly Dictionary<string, VerticalLayerPlacement> _placements = new(StringComparer.Ordinal);
     private readonly object _gate = new();

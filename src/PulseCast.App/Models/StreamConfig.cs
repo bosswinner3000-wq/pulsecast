@@ -58,6 +58,20 @@ public sealed class StreamConfig
     /// <summary>Destination path for local recording (required when <see cref="RecordLocally"/>).</summary>
     public string? LocalRecordingPath { get; set; }
 
+    /// <summary>Milestone 5.2 second destination ("Also send to"), or <see cref="DualOutput.Off"/>.</summary>
+    public string AlsoSendTo { get; set; } = DualOutput.Off;
+
+    /// <summary>Server URL for the also-send-to destination (not persisted with the stream key).</summary>
+    public string AlsoServerUrl { get; set; } = string.Empty;
+
+    /// <summary>Ephemeral also-send-to stream key — never persisted.</summary>
+    public string AlsoStreamKey { get; set; } = string.Empty;
+
+    /// <summary>Which canvas this config publishes (primary=landscape, also=vertical).</summary>
+    public OutputCanvas PublishCanvas { get; set; } = OutputCanvas.Landscape;
+
+    public bool HasAlsoSendTo => DualOutput.IsEnabled(AlsoSendTo);
+
     public bool IsRecordOnly => OutputDestination.IsRecordOnly(Destination);
 
     public OutputProtocol Protocol => OutputDestination.ResolveProtocol(Destination);
@@ -69,7 +83,9 @@ public sealed class StreamConfig
         BitrateKbps = BitrateKbps,
         Destination = Destination,
         RecordLocally = RecordLocally,
-        LocalRecordingPath = LocalRecordingPath
+        LocalRecordingPath = LocalRecordingPath,
+        AlsoSendTo = string.IsNullOrWhiteSpace(AlsoSendTo) ? DualOutput.Off : AlsoSendTo.Trim(),
+        AlsoServerUrl = AlsoServerUrl
     };
 
     public static StreamConfig FromPreferences(StreamPreferences preferences) => new()
@@ -82,6 +98,11 @@ public sealed class StreamConfig
             : preferences.Destination,
         RecordLocally = preferences.RecordLocally,
         LocalRecordingPath = preferences.LocalRecordingPath,
-        StreamKey = string.Empty
+        AlsoSendTo = string.IsNullOrWhiteSpace(preferences.AlsoSendTo)
+            ? DualOutput.Off
+            : preferences.AlsoSendTo.Trim(),
+        AlsoServerUrl = preferences.AlsoServerUrl ?? string.Empty,
+        StreamKey = string.Empty,
+        AlsoStreamKey = string.Empty
     };
 }

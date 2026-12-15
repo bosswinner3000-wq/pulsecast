@@ -25,10 +25,14 @@ public sealed class StreamService : IAsyncDisposable
     private readonly Func<ProcessStartInfo, Process> _processFactory;
     private readonly FfmpegProgressParser _progressParser = new();
     private Process? _process;
+    private Process? _alsoProcess;
     private CancellationTokenSource? _sessionCts;
     private Task? _stdoutDrainTask;
     private Task? _stderrDrainTask;
+    private Task? _alsoStdoutDrainTask;
+    private Task? _alsoStderrDrainTask;
     private string? _sessionStreamKey;
+    private string? _alsoStreamKey;
     private int _generation;
     private bool _startInFlight;
     private bool _disposed;
@@ -38,8 +42,10 @@ public sealed class StreamService : IAsyncDisposable
     private CapturePipeBridge? _captureBridge;
     private bool _ownsCaptureSession;
     private StreamConfig? _activeConfig;
+    private StreamConfig? _alsoConfig;
     private string? _resolvedFfmpegPath;
     private bool _rtmpRetryUsed;
+    private bool _alsoRtmpRetryUsed;
 
     /// <summary>Shared latest composed frame for the large honest preview (Milestone 2.1).</summary>
     public PreviewFrameSlot Preview { get; } = new();
@@ -60,6 +66,9 @@ public sealed class StreamService : IAsyncDisposable
 
     /// <summary>Milestone 4.1 slim audio mixer (mic + desktop).</summary>
     public AudioMixer Mixer { get; } = new();
+
+    /// <summary>Milestone 5.2 per-destination status (primary + optional Also send to).</summary>
+    public DestinationLaneSet Lanes { get; } = new();
 
     public StreamService()
         : this(info => new Process { StartInfo = info, EnableRaisingEvents = true })
@@ -186,6 +195,10 @@ public sealed class StreamService : IAsyncDisposable
             _activeConfig = CloneConfig(config);
             _resolvedFfmpegPath = resolvedFfmpeg;
             _rtmpRetryUsed = false;
+            _alsoRtmpRetryUsed = false;
+            _alsoConfig = null;
+            _alsoStreamKey = null;
+            PrepareLanes(config);
             lock (_stderrGate)
             {
                 _stderrCapture.Clear();
@@ -196,9 +209,12 @@ public sealed class StreamService : IAsyncDisposable
             _sessionCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var sessionToken = _sessionCts.Token;
 
+            Lanes.Primary.SetStatus(StreamStatus.Starting);
+            Lanes.Also?.SetStatus(StreamStatus.Starting);
             SetStatus(StreamStatus.Starting);
 
             (Process process, Task<int> exited)? launched = null;
+            (Process process, Task<int> exited)? alsoLaunched = null;
             try
             {
                 sessionToken.ThrowIfCancellationRequested();
@@ -235,29 +251,52 @@ public sealed class StreamService : IAsyncDisposable
                         generation)
                     .ConfigureAwait(false);
                 _process = launched.Value.process;
-                SetStatus(StreamStatus.Running);
+                Lanes.Primary.SetStatus(StreamStatus.Running);
+
+                if (config.HasAlsoSendTo)
+                {
+                    alsoLaunched = await LaunchAlsoLaneAsync(config, resolvedFfmpeg, sessionToken, generation)
+                        .ConfigureAwait(false);
+                    _alsoProcess = alsoLaunched.Value.process;
+                    Lanes.Also?.SetStatus(StreamStatus.Running);
+                }
+
+                PublishAggregateStatus();
 
                 _ = ObserveExitAsync(launched.Value.process, launched.Value.exited, generation, config.StreamKey);
+                if (alsoLaunched is not null)
+                {
+                    _ = ObserveAlsoExitAsync(
+                        alsoLaunched.Value.process,
+                        alsoLaunched.Value.exited,
+                        generation,
+                        _alsoStreamKey ?? config.AlsoStreamKey);
+                }
             }
             catch (OperationCanceledException)
             {
                 await CleanupCaptureAsync().ConfigureAwait(false);
+                await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
                 ClearSessionLaunchState();
                 if (Volatile.Read(ref _generation) == generation)
                 {
                     LastFailure = "Start was canceled.";
+                    Lanes.ResetAllStopped();
                     SetStatus(StreamStatus.Stopped);
                 }
             }
             catch (Exception ex)
             {
                 await CleanupCaptureAsync().ConfigureAwait(false);
+                await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
                 ClearSessionLaunchState();
                 if (Volatile.Read(ref _generation) == generation)
                 {
                     LastFailure = DiagnosticRedactor.RedactException(ex, config.StreamKey);
+                    Lanes.Primary.SetFailed(LastFailure ?? "Start failed.");
+                    Lanes.Also?.SetFailed(LastFailure ?? "Start failed.");
                     SetStatus(StreamStatus.Failed);
                 }
             }
@@ -291,6 +330,11 @@ public sealed class StreamService : IAsyncDisposable
             LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
             await CleanupCaptureAsync().ConfigureAwait(false);
 
+            var alsoProcess = _alsoProcess;
+            _alsoProcess = null;
+            var alsoSecret = _alsoStreamKey;
+            await CleanupAlsoProcessAsync(alsoProcess, alsoSecret).ConfigureAwait(false);
+
             var process = _process;
             _process = null;
             var secret = _sessionStreamKey;
@@ -300,6 +344,7 @@ public sealed class StreamService : IAsyncDisposable
             // Cancel after cleanup so drains can still read graceful-quit output to EOF.
             try { _sessionCts?.Cancel(); } catch { /* ignore */ }
 
+            Lanes.ResetAllStopped();
             if (Status != StreamStatus.Stopped)
             {
                 SetStatus(StreamStatus.Stopped);
@@ -308,6 +353,19 @@ public sealed class StreamService : IAsyncDisposable
         finally
         {
             try { _gate.Release(); } catch (ObjectDisposedException) { /* dispose raced */ }
+        }
+    }
+
+    private void PrepareLanes(StreamConfig config)
+    {
+        Lanes.DisableAlso();
+        Lanes.Primary.DestinationLabel = config.Destination;
+        Lanes.Primary.Reset(StreamStatus.Stopped);
+        if (config.HasAlsoSendTo)
+        {
+            Lanes.EnableAlso(config.AlsoSendTo);
+            // Vertical canvas must be on for the also-send-to portrait encode path.
+            Vertical.Enabled = true;
         }
     }
 
@@ -339,7 +397,8 @@ public sealed class StreamService : IAsyncDisposable
             Preview,
             Layers,
             Vertical,
-            VerticalPreview);
+            VerticalPreview,
+            publishVertical: config.HasAlsoSendTo);
         bridge.BeginAccept();
         config.CaptureVideoPipePath = bridge.VideoPipePath;
         config.CaptureAudioPipePath = bridge.AudioPipePath;
@@ -458,6 +517,7 @@ public sealed class StreamService : IAsyncDisposable
             var attemptRepublish = false;
             StreamConfig? republishConfig = null;
             string? republishFfmpeg = null;
+            var alsoStillActive = false;
 
             await _gate.WaitAsync().ConfigureAwait(false);
             try
@@ -474,12 +534,22 @@ public sealed class StreamService : IAsyncDisposable
 
                 _process = null;
                 try { process.Dispose(); } catch { /* ignore */ }
+                alsoStillActive = IsAlsoLaneActive();
 
                 if (code == 0)
                 {
-                    await CleanupCaptureAsync().ConfigureAwait(false);
-                    ClearSessionLaunchState();
-                    SetStatus(StreamStatus.Stopped);
+                    Lanes.Primary.Reset(StreamStatus.Stopped);
+                    if (!alsoStillActive)
+                    {
+                        await CleanupCaptureAsync().ConfigureAwait(false);
+                        ClearSessionLaunchState();
+                        SetStatus(StreamStatus.Stopped);
+                    }
+                    else
+                    {
+                        PublishAggregateStatus();
+                    }
+
                     return;
                 }
 
@@ -494,16 +564,26 @@ public sealed class StreamService : IAsyncDisposable
                     attemptRepublish = republishConfig is not null && republishFfmpeg is not null;
                     if (attemptRepublish)
                     {
-                        SetStatus(StreamStatus.Reconnecting);
+                        Lanes.Primary.SetStatus(StreamStatus.Reconnecting);
+                        PublishAggregateStatus();
                     }
                 }
 
                 if (!attemptRepublish)
                 {
-                    await CleanupCaptureAsync().ConfigureAwait(false);
-                    ClearSessionLaunchState();
                     LastFailure = DiagnosticRedactor.Redact(FfmpegExitMessage.Describe(code), streamKey);
-                    SetStatus(StreamStatus.Failed);
+                    Lanes.Primary.SetFailed(LastFailure ?? "Primary destination failed.");
+                    if (!alsoStillActive)
+                    {
+                        await CleanupCaptureAsync().ConfigureAwait(false);
+                        ClearSessionLaunchState();
+                        SetStatus(StreamStatus.Failed);
+                    }
+                    else
+                    {
+                        // One destination failed — keep the other lane alive.
+                        PublishAggregateStatus();
+                    }
                 }
             }
             finally
@@ -527,7 +607,8 @@ public sealed class StreamService : IAsyncDisposable
             }
 
             LastFailure = DiagnosticRedactor.RedactException(ex, streamKey);
-            SetStatus(StreamStatus.Failed);
+            Lanes.Primary.SetFailed(LastFailure ?? "Primary destination failed.");
+            PublishAggregateStatus();
         }
     }
 
@@ -559,7 +640,11 @@ public sealed class StreamService : IAsyncDisposable
 
             if (config.InputKind == CaptureInputKind.WindowsCapture)
             {
-                await RecreateCaptureBridgeAsync(config, generation).ConfigureAwait(false);
+                // Dual output shares one bridge; recreating it would kill the also-send-to lane.
+                if (!IsAlsoLaneActive())
+                {
+                    await RecreateCaptureBridgeAsync(config, generation).ConfigureAwait(false);
+                }
             }
 
             relaunch = await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
@@ -575,7 +660,8 @@ public sealed class StreamService : IAsyncDisposable
 
                 _process = relaunch.Value.process;
                 _sessionStreamKey = config.StreamKey;
-                SetStatus(StreamStatus.Running);
+                Lanes.Primary.SetStatus(StreamStatus.Running);
+                PublishAggregateStatus();
                 _ = ObserveExitAsync(relaunch.Value.process, relaunch.Value.exited, generation, config.StreamKey);
                 relaunch = null; // ownership transferred to session observer
             }
@@ -604,12 +690,20 @@ public sealed class StreamService : IAsyncDisposable
                     return;
                 }
 
-                await CleanupCaptureAsync().ConfigureAwait(false);
-                ClearSessionLaunchState();
                 LastFailure = DiagnosticRedactor.Redact(
                     FfmpegExitMessage.Describe(disconnectCode) + " Republish failed: " + republishEx.Message,
                     streamKey);
-                SetStatus(StreamStatus.Failed);
+                Lanes.Primary.SetFailed(LastFailure ?? "Primary republish failed.");
+                if (!IsAlsoLaneActive())
+                {
+                    await CleanupCaptureAsync().ConfigureAwait(false);
+                    ClearSessionLaunchState();
+                    SetStatus(StreamStatus.Failed);
+                }
+                else
+                {
+                    PublishAggregateStatus();
+                }
             }
             finally
             {
@@ -625,6 +719,14 @@ public sealed class StreamService : IAsyncDisposable
            && _activeConfig is not null
            && _resolvedFfmpegPath is not null
            && (_activeConfig.InputKind != CaptureInputKind.WindowsCapture || _captureSession is not null);
+
+    private bool ShouldAttemptAlsoRtmpRepublish(int exitCode)
+        => AutoRepublishOnRtmpDisconnect
+           && !_alsoRtmpRetryUsed
+           && FfmpegExitMessage.IsTransientRtmpDisconnect(exitCode)
+           && _alsoConfig is not null
+           && _resolvedFfmpegPath is not null
+           && (_alsoConfig.InputKind != CaptureInputKind.WindowsCapture || _captureSession is not null);
 
     private async Task<bool> ResolveEncoderAsync(
         StreamConfig config,
@@ -906,7 +1008,8 @@ public sealed class StreamService : IAsyncDisposable
             Preview,
             Layers,
             Vertical,
-            VerticalPreview);
+            VerticalPreview,
+            publishVertical: Lanes.DualEnabled || (_activeConfig?.HasAlsoSendTo ?? false));
         try
         {
             bridge.BeginAccept();
@@ -952,9 +1055,369 @@ public sealed class StreamService : IAsyncDisposable
     private void ClearSessionLaunchState()
     {
         _sessionStreamKey = null;
+        _alsoStreamKey = null;
         _activeConfig = null;
+        _alsoConfig = null;
         _resolvedFfmpegPath = null;
         _rtmpRetryUsed = false;
+        _alsoRtmpRetryUsed = false;
+    }
+
+    private void PublishAggregateStatus()
+    {
+        SetStatus(Lanes.AggregateStatus);
+    }
+
+    private bool IsAlsoLaneActive()
+        => _alsoProcess is not null
+           && Lanes.Also is not null
+           && Lanes.Also.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
+
+    private bool IsPrimaryLaneActive()
+        => _process is not null
+           && Lanes.Primary.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
+
+    private async Task<(Process process, Task<int> exited)> LaunchAlsoLaneAsync(
+        StreamConfig primary,
+        string resolvedFfmpeg,
+        CancellationToken sessionToken,
+        int _)
+    {
+        var also = DualOutput.BuildAlsoLaneConfig(primary, Vertical);
+        also.ResolvedFfmpegEncoder = primary.ResolvedFfmpegEncoder;
+        if (primary.InputKind == CaptureInputKind.WindowsCapture)
+        {
+            var bridge = _captureBridge
+                ?? throw new InvalidOperationException("Also send to requires an active capture bridge.");
+            if (!bridge.PublishesVertical
+                || string.IsNullOrWhiteSpace(bridge.VerticalVideoPipePath)
+                || string.IsNullOrWhiteSpace(bridge.VerticalAudioPipePath))
+            {
+                throw new InvalidOperationException("Also send to requires vertical publish pipes on the capture bridge.");
+            }
+
+            also.CaptureVideoPipePath = bridge.VerticalVideoPipePath;
+            also.CaptureAudioPipePath = bridge.VerticalAudioPipePath;
+        }
+
+        _alsoConfig = CloneConfig(also);
+        _alsoStreamKey = also.StreamKey;
+        return await LaunchAlsoPublisherAsync(also, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+    }
+
+    private async Task<(Process process, Task<int> exited)> LaunchAlsoPublisherAsync(
+        StreamConfig config,
+        string resolvedFfmpeg,
+        CancellationToken sessionToken)
+    {
+        Process? candidate = null;
+        try
+        {
+            var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = resolvedFfmpeg,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach (var argument in argumentList)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            candidate = _processFactory(startInfo);
+            candidate.EnableRaisingEvents = true;
+            var exitedTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var started = candidate;
+            started.Exited += (_, _) =>
+            {
+                try { exitedTcs.TrySetResult(started.ExitCode); }
+                catch { exitedTcs.TrySetResult(-1); }
+            };
+
+            if (!started.Start())
+            {
+                throw new InvalidOperationException("Also-send-to FFmpeg process failed to start.");
+            }
+
+            if (started.StartInfo.RedirectStandardOutput)
+            {
+                _alsoStdoutDrainTask = DrainStdoutAsync(started);
+            }
+
+            if (started.StartInfo.RedirectStandardError)
+            {
+                _alsoStderrDrainTask = DrainStderrAsync(started, config.StreamKey);
+            }
+
+            var owned = started;
+            candidate = null;
+            return (owned, exitedTcs.Task);
+        }
+        catch
+        {
+            if (candidate is not null)
+            {
+                await CleanupAlsoProcessAsync(candidate, config.StreamKey).ConfigureAwait(false);
+            }
+
+            throw;
+        }
+    }
+
+    private async Task ObserveAlsoExitAsync(Process process, Task<int> exited, int generation, string streamKey)
+    {
+        try
+        {
+            var code = await exited.ConfigureAwait(false);
+            if (Volatile.Read(ref _generation) != generation)
+            {
+                return;
+            }
+
+            await AwaitAlsoDrainsAsync(DrainDeadline).ConfigureAwait(false);
+
+            var attemptRepublish = false;
+            StreamConfig? republishConfig = null;
+            string? republishFfmpeg = null;
+            var primaryStillActive = false;
+
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (Volatile.Read(ref _generation) != generation)
+                {
+                    return;
+                }
+
+                if (!ReferenceEquals(_alsoProcess, process))
+                {
+                    return;
+                }
+
+                _alsoProcess = null;
+                try { process.Dispose(); } catch { /* ignore */ }
+                primaryStillActive = IsPrimaryLaneActive();
+
+                if (code == 0)
+                {
+                    Lanes.Also?.Reset(StreamStatus.Stopped);
+                    if (!primaryStillActive)
+                    {
+                        await CleanupCaptureAsync().ConfigureAwait(false);
+                        ClearSessionLaunchState();
+                        SetStatus(StreamStatus.Stopped);
+                    }
+                    else
+                    {
+                        PublishAggregateStatus();
+                    }
+
+                    return;
+                }
+
+                if (ShouldAttemptAlsoRtmpRepublish(code))
+                {
+                    _alsoRtmpRetryUsed = true;
+                    republishConfig = _alsoConfig;
+                    republishFfmpeg = _resolvedFfmpegPath;
+                    attemptRepublish = republishConfig is not null && republishFfmpeg is not null;
+                    if (attemptRepublish)
+                    {
+                        Lanes.Also?.SetStatus(StreamStatus.Reconnecting);
+                        PublishAggregateStatus();
+                    }
+                }
+
+                if (!attemptRepublish)
+                {
+                    var failure = DiagnosticRedactor.Redact(FfmpegExitMessage.Describe(code), streamKey);
+                    Lanes.Also?.SetFailed(failure);
+                    if (!primaryStillActive)
+                    {
+                        LastFailure = failure;
+                        await CleanupCaptureAsync().ConfigureAwait(false);
+                        ClearSessionLaunchState();
+                        SetStatus(StreamStatus.Failed);
+                    }
+                    else
+                    {
+                        PublishAggregateStatus();
+                    }
+                }
+            }
+            finally
+            {
+                try { _gate.Release(); } catch (ObjectDisposedException) { /* ignore */ }
+            }
+
+            if (!attemptRepublish || republishConfig is null || republishFfmpeg is null)
+            {
+                return;
+            }
+
+            await RepublishAlsoAfterDisconnectAsync(republishConfig, republishFfmpeg, generation, streamKey, code)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (Volatile.Read(ref _generation) != generation)
+            {
+                return;
+            }
+
+            Lanes.Also?.SetFailed(DiagnosticRedactor.RedactException(ex, streamKey));
+            PublishAggregateStatus();
+        }
+    }
+
+    private async Task RepublishAlsoAfterDisconnectAsync(
+        StreamConfig config,
+        string resolvedFfmpeg,
+        int generation,
+        string streamKey,
+        int disconnectCode)
+    {
+        (Process process, Task<int> exited)? relaunch = null;
+        try
+        {
+            if (Volatile.Read(ref _generation) != generation)
+            {
+                return;
+            }
+
+            var sessionToken = _sessionCts?.Token ?? CancellationToken.None;
+            sessionToken.ThrowIfCancellationRequested();
+
+            // Dual-output: do not recreate the shared capture bridge — that would kill the primary lane.
+            relaunch = await LaunchAlsoPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (Volatile.Read(ref _generation) != generation)
+                {
+                    await CleanupAlsoProcessAsync(relaunch.Value.process, streamKey).ConfigureAwait(false);
+                    return;
+                }
+
+                _alsoProcess = relaunch.Value.process;
+                _alsoStreamKey = config.StreamKey;
+                Lanes.Also?.SetStatus(StreamStatus.Running);
+                PublishAggregateStatus();
+                _ = ObserveAlsoExitAsync(relaunch.Value.process, relaunch.Value.exited, generation, config.StreamKey);
+                relaunch = null;
+            }
+            finally
+            {
+                try { _gate.Release(); } catch (ObjectDisposedException) { /* ignore */ }
+            }
+        }
+        catch (Exception republishEx)
+        {
+            if (relaunch is not null)
+            {
+                await CleanupAlsoProcessAsync(relaunch.Value.process, streamKey).ConfigureAwait(false);
+            }
+
+            if (Volatile.Read(ref _generation) != generation)
+            {
+                return;
+            }
+
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (Volatile.Read(ref _generation) != generation)
+                {
+                    return;
+                }
+
+                var failure = DiagnosticRedactor.Redact(
+                    FfmpegExitMessage.Describe(disconnectCode) + " Also-send-to republish failed: " + republishEx.Message,
+                    streamKey);
+                Lanes.Also?.SetFailed(failure);
+                if (!IsPrimaryLaneActive())
+                {
+                    LastFailure = failure;
+                    await CleanupCaptureAsync().ConfigureAwait(false);
+                    ClearSessionLaunchState();
+                    SetStatus(StreamStatus.Failed);
+                }
+                else
+                {
+                    PublishAggregateStatus();
+                }
+            }
+            finally
+            {
+                try { _gate.Release(); } catch (ObjectDisposedException) { /* ignore */ }
+            }
+        }
+    }
+
+    private async Task CleanupAlsoProcessAsync(Process? process, string? secret)
+    {
+        if (process is null)
+        {
+            await AwaitAlsoDrainsAsync(DrainDeadline).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            if (IsProcessAlive(process))
+            {
+                try
+                {
+                    if (process.StartInfo.RedirectStandardInput)
+                    {
+                        await process.StandardInput.WriteAsync('q').ConfigureAwait(false);
+                        await process.StandardInput.FlushAsync().ConfigureAwait(false);
+                    }
+                }
+                catch
+                {
+                    // Graceful quit is best-effort.
+                }
+
+                if (!await WaitForExitBoundedAsync(process, GracefulQuitDeadline).ConfigureAwait(false))
+                {
+                    try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                    await WaitForExitBoundedAsync(process, ForcedExitDeadline).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            await AwaitAlsoDrainsAsync(DrainDeadline).ConfigureAwait(false);
+            try { process.Dispose(); } catch { /* ignore */ }
+            _alsoStdoutDrainTask = null;
+            _alsoStderrDrainTask = null;
+        }
+    }
+
+    private async Task AwaitAlsoDrainsAsync(TimeSpan budget)
+    {
+        var drains = new List<Task>(2);
+        if (_alsoStdoutDrainTask is not null) drains.Add(_alsoStdoutDrainTask);
+        if (_alsoStderrDrainTask is not null) drains.Add(_alsoStderrDrainTask);
+        if (drains.Count == 0)
+        {
+            return;
+        }
+
+        var all = Task.WhenAll(drains);
+        var completed = await Task.WhenAny(all, Task.Delay(budget)).ConfigureAwait(false);
+        if (completed != all)
+        {
+            return;
+        }
+
+        try { await all.ConfigureAwait(false); } catch { /* ignore */ }
     }
 
     private static StreamConfig CloneConfig(StreamConfig config) => new()
@@ -976,7 +1439,11 @@ public sealed class StreamService : IAsyncDisposable
         CaptureAudioPipePath = config.CaptureAudioPipePath,
         Destination = config.Destination,
         RecordLocally = config.RecordLocally,
-        LocalRecordingPath = config.LocalRecordingPath
+        LocalRecordingPath = config.LocalRecordingPath,
+        AlsoSendTo = config.AlsoSendTo,
+        AlsoServerUrl = config.AlsoServerUrl,
+        AlsoStreamKey = config.AlsoStreamKey,
+        PublishCanvas = config.PublishCanvas
     };
 
     private async Task DrainStdoutAsync(Process process)

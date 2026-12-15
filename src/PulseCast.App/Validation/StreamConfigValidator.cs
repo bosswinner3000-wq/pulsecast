@@ -28,6 +28,9 @@ public static class StreamConfigValidator
             if (error is not null) return false;
 
             error = ValidateBitrate(config.BitrateKbps);
+            if (error is not null) return false;
+
+            error = ValidateAlsoSendTo(config);
             return error is null;
         }
 
@@ -62,7 +65,53 @@ public static class StreamConfigValidator
         if (error is not null) return false;
 
         error = ValidateBitrate(config.BitrateKbps);
+        if (error is not null) return false;
+
+        error = ValidateAlsoSendTo(config);
         return error is null;
+    }
+
+    /// <summary>Milestone 5.2: Also send to uses the same destination rules as primary when enabled.</summary>
+    public static string? ValidateAlsoSendTo(StreamConfig config)
+    {
+        if (!config.HasAlsoSendTo)
+        {
+            return null;
+        }
+
+        if (OutputDestination.IsRecordOnly(config.AlsoSendTo))
+        {
+            return "Also send to does not support Record to this PC yet — pick a publish destination.";
+        }
+
+        var protocol = OutputDestination.ResolveProtocol(config.AlsoSendTo);
+        var urlError = ValidateUrl(config.AlsoServerUrl, protocol);
+        if (urlError is not null)
+        {
+            return "Also send to: " + urlError;
+        }
+
+        if (protocol is OutputProtocol.Rtmp or OutputProtocol.Srt)
+        {
+            if (string.IsNullOrWhiteSpace(config.AlsoStreamKey))
+            {
+                return "Also send to: Stream Key is required.";
+            }
+
+            if (config.AlsoStreamKey != config.AlsoStreamKey.Trim())
+            {
+                return "Also send to: Stream Key must not include leading or trailing whitespace.";
+            }
+        }
+        else if (protocol == OutputProtocol.Whip)
+        {
+            if (config.AlsoStreamKey.Length > 0 && config.AlsoStreamKey != config.AlsoStreamKey.Trim())
+            {
+                return "Also send to: Stream Key must not include leading or trailing whitespace.";
+            }
+        }
+
+        return null;
     }
 
     public static string? ValidateLocalRecordingPath(StreamConfig config)

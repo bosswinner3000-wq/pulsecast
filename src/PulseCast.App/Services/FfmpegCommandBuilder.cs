@@ -43,11 +43,12 @@ public static class FfmpegCommandBuilder
         }
         else
         {
+            var size = ResolveSyntheticSize(config);
             args.Add("-re");
             args.Add("-f");
             args.Add("lavfi");
             args.Add("-i");
-            args.Add("testsrc2=size=1280x720:rate=30");
+            args.Add($"testsrc2=size={size}:rate=30");
             args.Add("-f");
             args.Add("lavfi");
             args.Add("-i");
@@ -200,6 +201,27 @@ public static class FfmpegCommandBuilder
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// Synthetic (lavfi) size: vertical also-send-to lanes use portrait; primary stays 1280x720.
+    /// </summary>
+    internal static string ResolveSyntheticSize(StreamConfig config)
+    {
+        if (config.PublishCanvas == OutputCanvas.Vertical)
+        {
+            var width = config.CaptureWidth > 0 ? BgraScaler.EvenFloor(config.CaptureWidth) : 1080;
+            var height = config.CaptureHeight > 0 ? BgraScaler.EvenFloor(config.CaptureHeight) : 1920;
+            if (width >= height)
+            {
+                width = 1080;
+                height = 1920;
+            }
+
+            return $"{width}x{height}";
+        }
+
+        return "1280x720";
     }
 
     private static void AppendCaptureInputs(List<string> args, StreamConfig config)
