@@ -3,7 +3,7 @@ using Xunit;
 
 namespace PulseCast.App.Tests;
 
-/// <summary>Milestone 3.1/3.2: short plain source names; phone stub; cameras live.</summary>
+/// <summary>Milestone 3.1–3.3: short plain source names; camera / card / phone live.</summary>
 public class SourceCatalogTests
 {
     [Fact]
@@ -25,13 +25,14 @@ public class SourceCatalogTests
     }
 
     [Fact]
-    public void CameraCardVirtual_AreLive_PhoneStillDeferredStub()
+    public void CameraCardVirtualPhone_AreLive_NotDeferredStubs()
     {
         Assert.False(SourceCatalog.Get(SourceKind.YourCamera).IsStub);
         Assert.Contains("UVC", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
 
-        Assert.True(SourceCatalog.Get(SourceKind.YourPhone).IsStub);
-        Assert.Contains("deferred", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.False(SourceCatalog.Get(SourceKind.YourPhone).IsStub);
+        Assert.Contains("Use my phone", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("deferred", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);
 
         Assert.False(SourceCatalog.Get(SourceKind.CaptureCard).IsStub);
         Assert.Contains("vendor", SourceCatalog.Get(SourceKind.CaptureCard).HonestyNote, StringComparison.OrdinalIgnoreCase);

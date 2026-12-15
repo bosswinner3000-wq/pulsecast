@@ -55,6 +55,7 @@ public static class CameraLayerBinder
         kind switch
         {
             PreviewLayerKind.CameraStub => CameraDeviceKind.Webcam,
+            PreviewLayerKind.PhoneStub => CameraDeviceKind.Phone,
             PreviewLayerKind.CaptureCardStub => CameraDeviceKind.CaptureCard,
             PreviewLayerKind.VirtualCameraStub => CameraDeviceKind.VirtualCamera,
             _ => null

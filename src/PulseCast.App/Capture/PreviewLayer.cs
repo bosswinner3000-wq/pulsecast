@@ -2,8 +2,7 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// One overlay on the large preview / encode canvas. Geometry is normalized
-/// to the canvas (0–1). Camera / card / virtual cam bind to plain device names (3.2);
-/// phone stays a stub until 3.3.
+/// to the canvas (0–1). Camera / card / virtual cam / phone bind to plain device names (3.2 / 3.3).
 /// </summary>
 public sealed class PreviewLayer
 {
@@ -58,21 +57,16 @@ public sealed class PreviewLayer
     public bool IsBoundToDevice => !string.IsNullOrWhiteSpace(BoundDeviceId);
 
     public bool IsDeviceStub =>
-        Kind == PreviewLayerKind.PhoneStub
-        || ((Kind is PreviewLayerKind.CameraStub
-                or PreviewLayerKind.CaptureCardStub
-                or PreviewLayerKind.VirtualCameraStub)
-            && !IsBoundToDevice);
+        (Kind is PreviewLayerKind.CameraStub
+            or PreviewLayerKind.PhoneStub
+            or PreviewLayerKind.CaptureCardStub
+            or PreviewLayerKind.VirtualCameraStub)
+        && !IsBoundToDevice;
 
     public string HonestyNote
     {
         get
         {
-            if (Kind == PreviewLayerKind.PhoneStub)
-            {
-                return SourceCatalog.PhoneDeferredHonesty;
-            }
-
             if (IsBoundToDevice)
             {
                 var mode = string.IsNullOrWhiteSpace(BoundModeLabel)
@@ -90,6 +84,7 @@ public sealed class PreviewLayer
             return Kind switch
             {
                 PreviewLayerKind.CameraStub => CameraWaitingHonesty,
+                PreviewLayerKind.PhoneStub => SourceCatalog.PhoneWaitingHonesty,
                 PreviewLayerKind.CaptureCardStub => SourceCatalog.CaptureCardWaitingHonesty,
                 PreviewLayerKind.VirtualCameraStub => SourceCatalog.VirtualCameraWaitingHonesty,
                 _ => string.Empty

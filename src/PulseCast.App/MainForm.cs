@@ -1,7 +1,10 @@
 using System.Drawing;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Windows.Forms;
 using PulseCast.App.Capture;
 using PulseCast.App.Capture.Camera;
+using PulseCast.App.Capture.Phone;
 using PulseCast.App.Capture.Wasapi;
 using PulseCast.App.Capture.Wgc;
 using PulseCast.App.Models;
@@ -58,6 +61,9 @@ public class MainForm : Form
     private ComboBox _cameraBox = null!;
     private ComboBox _cameraModeBox = null!;
     private Label _cameraHonestyLabel = null!;
+    private Button _useMyPhoneButton = null!;
+    private Label _phonePairingLabel = null!;
+    private PhonePairingSession? _phonePairing;
     private Label _captureSourceLabel = null!;
     private Button _pickSourceButton = null!;
     private Button _privacyOffButton = null!;
@@ -606,12 +612,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 17,
+            RowCount = 19,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 17; row++)
+        for (var row = 0; row < 19; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -853,9 +859,33 @@ public class MainForm : Form
         layout.Controls.Add(_cameraHonestyLabel, 0, 15);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
+        _useMyPhoneButton = new Button
+        {
+            Text = "Use my phone",
+            Name = "useMyPhoneButton",
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(140, 32),
+            Margin = new Padding(0, 8, 8, 4),
+            AccessibleName = "Use my phone",
+            AccessibleDescription =
+                "Select a plugged-in or Windows-connected phone, or show a QR code for the no-install browser page."
+        };
+        _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
+        layout.Controls.Add(_useMyPhoneButton, 0, 16);
+
+        _phonePairingLabel = CreateLabel(
+            SourceCatalog.PhoneWaitingHonesty,
+            "muted",
+            8F,
+            bold: false);
+        _phonePairingLabel.Name = "phonePairingLabel";
+        _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
+        layout.Controls.Add(_phonePairingLabel, 1, 16);
+
         var wgcStatus = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         wgcStatus.Margin = new Padding(0, 6, 0, 0);
-        layout.Controls.Add(wgcStatus, 0, 16);
+        layout.Controls.Add(wgcStatus, 0, 17);
         layout.SetColumnSpan(wgcStatus, 2);
 
         card.Controls.Add(layout);
@@ -874,6 +904,7 @@ public class MainForm : Form
             {
                 var suffix = device.Kind switch
                 {
+                    CameraDeviceKind.Phone => " · phone",
                     CameraDeviceKind.CaptureCard => " · capture card",
                     CameraDeviceKind.VirtualCamera => " · virtual",
                     _ => string.Empty
@@ -1055,6 +1086,95 @@ public class MainForm : Form
                 ? CameraDeviceInfo.VendorNonUvcHonesty
                 : device.VendorHonestyNote);
         _cameraHonestyLabel.Text = $"{device.PlainName} — {modeText}.{vendor}";
+    }
+
+    private void OnUseMyPhoneClicked()
+    {
+        var host = TryGetLanIPv4() ?? "127.0.0.1";
+        var pairing = PhonePairingSession.Start(host, port: 8787);
+        var result = PhoneUseMyPhoneFlow.Resolve(_streamService.Cameras, pairing);
+
+        if (result.Outcome == PhoneUseMyPhoneOutcome.SelectedExistingDevice && result.Device is not null)
+        {
+            _phonePairing = null;
+            SelectCameraDevice(result.Device.Id);
+            EnsurePhoneLayerBound(result.Device);
+            _phonePairingLabel.Text =
+                $"{result.Device.PlainName} selected — USB webcam or Windows connected camera. "
+                + "Remote control is Milestone 5.4.";
+            _activityLabel.Text = $"Use my phone — {result.Device.PlainName}.";
+            return;
+        }
+
+        _phonePairing = result.Pairing ?? pairing;
+        _phonePairingLabel.Text =
+            $"Code {_phonePairing.PairingCode} — scan QR / open {_phonePairing.PairingUrl}. "
+            + "For Windows connected camera first-time pairing, open Mobile devices in Windows Settings "
+            + $"({PhonePairingSession.WindowsMobileDevicesSettingsUri}). "
+            + _phonePairing.IngestHonestyNote;
+        _activityLabel.Text =
+            "Use my phone — scan the QR code on the same Wi-Fi. Nothing to install on the phone.";
+    }
+
+    private void SelectCameraDevice(string deviceId)
+    {
+        for (var i = 0; i < _cameraBox.Items.Count; i++)
+        {
+            if (_cameraBox.Items[i] is CameraDeviceItem item
+                && string.Equals(item.Id, deviceId, StringComparison.Ordinal))
+            {
+                _cameraBox.SelectedIndex = i;
+                return;
+            }
+        }
+    }
+
+    private void EnsurePhoneLayerBound(CameraDeviceInfo device)
+    {
+        var layer = _streamService.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub)
+                    ?? _streamService.Layers.AddFromSource(SourceKind.YourPhone);
+        if (device.Modes.Count > 0)
+        {
+            CameraLayerBinder.Bind(layer, device, CameraCaptureMode.AutoPick(device.Modes));
+        }
+        else
+        {
+            CameraLayerBinder.TryBindFromHub(layer, _streamService.Cameras, CameraDeviceKind.Phone);
+        }
+
+        _streamService.Layers.SetVisible(layer.Id, true);
+        _streamService.Layers.Select(layer.Id);
+        _streamService.Layers.NotifyMutated();
+    }
+
+    private static string? TryGetLanIPv4()
+    {
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up
+                    || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback)
+                {
+                    continue;
+                }
+
+                foreach (var addr in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (addr.Address.AddressFamily == AddressFamily.InterNetwork
+                        && !System.Net.IPAddress.IsLoopback(addr.Address))
+                    {
+                        return addr.Address.ToString();
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Honesty: fall back to loopback for pairing URL in constrained environments.
+        }
+
+        return null;
     }
 
     private void PopulateAudioEndpoints()

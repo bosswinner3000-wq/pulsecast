@@ -23,7 +23,7 @@ UVC webcams and UVC capture cards appear by plain name on plug-in, with only the
 - **Vendor non-UVC** — listed once Windows exposes the device; PulseCast does not replace the vendor driver
 - **MF mode probe** — empty until safe activation; sim supplies deterministic modes for unit tests
 - **Live MF frame pump** — factory interface present; Windows `TryOpen` returns null (soak / Dev)
-- **Your phone** — still deferred (3.3)
+- **Your phone** — deferred here; delivered in Milestone 3.3
 - Live receiver / Dell soak — **PulseCast Dev** owns evidence
 
 ## Acceptance matrix
