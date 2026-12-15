@@ -34,7 +34,7 @@ public class PhoneAsSourceTests
         Assert.Contains("Wi-Fi", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("browser", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("deferred", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("remote control", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("5.4", entry.HonestyNote, StringComparison.Ordinal);
         Assert.Contains("not guaranteed", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
