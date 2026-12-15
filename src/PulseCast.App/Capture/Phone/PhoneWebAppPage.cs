@@ -34,6 +34,8 @@ public static class PhoneWebAppPage
 
         var code = WebUtility.HtmlEncode(model.PairingCode.Trim());
         var qualityOptions = options.ToString();
+
+        // $$""" : single braces are literal CSS/JS; {{name}} is interpolation.
         return $$"""
             <!DOCTYPE html>
             <html lang="en">
@@ -43,17 +45,17 @@ public static class PhoneWebAppPage
               <meta name="apple-mobile-web-app-capable" content="yes" />
               <title>PulseCast — Your phone</title>
               <style>
-                :root {{ color-scheme: dark; --bg:#0b1116; --fg:#ebf2f6; --muted:#9daeb9; --accent:#33d3c0; }}
-                body {{ margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--fg); }}
-                main {{ max-width: 720px; margin: 0 auto; padding: 16px; }}
-                h1 {{ font-size: 1.25rem; margin: 0 0 4px; }}
-                .muted {{ color: var(--muted); font-size: 0.9rem; }}
-                #view {{ width: 100%; aspect-ratio: 9/16; max-height: 70vh; background: #111; border-radius: 12px; margin: 12px 0; object-fit: cover; }}
-                .controls {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }}
-                button, select {{ font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid #364753; background: #19232c; color: var(--fg); }}
-                button.primary {{ background: var(--accent); color: #082223; border: none; font-weight: 600; }}
-                #status {{ margin-top: 12px; min-height: 1.2em; }}
-                #status.reconnecting {{ color: #f0c674; }}
+                :root { color-scheme: dark; --bg:#0b1116; --fg:#ebf2f6; --muted:#9daeb9; --accent:#33d3c0; }
+                body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+                main { max-width: 720px; margin: 0 auto; padding: 16px; }
+                h1 { font-size: 1.25rem; margin: 0 0 4px; }
+                .muted { color: var(--muted); font-size: 0.9rem; }
+                #view { width: 100%; aspect-ratio: 9/16; max-height: 70vh; background: #111; border-radius: 12px; margin: 12px 0; object-fit: cover; }
+                .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+                button, select { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid #364753; background: #19232c; color: var(--fg); }
+                button.primary { background: var(--accent); color: #082223; border: none; font-weight: 600; }
+                #status { margin-top: 12px; min-height: 1.2em; }
+                #status.reconnecting { color: #f0c674; }
               </style>
             </head>
             <body>
@@ -70,53 +72,53 @@ public static class PhoneWebAppPage
                 <p id="status" class="muted" aria-live="polite">Allow camera and mic once, then you are live on the PC.</p>
               </main>
               <script>
-                (function () {{
+                (function () {
                   const status = document.getElementById('status');
                   const video = document.getElementById('view');
                   let facing = 'environment';
                   let mutedMic = false;
                   let stream = null;
 
-                  function setStatus(text, reconnecting) {{
+                  function setStatus(text, reconnecting) {
                     status.textContent = text;
                     status.className = reconnecting ? 'reconnecting' : 'muted';
-                  }}
+                  }
 
-                  async function start() {{
-                    try {{
-                      if (stream) {{ stream.getTracks().forEach(t => t.stop()); }}
-                      stream = await navigator.mediaDevices.getUserMedia({{
-                        video: {{ facingMode: facing }},
+                  async function start() {
+                    try {
+                      if (stream) { stream.getTracks().forEach(t => t.stop()); }
+                      stream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: facing },
                         audio: true
-                      }});
+                      });
                       video.srcObject = stream;
-                      stream.getAudioTracks().forEach(t => {{ t.enabled = !mutedMic; }});
+                      stream.getAudioTracks().forEach(t => { t.enabled = !mutedMic; });
                       setStatus('Live preview on this phone. PulseCast on the PC shows Your phone.', false);
-                    }} catch (err) {{
+                    } catch (err) {
                       setStatus('Camera or mic blocked — allow access and try again.', false);
-                    }}
-                  }}
+                    }
+                  }
 
-                  document.getElementById('flip').addEventListener('click', function () {{
+                  document.getElementById('flip').addEventListener('click', function () {
                     facing = facing === 'environment' ? 'user' : 'environment';
                     start();
-                  }});
-                  document.getElementById('mute').addEventListener('click', function () {{
+                  });
+                  document.getElementById('mute').addEventListener('click', function () {
                     mutedMic = !mutedMic;
-                    if (stream) {{ stream.getAudioTracks().forEach(t => {{ t.enabled = !mutedMic; }}); }}
+                    if (stream) { stream.getAudioTracks().forEach(t => { t.enabled = !mutedMic; }); }
                     this.textContent = mutedMic ? 'Unmute mic' : 'Mute mic';
-                  }});
+                  });
 
-                  window.addEventListener('offline', function () {{
+                  window.addEventListener('offline', function () {
                     setStatus('Reconnecting', true);
-                  }});
-                  window.addEventListener('online', function () {{
+                  });
+                  window.addEventListener('online', function () {
                     setStatus('Reconnecting — resume without re-pairing.', true);
                     start();
-                  }});
+                  });
 
                   start();
-                }})();
+                })();
               </script>
             </body>
             </html>
