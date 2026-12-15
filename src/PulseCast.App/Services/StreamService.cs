@@ -58,6 +58,9 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Latest portrait frame when Vertical is enabled.</summary>
     public PreviewFrameSlot VerticalPreview { get; } = new();
 
+    /// <summary>Milestone 4.1 slim audio mixer (mic + desktop).</summary>
+    public AudioMixer Mixer { get; } = new();
+
     public StreamService()
         : this(info => new Process { StartInfo = info, EnableRaisingEvents = true })
     {

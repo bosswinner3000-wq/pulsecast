@@ -69,6 +69,7 @@ public class MainForm : Form
     private Button _privacyOffButton = null!;
     private HonestPreviewSurface _previewSurface = null!;
     private LayerInspectorPanel _layerInspector = null!;
+    private AudioMixerStripPanel _audioMixerStrip = null!;
     private CheckBox _verticalToggle = null!;
     private Label _verticalHonestyLabel = null!;
     private ComboBox _layoutBox = null!;
@@ -612,12 +613,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 19,
+            RowCount = 20,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 19; row++)
+        for (var row = 0; row < 20; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -803,12 +804,20 @@ public class MainForm : Form
         layout.Controls.Add(_micBox, 0, 12);
         layout.Controls.Add(_loopbackBox, 1, 12);
 
+        _audioMixerStrip = new AudioMixerStripPanel(_streamService.Mixer)
+        {
+            Dock = DockStyle.Top,
+            Margin = new Padding(0, 4, 0, 4)
+        };
+        layout.Controls.Add(_audioMixerStrip, 0, 13);
+        layout.SetColumnSpan(_audioMixerStrip, 2);
+
         var cameraLabel = CreateLabel("CAMERA", "muted", 8F, bold: true);
         cameraLabel.Margin = new Padding(0, 8, 8, 3);
         var modeLabel = CreateLabel("CAMERA MODE", "muted", 8F, bold: true);
         modeLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(cameraLabel, 0, 13);
-        layout.Controls.Add(modeLabel, 1, 13);
+        layout.Controls.Add(cameraLabel, 0, 14);
+        layout.Controls.Add(modeLabel, 1, 14);
 
         _cameraBox = new ComboBox
         {
@@ -854,9 +863,9 @@ public class MainForm : Form
                 PopulateCameraDevices();
             }
         };
-        layout.Controls.Add(_cameraBox, 0, 14);
-        layout.Controls.Add(_cameraModeBox, 1, 14);
-        layout.Controls.Add(_cameraHonestyLabel, 0, 15);
+        layout.Controls.Add(_cameraBox, 0, 15);
+        layout.Controls.Add(_cameraModeBox, 1, 15);
+        layout.Controls.Add(_cameraHonestyLabel, 0, 16);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
         _useMyPhoneButton = new Button
@@ -872,7 +881,7 @@ public class MainForm : Form
                 "Select a plugged-in or Windows-connected phone, or show a QR code for the no-install browser page."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
-        layout.Controls.Add(_useMyPhoneButton, 0, 16);
+        layout.Controls.Add(_useMyPhoneButton, 0, 17);
 
         _phonePairingLabel = CreateLabel(
             SourceCatalog.PhoneWaitingHonesty,
@@ -881,11 +890,11 @@ public class MainForm : Form
             bold: false);
         _phonePairingLabel.Name = "phonePairingLabel";
         _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
-        layout.Controls.Add(_phonePairingLabel, 1, 16);
+        layout.Controls.Add(_phonePairingLabel, 1, 17);
 
         var wgcStatus = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         wgcStatus.Margin = new Padding(0, 6, 0, 0);
-        layout.Controls.Add(wgcStatus, 0, 17);
+        layout.Controls.Add(wgcStatus, 0, 18);
         layout.SetColumnSpan(wgcStatus, 2);
 
         card.Controls.Add(layout);
@@ -1541,7 +1550,8 @@ public class MainForm : Form
                 captureSession = CaptureSessionFactory.Create(
                     _selectedCaptureItem,
                     config.MicrophoneDeviceId,
-                    config.LoopbackDeviceId);
+                    config.LoopbackDeviceId,
+                    mixer: _streamService.Mixer);
                 config.CaptureWidth = Math.Max(1, _selectedCaptureItem.Size.Width);
                 config.CaptureHeight = Math.Max(1, _selectedCaptureItem.Size.Height);
             }
@@ -1685,6 +1695,7 @@ public class MainForm : Form
         ApplyThemeToControl(_root, theme);
         _previewSurface?.ApplyTheme(theme.Preview, theme.Muted);
         _layerInspector?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
+        _audioMixerStrip?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
     }
 
     private static void ApplyThemeToControl(Control control, ThemeColors theme)
