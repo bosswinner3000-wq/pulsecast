@@ -62,6 +62,7 @@ public class MainForm : Form
     private Label _alsoHonestyLabel = null!;
     private Label _alsoUrlLabel = null!;
     private TextBox _alsoUrlBox = null!;
+    private Label _alsoKeyLabel = null!;
     private TextBox _alsoKeyBox = null!;
     private Label _primaryLaneStatusLabel = null!;
     private Label _alsoLaneStatusLabel = null!;
@@ -140,6 +141,11 @@ public class MainForm : Form
         RefreshValidation();
         Shown += OnShownEnsurePickVisible;
         Shown += OnShownRefreshEncoderLabels;
+        Resize += (_, _) =>
+        {
+            EnsurePickButtonVisibleInSettingsCard();
+            EnsureSessionButtonsVisible();
+        };
     }
 
     private void OnShownEnsurePickVisible(object? sender, EventArgs e)
@@ -759,6 +765,7 @@ public class MainForm : Form
         _alsoUrlLabel = CreateLabel("ALSO SERVER URL", "muted", 8F, bold: true);
         _alsoUrlLabel.Name = "alsoServerUrlLabel";
         _alsoUrlLabel.Margin = new Padding(0, 2, 0, 3);
+        _alsoUrlLabel.Visible = false;
         layout.Controls.Add(_alsoUrlLabel, 0, 11);
         layout.SetColumnSpan(_alsoUrlLabel, 2);
 
@@ -776,11 +783,12 @@ public class MainForm : Form
         layout.Controls.Add(_alsoUrlBox, 0, 12);
         layout.SetColumnSpan(_alsoUrlBox, 2);
 
-        var alsoKeyLabel = CreateLabel("ALSO STREAM KEY (NOT SAVED)", "muted", 8F, bold: true);
-        alsoKeyLabel.Name = "alsoStreamKeyLabel";
-        alsoKeyLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(alsoKeyLabel, 0, 13);
-        layout.SetColumnSpan(alsoKeyLabel, 2);
+        _alsoKeyLabel = CreateLabel("ALSO STREAM KEY (NOT SAVED)", "muted", 8F, bold: true);
+        _alsoKeyLabel.Name = "alsoStreamKeyLabel";
+        _alsoKeyLabel.Margin = new Padding(0, 2, 0, 3);
+        _alsoKeyLabel.Visible = false;
+        layout.Controls.Add(_alsoKeyLabel, 0, 13);
+        layout.SetColumnSpan(_alsoKeyLabel, 2);
 
         _alsoKeyBox = new TextBox
         {
@@ -1466,17 +1474,8 @@ public class MainForm : Form
         _sessionBadge.Margin = new Padding(0, 0, 0, 5);
         layout.Controls.Add(_sessionBadge, 0, 1);
 
-        _sessionStatus.Text = "Ready — enter a stream key to start.";
-        _sessionStatus.Name = "sessionStatusLabel";
-        _sessionStatus.Dock = DockStyle.Top;
-        _sessionStatus.AutoSize = false;
-        _sessionStatus.Height = 48;
-        _sessionStatus.TextAlign = ContentAlignment.MiddleLeft;
-        _sessionStatus.Margin = new Padding(0, 0, 0, 6);
-        _sessionStatus.AccessibleName = "Session status";
-        _sessionStatus.AccessibleDescription = "Shows lifecycle state without echoing destinations or stream keys.";
-        layout.Controls.Add(_sessionStatus, 0, 2);
-
+        // Go live / Stop sit above the status block so they stay in the short
+        // session-card viewport at 1100×760 / 880×640 without relying on scroll.
         var buttons = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -1535,7 +1534,18 @@ public class MainForm : Form
         buttons.Controls.Add(_startButton);
         buttons.Controls.Add(_saveACopyToggle);
         buttons.Controls.Add(_stopButton);
-        layout.Controls.Add(buttons, 0, 3);
+        layout.Controls.Add(buttons, 0, 2);
+
+        _sessionStatus.Text = "Ready — enter a stream key to start.";
+        _sessionStatus.Name = "sessionStatusLabel";
+        _sessionStatus.Dock = DockStyle.Top;
+        _sessionStatus.AutoSize = false;
+        _sessionStatus.Height = 48;
+        _sessionStatus.TextAlign = ContentAlignment.MiddleLeft;
+        _sessionStatus.Margin = new Padding(0, 0, 0, 6);
+        _sessionStatus.AccessibleName = "Session status";
+        _sessionStatus.AccessibleDescription = "Shows lifecycle state without echoing destinations or stream keys.";
+        layout.Controls.Add(_sessionStatus, 0, 3);
 
         _footerLabel.Text = "Non-secret preferences are saved; stream keys are never written to disk.";
         _footerLabel.AutoSize = true;
@@ -1767,6 +1777,7 @@ public class MainForm : Form
         _alsoHonestyLabel.Visible = enabled;
         _alsoUrlLabel.Visible = enabled;
         _alsoUrlBox.Visible = enabled;
+        _alsoKeyLabel.Visible = enabled;
         _alsoKeyBox.Visible = enabled;
         _alsoLaneStatusLabel.Visible = enabled;
         _alsoUrlBox.Enabled = editing && enabled;
