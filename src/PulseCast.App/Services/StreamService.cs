@@ -46,6 +46,12 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Short overlay graph for Milestone 2.2 (stub camera / image / text).</summary>
     public PreviewLayerGraph Layers { get; } = new();
 
+    /// <summary>Portrait second canvas (Milestone 2.3) — own crop/layout; not Studio Mode.</summary>
+    public VerticalCanvas Vertical { get; } = new();
+
+    /// <summary>Latest portrait frame when Vertical is enabled.</summary>
+    public PreviewFrameSlot VerticalPreview { get; } = new();
+
     public StreamService()
         : this(info => new Process { StartInfo = info, EnableRaisingEvents = true })
     {
@@ -252,6 +258,7 @@ public sealed class StreamService : IAsyncDisposable
     {
         // Preview cover first so the UI never shows a stale composite after the click.
         Preview.ShowPrivacyCover();
+        VerticalPreview.ShowPrivacyCover();
         _captureSession?.PrivacyOff();
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
     }
@@ -306,6 +313,7 @@ public sealed class StreamService : IAsyncDisposable
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
         Preview.ClearPrivacyCover();
+        VerticalPreview.ClearPrivacyCover();
         var bridge = new CapturePipeBridge(
             captureSession,
             width,
@@ -313,7 +321,9 @@ public sealed class StreamService : IAsyncDisposable
             frameRate,
             config.CompositionMode,
             Preview,
-            Layers);
+            Layers,
+            Vertical,
+            VerticalPreview);
         bridge.BeginAccept();
         config.CaptureVideoPipePath = bridge.VideoPipePath;
         config.CaptureAudioPipePath = bridge.AudioPipePath;
@@ -356,6 +366,7 @@ public sealed class StreamService : IAsyncDisposable
         _captureSession = null;
         _ownsCaptureSession = false;
         Preview.ResetIdle();
+        VerticalPreview.ResetIdle();
 
         if (session is not null)
         {
@@ -862,7 +873,17 @@ public sealed class StreamService : IAsyncDisposable
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
         Preview.ClearPrivacyCover();
-        var bridge = new CapturePipeBridge(session, width, height, frameRate, config.CompositionMode, Preview, Layers);
+        VerticalPreview.ClearPrivacyCover();
+        var bridge = new CapturePipeBridge(
+            session,
+            width,
+            height,
+            frameRate,
+            config.CompositionMode,
+            Preview,
+            Layers,
+            Vertical,
+            VerticalPreview);
         try
         {
             bridge.BeginAccept();

@@ -22,30 +22,43 @@ public static class PreviewLayerHitTest
             throw new ArgumentNullException(nameof(layer));
         }
 
-        if (!layer.Visible
-            || nx < layer.X
-            || ny < layer.Y
-            || nx > layer.X + layer.Width
-            || ny > layer.Y + layer.Height)
+        if (!layer.Visible)
         {
             return Handle.None;
         }
 
-        var right = layer.X + layer.Width;
-        var bottom = layer.Y + layer.Height;
+        return HitGeometry(layer.X, layer.Y, layer.Width, layer.Height, nx, ny, handleSize);
+    }
+
+    public static Handle HitGeometry(
+        float x,
+        float y,
+        float width,
+        float height,
+        float nx,
+        float ny,
+        float handleSize = DefaultHandleSize)
+    {
+        if (nx < x || ny < y || nx > x + width || ny > y + height)
+        {
+            return Handle.None;
+        }
+
+        var right = x + width;
+        var bottom = y + height;
         var hs = Math.Clamp(handleSize, 0.01f, 0.08f);
 
-        if (nx <= layer.X + hs && ny <= layer.Y + hs)
+        if (nx <= x + hs && ny <= y + hs)
         {
             return Handle.NorthWest;
         }
 
-        if (nx >= right - hs && ny <= layer.Y + hs)
+        if (nx >= right - hs && ny <= y + hs)
         {
             return Handle.NorthEast;
         }
 
-        if (nx <= layer.X + hs && ny >= bottom - hs)
+        if (nx <= x + hs && ny >= bottom - hs)
         {
             return Handle.SouthWest;
         }
@@ -70,34 +83,77 @@ public static class PreviewLayerHitTest
             return;
         }
 
+        var x = layer.X;
+        var y = layer.Y;
+        var width = layer.Width;
+        var height = layer.Height;
+        ApplyDelta(ref x, ref y, ref width, ref height, handle, dx, dy);
+        layer.X = x;
+        layer.Y = y;
+        layer.Width = width;
+        layer.Height = height;
+        layer.ClampGeometry();
+    }
+
+    public static void ApplyDragGeometry(VerticalLayerPlacement placement, Handle handle, float dx, float dy)
+    {
+        if (placement is null)
+        {
+            throw new ArgumentNullException(nameof(placement));
+        }
+
+        if (handle == Handle.None)
+        {
+            return;
+        }
+
+        var x = placement.X;
+        var y = placement.Y;
+        var width = placement.Width;
+        var height = placement.Height;
+        ApplyDelta(ref x, ref y, ref width, ref height, handle, dx, dy);
+        placement.X = x;
+        placement.Y = y;
+        placement.Width = width;
+        placement.Height = height;
+        placement.Clamp();
+    }
+
+    private static void ApplyDelta(
+        ref float x,
+        ref float y,
+        ref float width,
+        ref float height,
+        Handle handle,
+        float dx,
+        float dy)
+    {
         switch (handle)
         {
             case Handle.Body:
-                layer.X += dx;
-                layer.Y += dy;
+                x += dx;
+                y += dy;
                 break;
             case Handle.SouthEast:
-                layer.Width += dx;
-                layer.Height += dy;
+                width += dx;
+                height += dy;
                 break;
             case Handle.SouthWest:
-                layer.X += dx;
-                layer.Width -= dx;
-                layer.Height += dy;
+                x += dx;
+                width -= dx;
+                height += dy;
                 break;
             case Handle.NorthEast:
-                layer.Y += dy;
-                layer.Width += dx;
-                layer.Height -= dy;
+                y += dy;
+                width += dx;
+                height -= dy;
                 break;
             case Handle.NorthWest:
-                layer.X += dx;
-                layer.Y += dy;
-                layer.Width -= dx;
-                layer.Height -= dy;
+                x += dx;
+                y += dy;
+                width -= dx;
+                height -= dy;
                 break;
         }
-
-        layer.ClampGeometry();
     }
 }

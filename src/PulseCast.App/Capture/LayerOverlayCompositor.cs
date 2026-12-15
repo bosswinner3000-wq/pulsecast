@@ -30,16 +30,91 @@ public static class LayerOverlayCompositor
         var layers = graph.SnapshotVisible();
         foreach (var layer in layers)
         {
-            BlitLayer(canvas, canvasWidth, canvasHeight, layer);
+            BlitLayer(
+                canvas,
+                canvasWidth,
+                canvasHeight,
+                layer,
+                layer.X,
+                layer.Y,
+                layer.Width,
+                layer.Height,
+                layer.CropLeft,
+                layer.CropTop,
+                layer.CropRight,
+                layer.CropBottom);
         }
     }
 
-    private static void BlitLayer(byte[] canvas, int canvasWidth, int canvasHeight, PreviewLayer layer)
+    /// <summary>
+    /// Applies the same layer sources using portrait placements from
+    /// <paramref name="vertical"/> (Milestone 2.3).
+    /// </summary>
+    public static void ApplyWithPlacements(
+        byte[] canvas,
+        int canvasWidth,
+        int canvasHeight,
+        PreviewLayerGraph graph,
+        VerticalCanvas vertical)
     {
-        var destX = (int)Math.Round(layer.X * canvasWidth);
-        var destY = (int)Math.Round(layer.Y * canvasHeight);
-        var destW = Math.Max(1, (int)Math.Round(layer.Width * canvasWidth));
-        var destH = Math.Max(1, (int)Math.Round(layer.Height * canvasHeight));
+        if (canvas is null)
+        {
+            throw new ArgumentNullException(nameof(canvas));
+        }
+
+        if (graph is null)
+        {
+            throw new ArgumentNullException(nameof(graph));
+        }
+
+        if (vertical is null)
+        {
+            throw new ArgumentNullException(nameof(vertical));
+        }
+
+        if (canvasWidth <= 0 || canvasHeight <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(canvasWidth));
+        }
+
+        var layers = graph.SnapshotVisible();
+        foreach (var layer in layers)
+        {
+            var placement = vertical.EnsurePlacement(layer);
+            BlitLayer(
+                canvas,
+                canvasWidth,
+                canvasHeight,
+                layer,
+                placement.X,
+                placement.Y,
+                placement.Width,
+                placement.Height,
+                placement.CropLeft,
+                placement.CropTop,
+                placement.CropRight,
+                placement.CropBottom);
+        }
+    }
+
+    private static void BlitLayer(
+        byte[] canvas,
+        int canvasWidth,
+        int canvasHeight,
+        PreviewLayer layer,
+        float x,
+        float y,
+        float width,
+        float height,
+        float cropLeft,
+        float cropTop,
+        float cropRight,
+        float cropBottom)
+    {
+        var destX = (int)Math.Round(x * canvasWidth);
+        var destY = (int)Math.Round(y * canvasHeight);
+        var destW = Math.Max(1, (int)Math.Round(width * canvasWidth));
+        var destH = Math.Max(1, (int)Math.Round(height * canvasHeight));
         destX = Math.Clamp(destX, 0, Math.Max(0, canvasWidth - 1));
         destY = Math.Clamp(destY, 0, Math.Max(0, canvasHeight - 1));
         if (destX + destW > canvasWidth)
@@ -69,7 +144,19 @@ public static class LayerOverlayCompositor
                 BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, layer.StubB, layer.StubG, layer.StubR, opacity);
                 break;
             case PreviewLayerKind.Image:
-                BlitImage(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity);
+                BlitImage(
+                    canvas,
+                    canvasWidth,
+                    destX,
+                    destY,
+                    destW,
+                    destH,
+                    layer,
+                    opacity,
+                    cropLeft,
+                    cropTop,
+                    cropRight,
+                    cropBottom);
                 break;
             case PreviewLayerKind.Text:
                 BlitText(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity);
@@ -85,7 +172,11 @@ public static class LayerOverlayCompositor
         int destW,
         int destH,
         PreviewLayer layer,
-        float opacity)
+        float opacity,
+        float cropLeft,
+        float cropTop,
+        float cropRight,
+        float cropBottom)
     {
         if (!layer.TryGetSource(out var source, out var srcW, out var srcH))
         {
@@ -93,10 +184,10 @@ public static class LayerOverlayCompositor
             return;
         }
 
-        var cropL = (int)Math.Floor(layer.CropLeft * srcW);
-        var cropT = (int)Math.Floor(layer.CropTop * srcH);
-        var cropR = (int)Math.Floor(layer.CropRight * srcW);
-        var cropB = (int)Math.Floor(layer.CropBottom * srcH);
+        var cropL = (int)Math.Floor(cropLeft * srcW);
+        var cropT = (int)Math.Floor(cropTop * srcH);
+        var cropR = (int)Math.Floor(cropRight * srcW);
+        var cropB = (int)Math.Floor(cropBottom * srcH);
         var usableW = Math.Max(1, srcW - cropL - cropR);
         var usableH = Math.Max(1, srcH - cropT - cropB);
 

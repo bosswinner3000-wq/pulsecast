@@ -12,7 +12,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private readonly CaptureSession _session;
     private readonly D3D11FrameCompositor _compositor;
     private readonly PreviewFrameSlot? _preview;
+    private readonly PreviewFrameSlot? _verticalPreview;
     private readonly PreviewLayerGraph? _layers;
+    private readonly VerticalCanvas? _verticalCanvas;
     private readonly string _pipeLeafVideo;
     private readonly string _pipeLeafAudio;
     private CancellationTokenSource? _cts;
@@ -29,7 +31,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         double frameRate = 30,
         CompositionMode compositionMode = CompositionMode.Letterbox,
         PreviewFrameSlot? preview = null,
-        PreviewLayerGraph? layers = null)
+        PreviewLayerGraph? layers = null,
+        VerticalCanvas? verticalCanvas = null,
+        PreviewFrameSlot? verticalPreview = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         if (videoWidth <= 0 || videoHeight <= 0)
@@ -42,6 +46,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         VideoHeight = _compositor.OutputHeight;
         _preview = preview;
         _layers = layers;
+        _verticalCanvas = verticalCanvas;
+        _verticalPreview = verticalPreview;
         _pacer = new CaptureFramePacer(frameRate);
         var suffix = Guid.NewGuid().ToString("N");
         _pipeLeafVideo = "pulsecast-v-" + suffix;
@@ -179,6 +185,10 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                         frame.Width,
                         frame.Height,
                         _session.Copies);
+
+                    // Milestone 2.3: portrait canvas from the same base before overlays mutate it.
+                    PublishVerticalIfEnabled(latest);
+
                     // Milestone 2.2: overlays (stub camera / image / text) on the same
                     // canvas the pipe and preview publish — receiver matches preview.
                     if (_layers is not null)
@@ -288,8 +298,50 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
     }
 
+    private void PublishVerticalIfEnabled(byte[] landscapeBase)
+    {
+        var vertical = _verticalCanvas;
+        var layers = _layers;
+        if (vertical is null || layers is null || !vertical.Enabled)
+        {
+            return;
+        }
+
+        try
+        {
+            // Copy base before landscape overlays mutate the shared compose buffer.
+            var baseCopy = (byte[])landscapeBase.Clone();
+            var portrait = VerticalCanvasCompositor.Compose(
+                baseCopy,
+                VideoWidth,
+                VideoHeight,
+                layers,
+                vertical,
+                _compositor.Telemetry);
+            if (portrait.Length == 0)
+            {
+                return;
+            }
+
+            _verticalPreview?.Publish(portrait, vertical.Width, vertical.Height);
+        }
+        catch (Exception)
+        {
+            // Vertical preview/telemetry faults must not kill the encode pipe.
+        }
+    }
+
     private void CoverPreview()
     {
+        try
+        {
+            _verticalPreview?.ShowPrivacyCover();
+        }
+        catch (Exception)
+        {
+            // Ignore vertical cover faults.
+        }
+
         var preview = _preview;
         if (preview is null)
         {
