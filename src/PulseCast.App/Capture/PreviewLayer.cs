@@ -2,13 +2,14 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// One overlay on the large preview / encode canvas. Geometry is normalized
-/// to the canvas (0–1). Device sources remain stubs until live contracts exist.
+/// to the canvas (0–1). Camera / card / virtual cam bind to plain device names (3.2);
+/// phone stays a stub until 3.3.
 /// </summary>
 public sealed class PreviewLayer
 {
     public const float MinNormalizedSize = 0.05f;
-    public const string CameraStubHonesty =
-        "Camera source deferred — placeholder layer only (no live device yet).";
+    public const string CameraWaitingHonesty =
+        "Waiting for a UVC webcam — plug one in and it appears by plain name.";
 
     private byte[]? _sourceBgra;
     private int _sourceWidth;
@@ -40,26 +41,61 @@ public sealed class PreviewLayer
     public string TextContent { get; set; } = "Text";
     public string? ImagePath { get; set; }
 
+    /// <summary>Bound MF / sim device id when a live camera or card is selected.</summary>
+    public string? BoundDeviceId { get; set; }
+
+    /// <summary>Plain mode label the device reported (e.g. 4K · 30 fps), if known.</summary>
+    public string? BoundModeLabel { get; set; }
+
+    public string BoundVendorHonesty { get; set; } = string.Empty;
+
     public byte StubB { get; set; } = 48;
     public byte StubG { get; set; } = 96;
     public byte StubR { get; set; } = 180;
 
-    public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub;
+    public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub && !IsBoundToDevice;
+
+    public bool IsBoundToDevice => !string.IsNullOrWhiteSpace(BoundDeviceId);
 
     public bool IsDeviceStub =>
-        Kind is PreviewLayerKind.CameraStub
-            or PreviewLayerKind.PhoneStub
-            or PreviewLayerKind.CaptureCardStub
-            or PreviewLayerKind.VirtualCameraStub;
+        Kind == PreviewLayerKind.PhoneStub
+        || ((Kind is PreviewLayerKind.CameraStub
+                or PreviewLayerKind.CaptureCardStub
+                or PreviewLayerKind.VirtualCameraStub)
+            && !IsBoundToDevice);
 
-    public string HonestyNote => Kind switch
+    public string HonestyNote
     {
-        PreviewLayerKind.CameraStub => CameraStubHonesty,
-        PreviewLayerKind.PhoneStub => SourceCatalog.PhoneDeferredHonesty,
-        PreviewLayerKind.CaptureCardStub => SourceCatalog.CaptureCardDeferredHonesty,
-        PreviewLayerKind.VirtualCameraStub => SourceCatalog.VirtualCameraDeferredHonesty,
-        _ => string.Empty
-    };
+        get
+        {
+            if (Kind == PreviewLayerKind.PhoneStub)
+            {
+                return SourceCatalog.PhoneDeferredHonesty;
+            }
+
+            if (IsBoundToDevice)
+            {
+                var mode = string.IsNullOrWhiteSpace(BoundModeLabel)
+                    ? "modes appear when the device reports them"
+                    : BoundModeLabel;
+                var note = $"{DisplayName} — {mode}.";
+                if (!string.IsNullOrWhiteSpace(BoundVendorHonesty))
+                {
+                    note += " " + BoundVendorHonesty;
+                }
+
+                return note;
+            }
+
+            return Kind switch
+            {
+                PreviewLayerKind.CameraStub => CameraWaitingHonesty,
+                PreviewLayerKind.CaptureCardStub => SourceCatalog.CaptureCardWaitingHonesty,
+                PreviewLayerKind.VirtualCameraStub => SourceCatalog.VirtualCameraWaitingHonesty,
+                _ => string.Empty
+            };
+        }
+    }
 
     public static PreviewLayer CreateDefault(PreviewLayerKind kind)
     {

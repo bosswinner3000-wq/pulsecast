@@ -1,9 +1,10 @@
 using PulseCast.App.Capture;
+using PulseCast.App.Capture.Camera;
 using Xunit;
 
 namespace PulseCast.App.Tests;
 
-/// <summary>Milestone 3.1: few named layouts, switch without a collection manager.</summary>
+/// <summary>Milestone 3.1/3.2: few named layouts; cameras bind when hub has devices.</summary>
 public class NamedLayoutTests
 {
     [Fact]
@@ -32,7 +33,7 @@ public class NamedLayoutTests
     }
 
     [Fact]
-    public void Apply_ScreenAndCamera_ShowsCameraPipStub()
+    public void Apply_ScreenAndCamera_ShowsCameraPip_WaitingWithoutHubDevices()
     {
         var graph = new PreviewLayerGraph();
         var session = new LayoutSession(graph);
@@ -43,12 +44,12 @@ public class NamedLayoutTests
         Assert.True(camera.Visible);
         Assert.True(camera.Width < 0.5f);
         Assert.True(camera.Height < 0.5f);
-        Assert.Contains("placeholder", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("placeholder", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.True(camera.IsDeviceStub);
+        Assert.Contains("plug in", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Apply_Camera_MakesCameraDominantStub_WithDeferredHonesty()
+    public void Apply_Camera_MakesCameraDominant_WithWaitingHonestyWhenEmpty()
     {
         var graph = new PreviewLayerGraph();
         var session = new LayoutSession(graph);
@@ -59,7 +60,22 @@ public class NamedLayoutTests
         Assert.True(camera.Visible);
         Assert.True(camera.Width >= 0.9f);
         Assert.True(camera.Height >= 0.9f);
-        Assert.Contains("deferred", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("plug in", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Apply_ScreenAndCamera_BindsDemoWebcam_WhenHubProvided()
+    {
+        var graph = new PreviewLayerGraph();
+        using var hub = CameraDeviceServices.CreateSimulatedDemoHub();
+        var session = new LayoutSession(graph, hub);
+
+        session.Apply(NamedLayoutKind.ScreenAndCamera);
+
+        var camera = Assert.Single(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub));
+        Assert.Equal("Logitech C920", camera.DisplayName);
+        Assert.False(camera.IsDeviceStub);
+        Assert.Contains("Logitech C920", session.HonestyNote, StringComparison.Ordinal);
     }
 
     [Fact]

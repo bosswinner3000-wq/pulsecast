@@ -48,7 +48,7 @@ public class MainFormPreviewLayersTests
 
                 var availability = form.Controls.Find("previewAvailabilityLabel", true).FirstOrDefault() as Label;
                 Assert.NotNull(availability);
-                Assert.Contains("placeholder", availability!.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("CAMERA", availability!.Text, StringComparison.OrdinalIgnoreCase);
             }
             catch (Exception ex)
             {
@@ -104,9 +104,10 @@ public class MainFormPreviewLayersTests
                 var honesty = form.Controls.Find("layerHonestyLabel", true).FirstOrDefault() as Label;
                 Assert.NotNull(honesty);
                 Assert.True(
-                    honesty!.Text.Contains("placeholder", StringComparison.OrdinalIgnoreCase)
-                    || honesty.Text.Contains("deferred", StringComparison.OrdinalIgnoreCase),
-                    "Camera stub honesty should mention placeholder or deferred.");
+                    honesty!.Text.Contains("plug in", StringComparison.OrdinalIgnoreCase)
+                    || honesty.Text.Contains("UVC", StringComparison.OrdinalIgnoreCase)
+                    || honesty.Text.Contains("camera", StringComparison.OrdinalIgnoreCase),
+                    "Camera honesty should mention plug-in, UVC, or a device name.");
 
                 var surface = form.Controls.Find("honestPreviewSurface", true).FirstOrDefault() as HonestPreviewSurface;
                 Assert.NotNull(surface);

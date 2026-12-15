@@ -3,7 +3,7 @@ using Xunit;
 
 namespace PulseCast.App.Tests;
 
-/// <summary>Milestone 3.1: short plain source names; stubs honest when hardware is deferred.</summary>
+/// <summary>Milestone 3.1/3.2: short plain source names; phone stub; cameras live.</summary>
 public class SourceCatalogTests
 {
     [Fact]
@@ -25,16 +25,17 @@ public class SourceCatalogTests
     }
 
     [Fact]
-    public void DeferredDevices_AreMarkedStub_WithHonesty()
+    public void CameraCardVirtual_AreLive_PhoneStillDeferredStub()
     {
-        Assert.True(SourceCatalog.Get(SourceKind.YourCamera).IsStub);
-        Assert.Contains("deferred", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.False(SourceCatalog.Get(SourceKind.YourCamera).IsStub);
+        Assert.Contains("UVC", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
 
         Assert.True(SourceCatalog.Get(SourceKind.YourPhone).IsStub);
         Assert.Contains("deferred", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);
 
-        Assert.True(SourceCatalog.Get(SourceKind.CaptureCard).IsStub);
-        Assert.True(SourceCatalog.Get(SourceKind.VirtualCamera).IsStub);
+        Assert.False(SourceCatalog.Get(SourceKind.CaptureCard).IsStub);
+        Assert.Contains("vendor", SourceCatalog.Get(SourceKind.CaptureCard).HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.False(SourceCatalog.Get(SourceKind.VirtualCamera).IsStub);
     }
 
     [Fact]

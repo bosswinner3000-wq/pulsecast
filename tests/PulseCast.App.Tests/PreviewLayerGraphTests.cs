@@ -19,14 +19,14 @@ public class PreviewLayerGraphTests
     }
 
     [Fact]
-    public void AddFromCatalog_CameraIsStubPlaceholder_WithDefaultPiPRect()
+    public void AddFromCatalog_CameraWaitsForDevice_WithDefaultPiPRect()
     {
         var graph = new PreviewLayerGraph();
         var layer = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
 
         Assert.Equal(PreviewLayerKind.CameraStub, layer.Kind);
         Assert.True(layer.IsCameraStub);
-        Assert.Contains("deferred", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("plug in", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.True(layer.Visible);
         Assert.InRange(layer.X, 0f, 1f);
         Assert.InRange(layer.Y, 0f, 1f);

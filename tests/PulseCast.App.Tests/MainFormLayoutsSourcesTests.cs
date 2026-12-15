@@ -147,11 +147,17 @@ public class MainFormLayoutsSourcesTests
 
                 var honesty = form.Controls.Find("layoutHonestyLabel", true).FirstOrDefault() as Label;
                 Assert.NotNull(honesty);
-                Assert.Contains("placeholder", honesty!.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.True(
+                    honesty!.Text.Contains("plug in", StringComparison.OrdinalIgnoreCase)
+                    || honesty.Text.Contains("camera", StringComparison.OrdinalIgnoreCase),
+                    "Screen-and-camera honesty should mention camera or plug-in.");
 
                 layoutBox.SelectedIndex = 2; // Camera
                 Application.DoEvents();
-                Assert.Contains("deferred", honesty.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.True(
+                    honesty.Text.Contains("plug in", StringComparison.OrdinalIgnoreCase)
+                    || honesty.Text.Contains("Camera", StringComparison.OrdinalIgnoreCase),
+                    "Camera layout honesty should mention plug-in or camera name.");
             }
             catch (Exception ex)
             {

@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
 using PulseCast.App.Capture;
+using PulseCast.App.Capture.Camera;
 
 namespace PulseCast.App.UI;
 
@@ -11,6 +12,7 @@ namespace PulseCast.App.UI;
 public sealed class LayerInspectorPanel : Panel
 {
     private readonly PreviewLayerGraph _graph;
+    private readonly CameraDeviceHub? _cameras;
     private readonly ListBox _list = new();
     private readonly ComboBox _addBox = new();
     private readonly Button _addButton = new();
@@ -29,9 +31,10 @@ public sealed class LayerInspectorPanel : Panel
     private readonly Label _titleLabel = new();
     private bool _suppressUi;
 
-    public LayerInspectorPanel(PreviewLayerGraph graph)
+    public LayerInspectorPanel(PreviewLayerGraph graph, CameraDeviceHub? cameras = null)
     {
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
+        _cameras = cameras;
         Name = "layerInspectorPanel";
         Tag = "surface";
         Padding = new Padding(12);
@@ -132,7 +135,13 @@ public sealed class LayerInspectorPanel : Panel
         {
             if (_addBox.SelectedItem is SourceCatalog.Entry entry)
             {
-                _graph.AddFromSource(entry.Kind);
+                var layer = _graph.AddFromSource(entry.Kind);
+                if (_cameras is not null
+                    && CameraLayerBinder.KindForLayer(layer.Kind) is { } deviceKind)
+                {
+                    CameraLayerBinder.TryBindFromHub(layer, _cameras, deviceKind);
+                    _graph.NotifyMutated();
+                }
             }
         };
         addRow.Controls.Add(_addBox, 0, 0);
@@ -326,7 +335,8 @@ public sealed class LayerInspectorPanel : Panel
         _honestyLabel.Dock = DockStyle.Fill;
         _honestyLabel.AutoEllipsis = true;
         _honestyLabel.Tag = "muted";
-        _honestyLabel.Text = "No Studio Mode. Camera and phone stay placeholders until devices land.";
+        _honestyLabel.Text =
+            "No Studio Mode. Cameras and cards appear by plain name; phone stays a placeholder until 3.3.";
 
         layout.Controls.Add(_titleLabel, 0, 0);
         layout.Controls.Add(addRow, 0, 1);

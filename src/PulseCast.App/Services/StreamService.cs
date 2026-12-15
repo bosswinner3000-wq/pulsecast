@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using PulseCast.App.Capture;
+using PulseCast.App.Capture.Camera;
 using PulseCast.App.Models;
 using PulseCast.App.Validation;
 
@@ -43,8 +44,11 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Shared latest composed frame for the large honest preview (Milestone 2.1).</summary>
     public PreviewFrameSlot Preview { get; } = new();
 
-    /// <summary>Short overlay graph for Milestone 2.2 (stub camera / image / text).</summary>
+    /// <summary>Short overlay graph for Milestone 2.2+ (camera / image / text / card).</summary>
     public PreviewLayerGraph Layers { get; } = new();
+
+    /// <summary>UVC webcam / capture card / virtual cam hub (Milestone 3.2).</summary>
+    public CameraDeviceHub Cameras { get; }
 
     public LayoutSession Layouts { get; }
 
@@ -60,9 +64,15 @@ public sealed class StreamService : IAsyncDisposable
     }
 
     public StreamService(Func<ProcessStartInfo, Process> processFactory)
+        : this(processFactory, CameraDeviceServices.CreateDefaultHub())
+    {
+    }
+
+    public StreamService(Func<ProcessStartInfo, Process> processFactory, CameraDeviceHub cameras)
     {
         _processFactory = processFactory ?? throw new ArgumentNullException(nameof(processFactory));
-        Layouts = new LayoutSession(Layers);
+        Cameras = cameras ?? throw new ArgumentNullException(nameof(cameras));
+        Layouts = new LayoutSession(Layers, Cameras);
         _progressParser.ProgressUpdated += snapshot =>
         {
             LastProgress = snapshot;
@@ -424,6 +434,8 @@ public sealed class StreamService : IAsyncDisposable
         }
 
         _sessionCts?.Dispose();
+        Layouts.DetachCameras();
+        Cameras.Dispose();
         _gate.Dispose();
     }
 

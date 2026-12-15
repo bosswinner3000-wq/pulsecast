@@ -1,8 +1,8 @@
 namespace PulseCast.App.Capture;
 
 /// <summary>
-/// Short add-source list with plain names. Hardware that is not wired yet is an
-/// honest stub (camera / phone / card / virtual cam), not a fake live device.
+/// Short add-source list with plain names. Camera / capture card / virtual cam
+/// use the live UVC device contract (3.2). Phone stays an honest stub until 3.3.
 /// </summary>
 public static class SourceCatalog
 {
@@ -31,17 +31,24 @@ public static class SourceCatalog
         public override string ToString() => DisplayName;
     }
 
-    public const string CameraDeferredHonesty =
-        "Your camera is deferred — placeholder only until the live device contract lands (3.2).";
+    public const string CameraLiveHonesty =
+        "Your camera lists UVC webcams by plain name; modes are only what the device reports.";
 
     public const string PhoneDeferredHonesty =
         "Your phone is deferred — placeholder only until phone-as-a-source (3.3).";
 
-    public const string CaptureCardDeferredHonesty =
-        "Capture card is deferred — placeholder only until UVC device support (3.2).";
+    public const string CaptureCardLiveHonesty =
+        "Capture card lists UVC HDMI dongles by plain name. Vendor-proprietary (non-UVC) cards "
+        + "may still need the vendor driver — PulseCast uses them once Windows lists them.";
 
-    public const string VirtualCameraDeferredHonesty =
-        "Virtual camera is deferred — placeholder only until input support (3.2).";
+    public const string VirtualCameraLiveHonesty =
+        "Virtual camera inputs appear by plain name when Windows lists them.";
+
+    public const string CaptureCardWaitingHonesty =
+        "Waiting for a UVC capture card — plug one in and it appears by plain name.";
+
+    public const string VirtualCameraWaitingHonesty =
+        "Waiting for a virtual camera — it appears by plain name when Windows lists it.";
 
     public static readonly IReadOnlyList<Entry> Entries = new[]
     {
@@ -49,14 +56,14 @@ public static class SourceCatalog
             honestyNote: "Live when you pick a display in Settings."),
         new Entry(SourceKind.Window, "Window", isStub: false, isBaseCapture: true,
             honestyNote: "Live when you pick a window in Settings."),
-        new Entry(SourceKind.YourCamera, "Your camera", isStub: true, isBaseCapture: false,
-            honestyNote: CameraDeferredHonesty),
+        new Entry(SourceKind.YourCamera, "Your camera", isStub: false, isBaseCapture: false,
+            honestyNote: CameraLiveHonesty),
         new Entry(SourceKind.YourPhone, "Your phone", isStub: true, isBaseCapture: false,
             honestyNote: PhoneDeferredHonesty),
-        new Entry(SourceKind.CaptureCard, "Capture card", isStub: true, isBaseCapture: false,
-            honestyNote: CaptureCardDeferredHonesty),
-        new Entry(SourceKind.VirtualCamera, "Virtual camera", isStub: true, isBaseCapture: false,
-            honestyNote: VirtualCameraDeferredHonesty),
+        new Entry(SourceKind.CaptureCard, "Capture card", isStub: false, isBaseCapture: false,
+            honestyNote: CaptureCardLiveHonesty),
+        new Entry(SourceKind.VirtualCamera, "Virtual camera", isStub: false, isBaseCapture: false,
+            honestyNote: VirtualCameraLiveHonesty),
         new Entry(SourceKind.Image, "Image", isStub: false, isBaseCapture: false,
             honestyNote: string.Empty),
         new Entry(SourceKind.Text, "Text", isStub: false, isBaseCapture: false,
