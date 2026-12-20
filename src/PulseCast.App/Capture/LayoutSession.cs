@@ -7,13 +7,14 @@ namespace PulseCast.App.Capture;
 public sealed class LayoutSession
 {
     private readonly PreviewLayerGraph _graph;
+    private readonly object _gate = new();
 
     public LayoutSession(PreviewLayerGraph graph)
     {
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
-        Current = NamedLayoutKind.Screen;
-        HonestyNote = ScreenHonesty;
-        StatusLine = "Layout: Screen";
+        _current = NamedLayoutKind.Screen;
+        _honestyNote = ScreenHonesty;
+        _statusLine = "Layout: Screen";
     }
 
     public const string ScreenHonesty =
@@ -25,38 +26,77 @@ public sealed class LayoutSession
     public const string CameraLayoutHonesty =
         "Layout: Camera — live camera is deferred; showing a full-frame placeholder.";
 
-    public NamedLayoutKind Current { get; private set; }
+    public NamedLayoutKind Current
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current;
+            }
+        }
+    }
 
     public string CurrentDisplayName => NamedLayoutCatalog.Get(Current).DisplayName;
 
-    public string HonestyNote { get; private set; }
+    public string HonestyNote
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _honestyNote;
+            }
+        }
+    }
 
-    public string StatusLine { get; private set; }
+    public string StatusLine
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _statusLine;
+            }
+        }
+    }
 
     public event Action? Changed;
 
+    private NamedLayoutKind _current;
+    private string _honestyNote = ScreenHonesty;
+    private string _statusLine = "Layout: Screen";
+
     public void Apply(NamedLayoutKind kind)
     {
-        Current = kind;
-        switch (kind)
+        if (kind is not NamedLayoutKind.Screen
+            and not NamedLayoutKind.ScreenAndCamera
+            and not NamedLayoutKind.Camera)
         {
-            case NamedLayoutKind.Screen:
-                HideDeviceStubs();
-                HonestyNote = ScreenHonesty;
-                StatusLine = "Layout: Screen";
-                break;
-            case NamedLayoutKind.ScreenAndCamera:
-                EnsureCamera(pip: true);
-                HonestyNote = ScreenAndCameraHonesty;
-                StatusLine = "Layout: Screen and camera";
-                break;
-            case NamedLayoutKind.Camera:
-                EnsureCamera(pip: false);
-                HonestyNote = CameraLayoutHonesty;
-                StatusLine = "Layout: Camera";
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
+
+        lock (_gate)
+        {
+            _current = kind;
+            switch (kind)
+            {
+                case NamedLayoutKind.Screen:
+                    HideDeviceStubs();
+                    _honestyNote = ScreenHonesty;
+                    _statusLine = "Layout: Screen";
+                    break;
+                case NamedLayoutKind.ScreenAndCamera:
+                    EnsureCamera(pip: true);
+                    _honestyNote = ScreenAndCameraHonesty;
+                    _statusLine = "Layout: Screen and camera";
+                    break;
+                case NamedLayoutKind.Camera:
+                    EnsureCamera(pip: false);
+                    _honestyNote = CameraLayoutHonesty;
+                    _statusLine = "Layout: Camera";
+                    break;
+            }
         }
 
         Changed?.Invoke();
@@ -83,23 +123,15 @@ public sealed class LayoutSession
 
         if (pip)
         {
-            camera.X = 0.68f;
-            camera.Y = 0.62f;
-            camera.Width = 0.28f;
-            camera.Height = 0.32f;
+            _graph.SetGeometry(camera.Id, 0.68f, 0.62f, 0.28f, 0.32f);
         }
         else
         {
-            camera.X = 0f;
-            camera.Y = 0f;
-            camera.Width = 1f;
-            camera.Height = 1f;
+            _graph.SetGeometry(camera.Id, 0f, 0f, 1f, 1f);
         }
 
-        camera.ClampGeometry();
         _graph.SetVisible(camera.Id, true);
         _graph.Select(camera.Id);
-        _graph.NotifyMutated();
     }
 
     private static bool IsDeviceStub(PreviewLayerKind kind) =>

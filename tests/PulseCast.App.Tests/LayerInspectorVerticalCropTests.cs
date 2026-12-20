@@ -94,7 +94,7 @@ public class LayerInspectorVerticalCropTests
             var addButton = form.Controls.Find("addLayerButton", true).FirstOrDefault() as Button;
             Assert.NotNull(addBox);
             Assert.NotNull(addButton);
-            addBox!.SelectedIndex = 1;
+            SelectSource(addBox!, "Image");
             addButton!.PerformClick();
             Application.DoEvents();
 
@@ -146,6 +146,20 @@ public class LayerInspectorVerticalCropTests
         }
 
         return buf;
+    }
+
+    private static void SelectSource(ComboBox addBox, string displayName)
+    {
+        for (var i = 0; i < addBox.Items.Count; i++)
+        {
+            if (string.Equals(addBox.Items[i]?.ToString(), displayName, StringComparison.Ordinal))
+            {
+                addBox.SelectedIndex = i;
+                return;
+            }
+        }
+
+        throw new InvalidOperationException("Source was not in the add list: " + displayName);
     }
 
     private static void RunSta(Action body)

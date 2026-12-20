@@ -60,4 +60,21 @@ public class SourceCatalogTests
         Assert.Contains(SourceKind.Text, addable);
         Assert.True(addable.Length <= 8);
     }
+
+    [Fact]
+    public void AddFromSource_MapsPlainNamesToStubLayers()
+    {
+        var graph = new PreviewLayerGraph();
+        var phone = graph.AddFromSource(SourceKind.YourPhone);
+        var card = graph.AddFromSource(SourceKind.CaptureCard);
+        var virt = graph.AddFromSource(SourceKind.VirtualCamera);
+
+        Assert.Equal("Your phone", phone.DisplayName);
+        Assert.Equal("Capture card", card.DisplayName);
+        Assert.Equal("Virtual camera", virt.DisplayName);
+        Assert.True(phone.IsDeviceStub);
+        Assert.Contains("deferred", phone.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Throws<ArgumentOutOfRangeException>(() => graph.AddFromSource(SourceKind.YourScreen));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SourceCatalog.ToLayerKind(SourceKind.Window));
+    }
 }

@@ -32,6 +32,37 @@ public class LayerOverlayCompositorTests
     }
 
     [Fact]
+    public void Apply_PhoneAndVirtualCameraStubs_BlitPlaceholderColors()
+    {
+        var canvas = Solid(8, 8, 0, 0, 0);
+        var graph = new PreviewLayerGraph();
+        var phone = graph.AddFromSource(SourceKind.YourPhone);
+        phone.X = 0f;
+        phone.Y = 0f;
+        phone.Width = 0.5f;
+        phone.Height = 0.5f;
+        phone.StubB = 14;
+        phone.StubG = 15;
+        phone.StubR = 16;
+        var virt = graph.AddFromSource(SourceKind.VirtualCamera);
+        virt.X = 0.5f;
+        virt.Y = 0.5f;
+        virt.Width = 0.5f;
+        virt.Height = 0.5f;
+        virt.StubB = 24;
+        virt.StubG = 25;
+        virt.StubR = 26;
+
+        LayerOverlayCompositor.Apply(canvas, 8, 8, graph);
+
+        Assert.Equal(14, canvas[0]);
+        var i = PixelIndex(8, 7, 7);
+        Assert.Equal(24, canvas[i]);
+        Assert.Equal(25, canvas[i + 1]);
+        Assert.Equal(26, canvas[i + 2]);
+    }
+
+    [Fact]
     public void Apply_HiddenLayer_DoesNotPaint()
     {
         var canvas = Solid(4, 4, 1, 2, 3);

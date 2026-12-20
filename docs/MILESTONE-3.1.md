@@ -1,13 +1,13 @@
 # Milestone 3.1 — Layouts and sources
 
-Roadmap §3.1. Build-only branch for PulseCast Dev handoff (no PR opened by this Project).
+Roadmap §3.1. GitHub pull request into `main` on `bosswinner3000-wq/pulsecast`.
 
 ## Goal
 A few named layouts (Screen, Screen and camera, Camera) switchable without a collection manager; a short plain-name source list; show / hide / rearrange on the large preview. Camera and phone stay honest stubs until 3.2 / 3.3.
 
 ## Base
 - Branch: `feat/m31-layouts-sources`
-- Stacked on: `feat/m23-vertical-canvas` @ `7b82ece`
+- Merged with: `main` (Milestones 1.4, 1.5, 1.6, 2.1, 2.2, and 2.3 including the mock/fake CI harness)
 - GitHub SoT: `bosswinner3000-wq/pulsecast`
 
 ## Scope delivered
@@ -16,7 +16,9 @@ A few named layouts (Screen, Screen and camera, Camera) switchable without a col
 - Addable overlays exclude base capture (screen/window stay in Settings picker)
 - Device stubs: camera / phone / capture card / virtual camera with deferred honesty notes
 - `PreviewLayerGraph.MoveEarlier` / `MoveLater` — rearrange on the big preview list
+- Layout apply writes camera geometry under the graph lock; the capture pump paints from `SnapshotVisiblePaint`
 - UI: layout combo beside PREVIEW; SOURCES card with Up/Down; layout honesty line under the preview
+- Fake WGC sources and stub FFmpeg so Windows CI can exercise layout switches, source stubs, privacy cover, and portrait canvas interaction without a Dell
 
 ## Explicit honesty / deferrals
 - **Your camera** — stub/placeholder until live UVC contract (3.2)
@@ -24,17 +26,23 @@ A few named layouts (Screen, Screen and camera, Camera) switchable without a col
 - **Capture card / virtual camera** — stubs until 3.2 device support
 - **Your screen / Window** — live via existing WGC picker in Settings (not fake overlay tiles)
 - **Studio Mode / collection manager** — not present
-- Live receiver / Dell soak — **PulseCast Dev** owns evidence
+- **Layouts and sources** — session state only; they are not written to `pulsecast.json`
+- **Screen layout** — hides device stubs (camera / phone / card / virtual camera) and leaves Image / Text
+- Live camera, phone ingest, Dell soak, real GPU encode — **PulseCast Dev** owns evidence. Mocks cannot replace those.
 
 ## Acceptance matrix
 
 | Criterion | Status | Evidence |
 | --- | --- | --- |
-| ≥2 named layouts, no collection manager | **PASS** (local unit) | `NamedLayoutTests`, `MainFormLayoutsSourcesTests` |
-| Plain source names (short list) | **PASS** (local unit) | `SourceCatalogTests` |
-| Show / hide / rearrange on preview | **PASS** (local unit) | Existing hide + `PreviewLayerReorderTests` + Up/Down UI |
-| Camera / phone honesty when deferred | **PASS** | Stub notes + layout honesty labels |
-| Live soak / receiver | **NOT RUN** | Dev ownership |
+| ≥2 named layouts, no collection manager | Unit / STA | `NamedLayoutTests`, `MainFormLayoutsSourcesTests` |
+| Plain source names (short list) | Unit / STA | `SourceCatalogTests`, `MainFormLayoutsSourcesTests` |
+| Show / hide / rearrange on preview | STA | Inspector Up/Down/Show wiring in `MainFormLayoutsSourcesTests` |
+| Camera / phone honesty when deferred | Unit / STA | Stub notes + layout honesty labels |
+| Layout switch on fake capture + stub FFmpeg | Windows CI mocks | `FakeCaptureLayoutPipelineTests`, `StreamServiceLayoutIntegrationTests` |
+| Privacy cover survives layout switch | STA / pipe mocks | `MainFormLayoutsSourcesTests`, layout pipeline tests |
+| Vertical crop/placement independent of named layout | Pipe mocks | `FakeCaptureLayoutPipelineTests`, `StreamServiceLayoutIntegrationTests` |
+| Layouts/sources not persisted | Unit | `LayoutPersistenceTests` |
+| Live camera / phone / Dell soak | **NOT RUN** | Dev ownership; deferred to 3.2 / 3.3 |
 
 ## How to run unit tests
 ```powershell

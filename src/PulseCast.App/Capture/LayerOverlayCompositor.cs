@@ -27,22 +27,23 @@ public static class LayerOverlayCompositor
             throw new ArgumentOutOfRangeException(nameof(canvasWidth));
         }
 
-        var layers = graph.SnapshotVisible();
-        foreach (var layer in layers)
+        var layers = graph.SnapshotVisiblePaint();
+        foreach (var paint in layers)
         {
             BlitLayer(
                 canvas,
                 canvasWidth,
                 canvasHeight,
-                layer,
-                layer.X,
-                layer.Y,
-                layer.Width,
-                layer.Height,
-                layer.CropLeft,
-                layer.CropTop,
-                layer.CropRight,
-                layer.CropBottom);
+                paint.Layer,
+                paint.X,
+                paint.Y,
+                paint.Width,
+                paint.Height,
+                paint.Opacity,
+                paint.CropLeft,
+                paint.CropTop,
+                paint.CropRight,
+                paint.CropBottom);
         }
     }
 
@@ -77,19 +78,20 @@ public static class LayerOverlayCompositor
             throw new ArgumentOutOfRangeException(nameof(canvasWidth));
         }
 
-        var layers = graph.SnapshotVisible();
-        foreach (var layer in layers)
+        var layers = graph.SnapshotVisiblePaint();
+        foreach (var paint in layers)
         {
-            var placement = vertical.EnsurePlacement(layer);
+            var placement = vertical.EnsurePlacement(paint.Layer);
             BlitLayer(
                 canvas,
                 canvasWidth,
                 canvasHeight,
-                layer,
+                paint.Layer,
                 placement.X,
                 placement.Y,
                 placement.Width,
                 placement.Height,
+                paint.Opacity,
                 placement.CropLeft,
                 placement.CropTop,
                 placement.CropRight,
@@ -106,6 +108,7 @@ public static class LayerOverlayCompositor
         float y,
         float width,
         float height,
+        float opacity,
         float cropLeft,
         float cropTop,
         float cropRight,
@@ -132,7 +135,7 @@ public static class LayerOverlayCompositor
             return;
         }
 
-        var opacity = Math.Clamp(layer.Opacity, 0f, 1f);
+        opacity = Math.Clamp(opacity, 0f, 1f);
         if (opacity <= 0f)
         {
             return;

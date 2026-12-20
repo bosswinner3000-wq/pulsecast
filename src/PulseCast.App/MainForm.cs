@@ -79,7 +79,6 @@ public class MainForm : Form
     private Label _verticalHonestyLabel = null!;
     private ComboBox _layoutBox = null!;
     private Label _layoutHonestyLabel = null!;
-    private bool _suppressLayoutUi;
     private GraphicsCaptureItem? _selectedCaptureItem;
     private string? _selectedCaptureName;
     private bool _isLightTheme;
@@ -619,6 +618,9 @@ public class MainForm : Form
         _layoutHonestyLabel.Dock = DockStyle.Fill;
         _layoutHonestyLabel.AutoSize = true;
         _layoutHonestyLabel.Margin = new Padding(0, 6, 0, 0);
+        _layoutHonestyLabel.AccessibleName = "Layout honesty";
+        _layoutHonestyLabel.AccessibleDescription =
+            "States which named layout is active and that camera remains a placeholder until a live device is wired.";
 
         _verticalHonestyLabel = CreateLabel(string.Empty, "muted", 8F, bold: false);
         _verticalHonestyLabel.Name = "verticalCanvasHonestyLabel";
@@ -656,7 +658,7 @@ public class MainForm : Form
 
     private void OnLayoutSelectionChanged(object? sender, EventArgs e)
     {
-        if (_suppressLayoutUi || _layoutBox.SelectedItem is not NamedLayoutCatalog.Entry entry)
+        if (_layoutBox.SelectedItem is not NamedLayoutCatalog.Entry entry)
         {
             return;
         }

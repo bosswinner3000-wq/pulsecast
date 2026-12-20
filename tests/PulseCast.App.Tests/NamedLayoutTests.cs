@@ -27,7 +27,7 @@ public class NamedLayoutTests
 
         Assert.Equal(NamedLayoutKind.Screen, session.Current);
         Assert.Equal("Screen", session.CurrentDisplayName);
-        Assert.Empty(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub && l.Visible));
+        Assert.DoesNotContain(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub && l.Visible);
         Assert.DoesNotContain("collection", session.StatusLine, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -39,7 +39,7 @@ public class NamedLayoutTests
 
         session.Apply(NamedLayoutKind.ScreenAndCamera);
 
-        var camera = Assert.Single(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub));
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
         Assert.True(camera.Visible);
         Assert.True(camera.Width < 0.5f);
         Assert.True(camera.Height < 0.5f);
@@ -55,7 +55,7 @@ public class NamedLayoutTests
 
         session.Apply(NamedLayoutKind.Camera);
 
-        var camera = Assert.Single(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub));
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
         Assert.True(camera.Visible);
         Assert.True(camera.Width >= 0.9f);
         Assert.True(camera.Height >= 0.9f);
@@ -75,5 +75,45 @@ public class NamedLayoutTests
 
         Assert.Contains(graph.Layers, l => l.Id == text.Id);
         Assert.Equal(NamedLayoutKind.Camera, session.Current);
+    }
+
+    [Fact]
+    public void Apply_Screen_HidesPhoneAndCardStubs_KeepsImageAndText()
+    {
+        var graph = new PreviewLayerGraph();
+        var phone = graph.AddFromSource(SourceKind.YourPhone);
+        var card = graph.AddFromSource(SourceKind.CaptureCard);
+        var image = graph.AddFromCatalog(PreviewLayerKind.Image);
+        var session = new LayoutSession(graph);
+
+        session.Apply(NamedLayoutKind.Screen);
+
+        Assert.False(phone.Visible);
+        Assert.False(card.Visible);
+        Assert.True(image.Visible);
+        Assert.Contains("No collection manager", session.HonestyNote, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Apply_UnknownLayout_Throws()
+    {
+        var session = new LayoutSession(new PreviewLayerGraph());
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.Apply((NamedLayoutKind)99));
+        Assert.Equal(NamedLayoutKind.Screen, session.Current);
+    }
+
+    [Fact]
+    public void SnapshotVisiblePaint_CopiesGeometryUsedByLayoutSwitch()
+    {
+        var graph = new PreviewLayerGraph();
+        var session = new LayoutSession(graph);
+        session.Apply(NamedLayoutKind.ScreenAndCamera);
+        var pip = Assert.Single(graph.SnapshotVisiblePaint());
+        Assert.True(pip.Width < 0.5f);
+
+        session.Apply(NamedLayoutKind.Camera);
+        var full = Assert.Single(graph.SnapshotVisiblePaint());
+        Assert.True(full.Width >= 0.9f);
+        Assert.Equal(pip.Layer.Id, full.Layer.Id);
     }
 }

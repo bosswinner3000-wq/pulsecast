@@ -159,6 +159,8 @@ public sealed class LayerInspectorPanel : Panel
         _addBox.FlatStyle = FlatStyle.Flat;
         _addBox.Tag = "input";
         _addBox.AccessibleName = "Add source";
+        _addBox.AccessibleDescription =
+            "Choose a plain-name source. Your screen and Window stay in Settings; camera, phone, capture card, and virtual camera are placeholders.";
         foreach (var entry in SourceCatalog.Addable)
         {
             _addBox.Items.Add(entry);
@@ -187,7 +189,8 @@ public sealed class LayerInspectorPanel : Panel
         _list.Dock = DockStyle.Fill;
         _list.IntegralHeight = false;
         _list.Tag = "input";
-        _list.AccessibleName = "Layer list";
+        _list.AccessibleName = "Source list";
+        _list.AccessibleDescription = "Show, hide, or rearrange sources on the large preview. No collection manager.";
         _list.SelectedIndexChanged += (_, _) =>
         {
             if (_suppressUi || _list.SelectedItem is not LayerItem item)
@@ -240,6 +243,7 @@ public sealed class LayerInspectorPanel : Panel
         _moveUpButton.FlatStyle = FlatStyle.Flat;
         _moveUpButton.Tag = "secondary";
         _moveUpButton.AccessibleName = "Move source up";
+        _moveUpButton.AccessibleDescription = "Move the selected source earlier in the preview list.";
         _moveUpButton.Click += (_, _) =>
         {
             if (_graph.Selected is not null)
@@ -253,6 +257,7 @@ public sealed class LayerInspectorPanel : Panel
         _moveDownButton.FlatStyle = FlatStyle.Flat;
         _moveDownButton.Tag = "secondary";
         _moveDownButton.AccessibleName = "Move source down";
+        _moveDownButton.AccessibleDescription = "Move the selected source later in the preview list so it paints on top.";
         _moveDownButton.Click += (_, _) =>
         {
             if (_graph.Selected is not null)
