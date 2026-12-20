@@ -148,8 +148,9 @@ public class MockHardwareOverlayPortraitTests
     }
 
     [Fact(Timeout = 20000)]
-    public void VerticalCompose_1080p30_LogsMeanAndP95Milliseconds()
+    public async Task VerticalCompose_1080p30_LogsMeanAndP95Milliseconds()
     {
+        await Task.Yield();
         const int landscapeW = 1920;
         const int landscapeH = 1080;
         const int warmup = 5;
