@@ -58,7 +58,7 @@ public class FakeCaptureVerticalPipelineTests
             await Task.Delay(20);
         }
 
-        Assert.True(verticalPreview.TryGetLatest(out var portrait, out var pw, out var ph));
+        Assert.True(verticalPreview.TryGetLatest(out var portrait, out var pw, out var ph), "Portrait preview was not published before the wait deadline.");
         Assert.Equal(8, pw);
         Assert.Equal(16, ph);
         var corner = SyntheticFrames.PixelIndex(8, 7, 15);
@@ -101,7 +101,7 @@ public class FakeCaptureVerticalPipelineTests
             await Task.Delay(20);
         }
 
-        Assert.True(verticalPreview.TryGetLatest(out _, out _, out _));
+        Assert.True(verticalPreview.TryGetLatest(out _, out _, out _), "Portrait preview was not published before the wait deadline.");
 
         session.PrivacyOff();
         preview.ShowPrivacyCover();
@@ -112,7 +112,7 @@ public class FakeCaptureVerticalPipelineTests
         }
 
         Assert.True(preview.IsPrivacyCoverVisible);
-        Assert.True(verticalPreview.IsPrivacyCoverVisible);
+        Assert.True(verticalPreview.IsPrivacyCoverVisible, "Portrait privacy cover was not applied before the wait deadline.");
         Assert.False(preview.TryGetLatest(out _, out _, out _));
         Assert.False(verticalPreview.TryGetLatest(out _, out _, out _));
 
@@ -131,7 +131,7 @@ public class FakeCaptureVerticalPipelineTests
 
         Assert.True(preview.TryGetLatest(out var landscape, out _, out _));
         Assert.Equal(second, landscape);
-        Assert.True(verticalPreview.TryGetLatest(out var portrait, out var w, out var h));
+        Assert.True(verticalPreview.TryGetLatest(out var portrait, out var w, out var h), "Portrait preview was not republished before the wait deadline.");
         Assert.Equal(4, w);
         Assert.Equal(8, h);
         Assert.Equal(4 * 8 * 4, portrait.Length);

@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using System.IO.Pipes;
 using PulseCast.App.Capture;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
+using PulseCast.App.Tests.Fakes;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -21,7 +21,7 @@ public class StreamServiceHardwareFallbackTests
         string? firstVideoPipe = null;
         string? secondVideoPipe = null;
         string[]? secondArgs = null;
-        var clients = new List<NamedPipeClientStream>();
+        var clients = new List<Stream>();
         StreamService? service = null;
 
         try
@@ -52,8 +52,8 @@ public class StreamServiceHardwareFallbackTests
                 secondArgs = info.ArgumentList.ToArray();
                 // Pipes are already accepting. Connect before the second process
                 // starts so CompleteConnect does not sit on the 15 s pipe timeout.
-                clients.Add(ConnectPipe(config.CaptureVideoPipePath));
-                clients.Add(ConnectPipe(config.CaptureAudioPipePath));
+                clients.Add(PipeTestIo.Connect(config.CaptureVideoPipePath ?? throw new InvalidOperationException("Capture video pipe path was not published before relaunch.")));
+                clients.Add(PipeTestIo.Connect(config.CaptureAudioPipePath ?? throw new InvalidOperationException("Capture audio pipe path was not published before relaunch.")));
                 return CreateIdleProcess();
             })
             {
@@ -109,31 +109,11 @@ public class StreamServiceHardwareFallbackTests
 
             foreach (var client in clients)
             {
-                try { await client.DisposeAsync(); } catch { /* ignore */ }
+                PipeTestIo.Close(client);
             }
 
             try { Directory.Delete(stubDir, recursive: true); } catch { /* ignore */ }
         }
-    }
-
-    private static NamedPipeClientStream ConnectPipe(string? pipePath)
-    {
-        if (string.IsNullOrWhiteSpace(pipePath))
-        {
-            throw new InvalidOperationException("Capture pipe path was not published before relaunch.");
-        }
-
-        var leaf = pipePath;
-        const string prefix = @"\\.\pipe\";
-        if (leaf.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-        {
-            leaf = leaf[prefix.Length..];
-        }
-
-        var client = new NamedPipeClientStream(".", leaf, PipeDirection.In, PipeOptions.Asynchronous);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        client.ConnectAsync(cts.Token).GetAwaiter().GetResult();
-        return client;
     }
 
     private static Process CreateIdleProcess()

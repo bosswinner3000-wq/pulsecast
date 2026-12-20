@@ -140,7 +140,7 @@ public class FakeCaptureLayerPipelineTests
             await Task.Delay(20);
         }
 
-        Assert.True(preview.TryGetLatest(out var slot, out _, out _));
+        Assert.True(preview.TryGetLatest(out var slot, out _, out _), "Preview was not republished before the wait deadline.");
         Assert.Equal(second, slot);
     }
 }

@@ -168,6 +168,7 @@ public class LayerInspectorVerticalCropTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA vertical crop test timed out.");

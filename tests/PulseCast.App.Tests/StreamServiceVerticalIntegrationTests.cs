@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Pipes;
 using PulseCast.App.Capture;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
@@ -18,7 +17,7 @@ public class StreamServiceVerticalIntegrationTests
     public async Task StartAsync_FakeCapture_PublishesPortraitPreviewBesideLandscapePipe()
     {
         var stub = CreateStubFfmpeg(out var dir);
-        var clients = new List<NamedPipeClientStream>();
+        var clients = new List<Stream>();
         StreamService? service = null;
         FakeVideoCaptureSource? video = null;
         CaptureSession? session = null;
@@ -59,7 +58,7 @@ public class StreamServiceVerticalIntegrationTests
                 await Task.Delay(20);
             }
 
-            Assert.True(service.VerticalPreview.TryGetLatest(out var portrait, out var pw, out var ph));
+            Assert.True(service.VerticalPreview.TryGetLatest(out var portrait, out var pw, out var ph), "Portrait preview was not published before the wait deadline.");
             Assert.Equal(1080, pw);
             Assert.Equal(1920, ph);
             Assert.Equal(1080 * 1920 * 4, portrait.Length);
@@ -84,7 +83,7 @@ public class StreamServiceVerticalIntegrationTests
     public async Task StartAsync_VerticalDisabled_LeavesPortraitSlotIdle()
     {
         var stub = CreateStubFfmpeg(out var dir);
-        var clients = new List<NamedPipeClientStream>();
+        var clients = new List<Stream>();
         StreamService? service = null;
         FakeVideoCaptureSource? video = null;
         CaptureSession? session = null;
@@ -123,7 +122,7 @@ public class StreamServiceVerticalIntegrationTests
         CaptureFrameRate = 30
     };
 
-    private static StreamService CreateService(string stub, List<NamedPipeClientStream> clients)
+    private static StreamService CreateService(string stub, List<Stream> clients)
     {
         return new StreamService(info =>
         {
@@ -187,7 +186,7 @@ public class StreamServiceVerticalIntegrationTests
         StreamService? service,
         CaptureSession? session,
         FakeVideoCaptureSource? video,
-        List<NamedPipeClientStream> clients,
+        List<Stream> clients,
         string dir)
     {
         if (service is not null)
@@ -215,7 +214,7 @@ public class StreamServiceVerticalIntegrationTests
 
         foreach (var client in clients)
         {
-            try { await client.DisposeAsync(); } catch { /* ignore */ }
+            PipeTestIo.Close(client);
         }
 
         try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }

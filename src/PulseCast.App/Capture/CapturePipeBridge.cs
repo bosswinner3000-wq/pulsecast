@@ -145,16 +145,45 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     public async Task StopAsync()
     {
         try { _cts?.Cancel(); } catch { /* ignore */ }
-        if (_videoTask is not null) { try { await _videoTask.ConfigureAwait(false); } catch { /* ignore */ } }
-        if (_audioTask is not null) { try { await _audioTask.ConfigureAwait(false); } catch { /* ignore */ } }
-        if (_videoPipe is not null) { try { await _videoPipe.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ } }
-        if (_audioPipe is not null) { try { await _audioPipe.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ } }
+
+        // Dispose the servers before waiting on the pumps. On Windows, named-pipe
+        // WaitForConnectionAsync and WriteAsync are not reliably unblocked by
+        // cancellation alone, and the audio pipe usually has no client in tests.
+        var videoPipe = _videoPipe;
+        var audioPipe = _audioPipe;
+        if (videoPipe is not null) { try { videoPipe.Dispose(); } catch { /* ignore */ } }
+        if (audioPipe is not null) { try { audioPipe.Dispose(); } catch { /* ignore */ } }
+
+        await AwaitPumpAsync(_videoTask).ConfigureAwait(false);
+        await AwaitPumpAsync(_audioTask).ConfigureAwait(false);
+
         _videoPipe = null;
         _audioPipe = null;
-        _cts?.Dispose();
+        try { _cts?.Dispose(); } catch { /* ignore */ }
         _cts = null;
         _videoTask = null;
         _audioTask = null;
+    }
+
+    private static async Task AwaitPumpAsync(Task? task)
+    {
+        if (task is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var finished = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(3))).ConfigureAwait(false);
+            if (finished == task)
+            {
+                await task.ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // Pump faults must not block teardown.
+        }
     }
 
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
@@ -238,6 +267,14 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 break;
             }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+            catch (InvalidOperationException)
+            {
+                break;
+            }
         }
     }
 
@@ -270,6 +307,14 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 break;
             }
             catch (IOException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+            catch (InvalidOperationException)
             {
                 break;
             }

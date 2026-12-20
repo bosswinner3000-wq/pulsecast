@@ -1,5 +1,5 @@
-using System.IO.Pipes;
 using PulseCast.App.Capture;
+using PulseCast.App.Tests.Fakes;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -26,17 +26,12 @@ public class CapturePipeBridgePreviewTests
 
         const string prefix = @"\\.\pipe\";
         Assert.StartsWith(prefix, bridge.VideoPipePath);
-        using var client = new NamedPipeClientStream(
-            ".",
-            bridge.VideoPipePath[prefix.Length..],
-            PipeDirection.In,
-            PipeOptions.Asynchronous);
-        await client.ConnectAsync(5_000);
+        using var client = PipeTestIo.Connect(bridge.VideoPipePath);
 
         var expectedLength = 4 * 2 * 4;
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 1, 1, Solid(4, 2, 9, 8, 7))));
         var first = new byte[expectedLength];
-        var firstRead = await ReadExactAsync(client, first, TimeSpan.FromSeconds(3));
+        var firstRead = await PipeTestIo.ReadExactAsync(client, first, TimeSpan.FromSeconds(3));
         Assert.Equal(expectedLength, firstRead);
         Assert.Equal(9, first[0]);
         Assert.True(throws >= 1);
@@ -49,7 +44,7 @@ public class CapturePipeBridgePreviewTests
         session.Privacy.EnableCapture();
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 2, 1, Solid(4, 2, 4, 5, 6))));
         var second = new byte[expectedLength];
-        var secondRead = await ReadExactAsync(client, second, TimeSpan.FromSeconds(3));
+        var secondRead = await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(3));
         Assert.Equal(expectedLength, secondRead);
         Assert.Equal(4, second[0]);
         Assert.Equal(5, second[1]);
@@ -68,30 +63,5 @@ public class CapturePipeBridgePreviewTests
         }
 
         return buf;
-    }
-
-    private static async Task<int> ReadExactAsync(Stream stream, byte[] buffer, TimeSpan timeout)
-    {
-        using var cts = new CancellationTokenSource(timeout);
-        var offset = 0;
-        try
-        {
-            while (offset < buffer.Length)
-            {
-                var n = await stream.ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), cts.Token);
-                if (n == 0)
-                {
-                    break;
-                }
-
-                offset += n;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Caller asserts a short read.
-        }
-
-        return offset;
     }
 }

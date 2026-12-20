@@ -257,8 +257,27 @@ public class CapturePipeBridgeVerticalTests
         }
 
         Assert.True(preview.IsPrivacyCoverVisible);
-        Assert.True(verticalPreview.IsPrivacyCoverVisible);
+        Assert.True(verticalPreview.IsPrivacyCoverVisible, "Portrait privacy cover was not applied before the wait deadline.");
         Assert.False(verticalPreview.TryGetLatest(out _, out _, out _));
+    }
+
+    [Fact]
+    public async Task StopAsync_CompletesWhenAudioClientNeverConnects()
+    {
+        await using var session = new CaptureSession(null, null, null);
+        session.Privacy.EnableCapture();
+
+        await using var bridge = new CapturePipeBridge(session, 8, 4, frameRate: 1);
+        bridge.BeginAccept();
+        using var client = PipeTestIo.Connect(bridge.VideoPipePath);
+        Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(8, 4, 1, 1, SyntheticFrames.Solid(8, 4, 5, 6, 7))));
+        var frame = new byte[8 * 4 * 4];
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+
+        var stop = bridge.StopAsync();
+        var finished = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.True(ReferenceEquals(finished, stop), "CapturePipeBridge.StopAsync hung with no audio client connected.");
+        await stop;
     }
 
     [Fact]
