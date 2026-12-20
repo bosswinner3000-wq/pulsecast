@@ -81,7 +81,10 @@ public class CapturePipeBridgeVerticalTests
         Assert.True(verticalPreview.TryGetLatest(out var portrait, out var pw, out var ph));
         Assert.Equal(18, pw);
         Assert.Equal(32, ph);
-        Assert.NotEqual(pipe.Length, portrait.Length);
+        Assert.NotEqual(lw, pw);
+        Assert.NotEqual(lh, ph);
+        Assert.True(pw < ph);
+        Assert.True(lw > lh);
     }
 
     [Fact]

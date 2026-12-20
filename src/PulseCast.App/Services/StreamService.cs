@@ -549,8 +549,6 @@ public sealed class StreamService : IAsyncDisposable
         var owns = _ownsCaptureSession;
         _captureSession = null;
         _ownsCaptureSession = false;
-        Preview.ResetIdle();
-        VerticalPreview.ResetIdle();
 
         if (session is not null)
         {
@@ -571,10 +569,15 @@ public sealed class StreamService : IAsyncDisposable
             }
         }
 
+        // Stop the pump before clearing slots so a late compose cannot republish
+        // after ResetIdle (privacy cover is cleared by ResetIdle).
         if (bridge is not null)
         {
             try { await bridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         }
+
+        Preview.ResetIdle();
+        VerticalPreview.ResetIdle();
 
         if (session is not null)
         {
