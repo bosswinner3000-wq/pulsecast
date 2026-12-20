@@ -16,7 +16,7 @@ public class CapturePipeBridgePreviewTests
         var throws = 0;
         preview.Changed += () =>
         {
-            throws++;
+            Interlocked.Increment(ref throws);
             throw new InvalidOperationException("preview fault");
         };
 
@@ -34,17 +34,22 @@ public class CapturePipeBridgePreviewTests
         var firstRead = await PipeTestIo.ReadExactAsync(client, first, TimeSpan.FromSeconds(3));
         Assert.Equal(expectedLength, firstRead);
         Assert.Equal(9, first[0]);
-        Assert.True(throws >= 1);
+        Assert.True(Volatile.Read(ref throws) >= 1);
 
         session.Privacy.PrivacyOff(session.VideoQueue);
-        var throwsAfterCover = throws;
+        var throwsAfterCover = Volatile.Read(ref throws);
+        var scratch = new byte[expectedLength];
         var coverDeadline = DateTime.UtcNow.AddSeconds(2);
-        while (DateTime.UtcNow < coverDeadline && throws <= throwsAfterCover)
+        while (DateTime.UtcNow < coverDeadline && Volatile.Read(ref throws) <= throwsAfterCover)
         {
-            await Task.Delay(20);
+            // The pump republishes the last frame on the 1 fps clock. If that write
+            // is waiting for a reader, the pump cannot observe Privacy off until the
+            // client drains the pipe.
+            await PipeTestIo.ReadExactAsync(client, scratch, TimeSpan.FromMilliseconds(40));
         }
 
-        Assert.True(throws > throwsAfterCover, "Privacy cover should notify the preview sink.");
+        Assert.True(Volatile.Read(ref throws) > throwsAfterCover, "Privacy cover should notify the preview sink.");
+        await PipeTestIo.ReadExactAsync(client, scratch, TimeSpan.FromMilliseconds(50));
 
         session.Privacy.EnableCapture();
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 2, 1, Solid(4, 2, 4, 5, 6))));
