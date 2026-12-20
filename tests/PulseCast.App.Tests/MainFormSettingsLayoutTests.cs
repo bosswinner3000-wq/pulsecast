@@ -24,6 +24,7 @@ public class MainFormSettingsLayoutTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.WindowState = FormWindowState.Normal;
