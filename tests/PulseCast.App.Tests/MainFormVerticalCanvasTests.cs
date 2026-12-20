@@ -58,7 +58,11 @@ public class MainFormVerticalCanvasTests
             Assert.NotNull(honesty);
             Assert.True(honesty!.Visible);
             Assert.Contains("5.2", honesty.Text, StringComparison.Ordinal);
-            Assert.Contains("landscape", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("preview only", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("not wired yet", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("preview/record", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("portrait", toggle.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("beside the large preview", toggle.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
 
             toggle.Checked = false;
             Application.DoEvents();
@@ -81,7 +85,11 @@ public class MainFormVerticalCanvasTests
                 Size = new Size(640, 360)
             };
             surface.CreateControl();
+            verticalSlot.Publish(new byte[8 * 16 * 4], 8, 16);
+            Assert.True(verticalSlot.TryGetLatest(out _, out _, out _));
+
             surface.SetShowVertical(true);
+            Assert.False(verticalSlot.TryGetLatest(out _, out _, out _));
 
             Assert.True(surface.ShowsVerticalCanvas);
             Assert.True(vertical.Enabled);

@@ -96,6 +96,8 @@ public sealed class HonestPreviewSurface : Panel
         _dragging = false;
         _dragLayer = null;
         _dragPlacement = null;
+        // Drop any previous portrait frame so toggling Vertical cannot flash a stale canvas.
+        _verticalSlot.ResetIdle();
         RefreshFromSlot();
     }
 

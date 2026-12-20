@@ -122,10 +122,45 @@ public class VerticalCanvasTests
     }
 
     [Fact]
-    public void HonestyCopy_NamesDualDestinationAndLandscapeRecording()
+    public void CopyCrop_ReturnsConsistentSnapshotUnderConcurrentWrites()
     {
+        var canvas = new VerticalCanvas();
+        canvas.SetCrop(0.1f, 0.2f, 0.1f, 0.2f);
+        var faults = 0;
+        Parallel.For(0, 200, i =>
+        {
+            if (i % 2 == 0)
+            {
+                canvas.SetCrop(0.15f, 0.05f, 0.15f, 0.05f);
+            }
+            else
+            {
+                canvas.CopyCrop(out var left, out var top, out var right, out var bottom);
+                if (left < 0f || top < 0f || right < 0f || bottom < 0f
+                    || left + right >= 0.95f || top + bottom >= 0.95f)
+                {
+                    Interlocked.Increment(ref faults);
+                }
+            }
+        });
+
+        Assert.Equal(0, faults);
+        canvas.CopyCrop(out var cropLeft, out var cropTop, out var cropRight, out var cropBottom);
+        Assert.Equal(canvas.CropLeft, cropLeft);
+        Assert.Equal(canvas.CropTop, cropTop);
+        Assert.Equal(canvas.CropRight, cropRight);
+        Assert.Equal(canvas.CropBottom, cropBottom);
+    }
+
+    [Fact]
+    public void HonestyCopy_StatesPreviewOnlyForRecordingAndDualDestination()
+    {
+        Assert.Contains("preview only", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("preview only", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("5.2", VerticalCanvas.DualDestinationHonesty, StringComparison.Ordinal);
-        Assert.Contains("landscape", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not wired yet", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not wired yet", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("preview/record", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("not merged", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
     }
 }

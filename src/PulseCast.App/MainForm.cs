@@ -39,6 +39,8 @@ public class MainForm : Form
 
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
     private readonly StreamService _streamService = new();
+
+    internal StreamService SessionService => _streamService;
     private readonly TableLayoutPanel _root = new();
     private readonly Button _themeButton = new();
     private readonly Label _sessionStatus = new();
@@ -547,7 +549,7 @@ public class MainForm : Form
             Tag = "muted",
             AccessibleName = "Vertical canvas",
             AccessibleDescription =
-                "Show the portrait second canvas beside the large preview. Not Studio Mode."
+                "Switch the large preview to the portrait canvas. Not Studio Mode."
         };
         _verticalToggle.CheckedChanged += OnVerticalToggleChanged;
 
@@ -606,6 +608,7 @@ public class MainForm : Form
     {
         var on = _verticalToggle.Checked;
         _previewSurface.SetShowVertical(on);
+        _layerInspector?.SetEditVertical(on);
         _verticalHonestyLabel.Visible = on;
         if (on)
         {
@@ -653,7 +656,7 @@ public class MainForm : Form
         var card = CreateCardPanel();
         card.Name = "layersCard";
         card.AutoScroll = true;
-        _layerInspector = new LayerInspectorPanel(_streamService.Layers)
+        _layerInspector = new LayerInspectorPanel(_streamService.Layers, _streamService.Vertical)
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(0)
