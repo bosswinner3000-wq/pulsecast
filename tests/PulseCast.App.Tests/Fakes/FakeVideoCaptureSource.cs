@@ -36,6 +36,32 @@ internal sealed class FakeVideoCaptureSource : IVideoCaptureSource
         _interval = interval ?? TimeSpan.FromMilliseconds(15);
     }
 
+    public FakeVideoCaptureSource(
+        int width,
+        int height,
+        byte[] frame,
+        TimeSpan? interval = null,
+        string displayName = "Fake display")
+    {
+        if (width <= 0 || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width));
+        }
+
+        ArgumentNullException.ThrowIfNull(frame);
+        var expected = checked(width * height * 4);
+        if (frame.Length < expected)
+        {
+            throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(frame));
+        }
+
+        Width = width;
+        Height = height;
+        DisplayName = displayName;
+        _frame = frame.AsSpan(0, expected).ToArray();
+        _interval = interval ?? TimeSpan.FromMilliseconds(15);
+    }
+
     public string DisplayName { get; }
     public int Width { get; }
     public int Height { get; }
