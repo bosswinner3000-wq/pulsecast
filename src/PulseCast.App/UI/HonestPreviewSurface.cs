@@ -22,7 +22,7 @@ public sealed class HonestPreviewSurface : Panel
     public const string IdleVerticalStatusText =
         "Portrait canvas — same sources, own crop and layout.\r\n"
         + "Not sent to a second platform yet (Milestone 5.2).\r\n"
-        + "Save a copy of vertical waits on the Milestone 1.5 recording path.";
+        + "Save a copy still records the landscape canvas; vertical recording is not wired yet.";
 
     public const string PrivacyCoverText = "Privacy off — preview cleared.";
 
@@ -96,6 +96,17 @@ public sealed class HonestPreviewSurface : Panel
         _dragging = false;
         _dragLayer = null;
         _dragPlacement = null;
+        // Drop any previous portrait frame so toggling Vertical cannot flash a stale canvas.
+        // Keep the privacy cover if Privacy off is already active.
+        if (_slot.IsPrivacyCoverVisible || _verticalSlot.IsPrivacyCoverVisible)
+        {
+            _verticalSlot.ShowPrivacyCover();
+        }
+        else
+        {
+            _verticalSlot.ClearStoredFrame();
+        }
+
         RefreshFromSlot();
     }
 

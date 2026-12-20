@@ -23,6 +23,7 @@ public sealed class StreamService : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Func<ProcessStartInfo, Process> _processFactory;
     private readonly FfmpegProgressParser _progressParser = new();
+    private StreamHealthMonitor _healthMonitor = new();
     private Process? _process;
     private CancellationTokenSource? _sessionCts;
     private Task? _stdoutDrainTask;
@@ -38,7 +39,9 @@ public sealed class StreamService : IAsyncDisposable
     private bool _ownsCaptureSession;
     private StreamConfig? _activeConfig;
     private string? _resolvedFfmpegPath;
-    private bool _rtmpRetryUsed;
+    private int _rtmpRetryCount;
+    private FfmpegProbeResult? _cachedEncoderProbe;
+    private string? _cachedEncoderProbePath;
 
     /// <summary>Shared latest composed frame for the large honest preview (Milestone 2.1).</summary>
     public PreviewFrameSlot Preview { get; } = new();
@@ -67,6 +70,14 @@ public sealed class StreamService : IAsyncDisposable
         {
             LastProgress = snapshot;
             ProgressChanged?.Invoke(snapshot);
+            var update = _healthMonitor.Observe(snapshot);
+            if (!update.Changed)
+            {
+                return;
+            }
+
+            LastHealthWarning = update.Warning;
+            HealthChanged?.Invoke(update.Warning);
         };
     }
 
@@ -80,12 +91,39 @@ public sealed class StreamService : IAsyncDisposable
     public TimeSpan DrainDeadline { get; set; } = DefaultDrainDeadline;
 
     /// <summary>
-    /// When true (default), attempt one automatic republish after a transient RTMP disconnect
+    /// When true (default), attempt automatic republish after a transient RTMP disconnect
     /// (Winsock abort/reset/refused). Stop still cancels immediately.
     /// </summary>
     public bool AutoRepublishOnRtmpDisconnect { get; set; } = true;
 
+    /// <summary>Max automatic republish attempts per Start session (1.5 reconnect).</summary>
+    public int MaxRtmpRepublishAttempts { get; set; } = 3;
+
+    /// <summary>Delay before each republish attempt after the first disconnect.</summary>
+    public TimeSpan RepublishBackoff { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Explainable Auto/manual encoder selection from the last Start (1.4 policy on 1.5 path).</summary>
+    public string? LastEncoderSelectionExplanation { get; private set; }
+
+    /// <summary>Last full encoder selection (capabilities + fallback explanation).</summary>
+    public EncoderSelectionResult? LastEncoderSelection { get; private set; }
+
+    /// <summary>When false, unavailable manual HW encoders fail instead of falling back to x264.</summary>
+    public bool AllowEncoderFallback { get; set; } = true;
+
+    /// <summary>Latest plain-words overload / drop warning while live (1.6).</summary>
+    public StreamHealthWarning? LastHealthWarning { get; private set; }
+
+    /// <summary>Post-stream health summary (keys/destinations never included).</summary>
+    public string LastPostStreamSummary { get; private set; } = string.Empty;
+
     public string FfmpegPath { get; set; } = "ffmpeg";
+
+    /// <summary>
+    /// Test seam. When null, Start uses a real <see cref="FfmpegProbe"/> and caches a successful
+    /// runtime probe so the next Start does not repeat the hardware encode probes.
+    /// </summary>
+    public FfmpegProbe? EncoderProbe { get; set; }
 
     public string LaunchArgumentsRedacted { get; private set; } = string.Empty;
 
@@ -103,18 +141,77 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Last capture bridge copy accounting summary when WindowsCapture was used.</summary>
     public string? LastCaptureBridgeSummary { get; private set; }
 
-    /// <summary>Last explainable encoder selection (Auto/manual + probe).</summary>
-    public EncoderSelectionResult? LastEncoderSelection { get; private set; }
-
     /// <summary>Path of the last pipeline telemetry JSON written on stop (Dev P95/drop evidence).</summary>
     public string? LastTelemetryReportPath { get; private set; }
-
-    /// <summary>When false, unavailable manual HW encoders fail instead of falling back to x264.</summary>
-    public bool AllowEncoderFallback { get; set; } = true;
 
     public event Action<StreamStatus>? StatusChanged;
 
     public event Action<FfmpegProgressSnapshot>? ProgressChanged;
+
+    /// <summary>
+    /// Fired only when the active warning changes. The argument is null when the warning clears.
+    /// </summary>
+    public event Action<StreamHealthWarning?>? HealthChanged;
+
+    /// <summary>Test and republish seam for the live health monitor.</summary>
+    internal StreamHealthMonitor HealthMonitor => _healthMonitor;
+
+    /// <summary>
+    /// One-click Video quality step-down. Never called automatically — UI must invoke after a warning.
+    /// A real reduction is written to <c>pulsecast.json</c> immediately so closing the app
+    /// without another Go live keeps the stepped-down bitrate. A no-op at the floor is not saved.
+    /// </summary>
+    public StepDownResult ApplyVideoQualityStepDown(int currentBitrateKbps)
+    {
+        var result = _healthMonitor.ApplyStepDown(
+            currentBitrateKbps,
+            Validation.StreamConfigValidator.MinBitrateKbps);
+        LastHealthWarning = null;
+        if (_activeConfig is not null)
+        {
+            _activeConfig.BitrateKbps = result.NewBitrateKbps;
+        }
+
+        if (result.NewBitrateKbps != result.PreviousBitrateKbps)
+        {
+            TryPersistSteppedDownBitrate(result.NewBitrateKbps);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Called from <see cref="RepublishAfterDisconnectAsync"/> so the new encode does not
+    /// inherit the previous process's streak or <c>drop_frames</c> baseline.
+    /// </summary>
+    internal void ResetHealthAfterReconnect()
+    {
+        _healthMonitor.ResetTransientState();
+        LastHealthWarning = null;
+        HealthChanged?.Invoke(null);
+    }
+
+    private void TryPersistSteppedDownBitrate(int bitrateKbps)
+    {
+        try
+        {
+            if (!ConfigurationService.TryLoad(out var prefs))
+            {
+                // A corrupt or unreadable file must stay on disk. Saving defaults
+                // would wipe the URL and encoder the user already stored.
+                return;
+            }
+
+            prefs.BitrateKbps = bitrateKbps;
+            ConfigurationService.Save(prefs);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // Preferences are non-essential. The in-memory bitrate still steps down.
+        }
+    }
+
+    public string BuildPostStreamSummary() => _healthMonitor.BuildPostStreamSummary();
 
     /// <summary>
     /// Starts publishing. For <see cref="CaptureInputKind.WindowsCapture"/>, pass a ready
@@ -129,7 +226,9 @@ public sealed class StreamService : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(config);
         ObjectDisposedException.ThrowIf(_disposed, this);
 
+        var gateHeld = false;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        gateHeld = true;
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -168,11 +267,16 @@ public sealed class StreamService : IAsyncDisposable
             LastProgress = null;
             LastStderrRedacted = string.Empty;
             LastCaptureBridgeSummary = null;
-            LastEncoderSelection = null;
             _sessionStreamKey = config.StreamKey;
             _activeConfig = CloneConfig(config);
             _resolvedFfmpegPath = resolvedFfmpeg;
-            _rtmpRetryUsed = false;
+            _rtmpRetryCount = 0;
+            LastEncoderSelectionExplanation = null;
+            LastEncoderSelection = null;
+            LastHealthWarning = null;
+            LastPostStreamSummary = string.Empty;
+            var targetFps = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30.0;
+            _healthMonitor = new StreamHealthMonitor(targetFps);
             lock (_stderrGate)
             {
                 _stderrCapture.Clear();
@@ -190,11 +294,37 @@ public sealed class StreamService : IAsyncDisposable
             {
                 sessionToken.ThrowIfCancellationRequested();
 
-                // Resolve encoder before capture so a failed probe never spins up WGC/WASAPI.
-                if (!await ResolveEncoderAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false))
+                // Hardware runtime probes are up to three sequential 12s encodes. Do not hold
+                // the non-reentrant _gate across them, or Stop cannot cancel a stuck probe.
+                // A pre-resolved encoder skips the probe and stays inside the gate so hardware
+                // fallback can recreate the capture bridge without taking _gate again.
+                var probeOutsideGate = string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder);
+                if (probeOutsideGate)
                 {
-                    ClearSessionLaunchState();
+                    _gate.Release();
+                    gateHeld = false;
+                }
+
+                if (!await TryResolveEncoderAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false))
+                {
+                    await FailStartAsync(generation, gateHeld).ConfigureAwait(false);
+                    if (!gateHeld)
+                    {
+                        return;
+                    }
+
+                    gateHeld = true;
                     return;
+                }
+
+                if (!gateHeld)
+                {
+                    await _gate.WaitAsync(sessionToken).ConfigureAwait(false);
+                    gateHeld = true;
+                    if (_disposed || Volatile.Read(ref _generation) != generation)
+                    {
+                        return;
+                    }
                 }
 
                 if (_activeConfig is not null)
@@ -228,10 +358,16 @@ public sealed class StreamService : IAsyncDisposable
             }
             catch (OperationCanceledException)
             {
+                if (!gateHeld)
+                {
+                    await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                    gateHeld = true;
+                }
+
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
                 ClearSessionLaunchState();
-                if (Volatile.Read(ref _generation) == generation)
+                if (Volatile.Read(ref _generation) == generation && Status != StreamStatus.Stopped)
                 {
                     LastFailure = "Start was canceled.";
                     SetStatus(StreamStatus.Stopped);
@@ -239,10 +375,16 @@ public sealed class StreamService : IAsyncDisposable
             }
             catch (Exception ex)
             {
+                if (!gateHeld)
+                {
+                    await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+                    gateHeld = true;
+                }
+
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
                 ClearSessionLaunchState();
-                if (Volatile.Read(ref _generation) == generation)
+                if (Volatile.Read(ref _generation) == generation && Status != StreamStatus.Stopped)
                 {
                     LastFailure = DiagnosticRedactor.RedactException(ex, config.StreamKey);
                     SetStatus(StreamStatus.Failed);
@@ -252,7 +394,49 @@ public sealed class StreamService : IAsyncDisposable
         finally
         {
             _startInFlight = false;
-            try { _gate.Release(); } catch (ObjectDisposedException) { /* dispose raced */ }
+            if (gateHeld)
+            {
+                try { _gate.Release(); } catch (ObjectDisposedException) { /* dispose raced */ }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Mark start failed. When <paramref name="gateHeld"/> is false the caller already dropped
+    /// <c>_gate</c> for the encoder probe, so this method takes and releases it.
+    /// </summary>
+    private async Task FailStartAsync(int generation, bool gateHeld)
+    {
+        if (!gateHeld)
+        {
+            await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        try
+        {
+            if (Volatile.Read(ref _generation) != generation)
+            {
+                return;
+            }
+
+            await CleanupCaptureAsync().ConfigureAwait(false);
+            ClearSessionLaunchState();
+            if (Status != StreamStatus.Stopped)
+            {
+                if (string.IsNullOrWhiteSpace(LastFailure))
+                {
+                    LastFailure = "Start failed.";
+                }
+
+                SetStatus(StreamStatus.Failed);
+            }
+        }
+        finally
+        {
+            if (!gateHeld)
+            {
+                try { _gate.Release(); } catch (ObjectDisposedException) { /* ignore */ }
+            }
         }
     }
 
@@ -368,8 +552,6 @@ public sealed class StreamService : IAsyncDisposable
         var owns = _ownsCaptureSession;
         _captureSession = null;
         _ownsCaptureSession = false;
-        Preview.ResetIdle();
-        VerticalPreview.ResetIdle();
 
         if (session is not null)
         {
@@ -390,10 +572,15 @@ public sealed class StreamService : IAsyncDisposable
             }
         }
 
+        // Stop the pump before clearing slots so a late compose cannot republish
+        // after ResetIdle (privacy cover is cleared by ResetIdle).
         if (bridge is not null)
         {
             try { await bridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         }
+
+        Preview.ResetIdle();
+        VerticalPreview.ResetIdle();
 
         if (session is not null)
         {
@@ -470,9 +657,10 @@ public sealed class StreamService : IAsyncDisposable
 
                 if (ShouldAttemptRtmpRepublish(code))
                 {
-                    // Mark retry + reconnecting under the gate, then release so Stop can cancel
+                    // Reconnecting under the gate, then release so Stop can cancel
                     // while pipes/process relaunch (must not hold _gate across connect wait).
-                    _rtmpRetryUsed = true;
+                    // The attempt counter increments per try inside the retry loop so a thrown
+                    // republish does not skip the attempts still remaining.
                     LastFailure = null;
                     republishConfig = _activeConfig;
                     republishFfmpeg = _resolvedFfmpegPath;
@@ -501,8 +689,42 @@ public sealed class StreamService : IAsyncDisposable
                 return;
             }
 
-            await RepublishAfterDisconnectAsync(republishConfig, republishFfmpeg, generation, streamKey, code)
-                .ConfigureAwait(false);
+            var remaining = Math.Max(0, MaxRtmpRepublishAttempts) - _rtmpRetryCount;
+            if (remaining <= 0)
+            {
+                return;
+            }
+
+            try
+            {
+                var sessionToken = _sessionCts?.Token ?? CancellationToken.None;
+                await RepublishRetry.RunAsync(
+                    remaining,
+                    async (_, _) =>
+                    {
+                        _rtmpRetryCount++;
+                        await RepublishAfterDisconnectAsync(
+                                republishConfig,
+                                republishFfmpeg,
+                                generation,
+                                streamKey)
+                            .ConfigureAwait(false);
+                    },
+                    sessionToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Stop canceled the session. Do not burn the attempts still remaining.
+            }
+            catch (Exception ex)
+            {
+                if (Volatile.Read(ref _generation) != generation)
+                {
+                    return;
+                }
+
+                await MarkRepublishFailedAsync(generation, streamKey, code, ex).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
@@ -520,8 +742,7 @@ public sealed class StreamService : IAsyncDisposable
         StreamConfig config,
         string resolvedFfmpeg,
         int generation,
-        string streamKey,
-        int disconnectCode)
+        string streamKey)
     {
         (Process process, Task<int> exited)? relaunch = null;
         try
@@ -530,6 +751,9 @@ public sealed class StreamService : IAsyncDisposable
             {
                 return;
             }
+
+            // New FFmpeg process: drop streak and drop_frames baseline, keep the event log.
+            ResetHealthAfterReconnect();
 
             var sessionToken = _sessionCts?.Token ?? CancellationToken.None;
             sessionToken.ThrowIfCancellationRequested();
@@ -541,6 +765,11 @@ public sealed class StreamService : IAsyncDisposable
 
             LastProgress = null;
             LastStderrRedacted = string.Empty;
+
+            if (RepublishBackoff > TimeSpan.Zero)
+            {
+                await Task.Delay(RepublishBackoff, sessionToken).ConfigureAwait(false);
+            }
 
             if (config.InputKind == CaptureInputKind.WindowsCapture)
             {
@@ -576,85 +805,134 @@ public sealed class StreamService : IAsyncDisposable
                 await CleanupProcessAsync(relaunch.Value.process, streamKey).ConfigureAwait(false);
             }
 
+            if (republishEx is OperationCanceledException)
+            {
+                throw;
+            }
+
+            // Stop bumped the generation and owns the outcome. Returning (instead of
+            // throwing) keeps the retry loop from starting another attempt.
             if (Volatile.Read(ref _generation) != generation)
             {
                 return;
             }
 
-            await _gate.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                if (Volatile.Read(ref _generation) != generation)
-                {
-                    return;
-                }
-
-                await CleanupCaptureAsync().ConfigureAwait(false);
-                ClearSessionLaunchState();
-                LastFailure = DiagnosticRedactor.Redact(
-                    FfmpegExitMessage.Describe(disconnectCode) + " Republish failed: " + republishEx.Message,
-                    streamKey);
-                SetStatus(StreamStatus.Failed);
-            }
-            finally
-            {
-                try { _gate.Release(); } catch (ObjectDisposedException) { /* ignore */ }
-            }
+            throw;
         }
     }
 
+    private async Task MarkRepublishFailedAsync(
+        int generation,
+        string streamKey,
+        int disconnectCode,
+        Exception ex)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Volatile.Read(ref _generation) != generation)
+            {
+                return;
+            }
+
+            await CleanupCaptureAsync().ConfigureAwait(false);
+            ClearSessionLaunchState();
+            LastFailure = DiagnosticRedactor.Redact(
+                FfmpegExitMessage.Describe(disconnectCode) + " Republish failed: " + ex.Message,
+                streamKey);
+            SetStatus(StreamStatus.Failed);
+        }
+        finally
+        {
+            try { _gate.Release(); } catch (ObjectDisposedException) { /* ignore */ }
+        }
+    }
+
+    /// <summary>
+    /// Test seam. Null uses Winsock disconnect codes. Tests set this so a portable
+    /// exit code can exercise <see cref="RepublishAfterDisconnectAsync"/> off Windows.
+    /// </summary>
+    internal Func<int, bool>? TransientDisconnectOverride { get; set; }
+
     private bool ShouldAttemptRtmpRepublish(int exitCode)
         => AutoRepublishOnRtmpDisconnect
-           && !_rtmpRetryUsed
-           && FfmpegExitMessage.IsTransientRtmpDisconnect(exitCode)
+           && _rtmpRetryCount < Math.Max(0, MaxRtmpRepublishAttempts)
+           && (TransientDisconnectOverride?.Invoke(exitCode)
+               ?? FfmpegExitMessage.IsTransientRtmpDisconnect(exitCode))
            && _activeConfig is not null
            && _resolvedFfmpegPath is not null
            && (_activeConfig.InputKind != CaptureInputKind.WindowsCapture || _captureSession is not null);
 
-    private async Task<bool> ResolveEncoderAsync(
+    private async Task<bool> TryResolveEncoderAsync(
         StreamConfig config,
         string resolvedFfmpeg,
-        CancellationToken sessionToken)
+        CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
+        try
         {
-            config.Encoder = EncoderLabels.NormalizeSaved(config.Encoder);
-            var probe = new FfmpegProbe();
-            // -encoders alone is not enough: runtime-verify HW before marking Available.
-            var probeResult = await probe
-                .ProbeAsync(resolvedFfmpeg, sessionToken, verifyHardwareRuntime: true)
-                .ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(probeResult.Failure))
+            if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
             {
-                LastFailure = probeResult.Failure;
-                SetStatus(StreamStatus.Failed);
+                LastEncoderSelectionExplanation =
+                    $"Using pre-resolved FFmpeg encoder id '{config.ResolvedFfmpegEncoder}'.";
+                LastEncoderSelection = new EncoderSelectionResult(
+                    config.Encoder,
+                    config.Encoder,
+                    config.ResolvedFfmpegEncoder,
+                    FellBack: false,
+                    Explanation: LastEncoderSelectionExplanation,
+                    Array.Empty<EncoderCapability>());
+                return true;
+            }
+
+            config.Encoder = EncoderLabels.NormalizeSaved(config.Encoder);
+            var probe = await ProbeEncodersAsync(resolvedFfmpeg, cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(probe.Failure) && probe.EncoderIds.Count == 0)
+            {
+                LastFailure = "FFmpeg encoder probe failed: " + probe.Failure;
                 return false;
             }
 
-            var selection = EncoderSelectionPolicy.Select(
-                config.Encoder,
-                probeResult,
-                AllowEncoderFallback);
+            var selection = EncoderSelectionPolicy.Select(config.Encoder, probe, AllowEncoderFallback);
             LastEncoderSelection = selection;
             if (string.IsNullOrWhiteSpace(selection.FfmpegId))
             {
                 LastFailure = selection.Explanation;
-                SetStatus(StreamStatus.Failed);
                 return false;
             }
 
+            config.Encoder = selection.SelectedLabel;
             config.ResolvedFfmpegEncoder = selection.FfmpegId;
+            LastEncoderSelectionExplanation = selection.Explanation;
             return true;
         }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LastFailure = "Encoder selection failed: " + ex.Message;
+            return false;
+        }
+    }
 
-        LastEncoderSelection = new EncoderSelectionResult(
-            config.Encoder,
-            config.Encoder,
-            config.ResolvedFfmpegEncoder,
-            FellBack: false,
-            Explanation: "Using pre-resolved FFmpeg encoder id (test or caller override).",
-            Array.Empty<EncoderCapability>());
-        return true;
+    private async Task<FfmpegProbeResult> ProbeEncodersAsync(string resolvedFfmpeg, CancellationToken cancellationToken)
+    {
+        if (EncoderProbe is null &&
+            _cachedEncoderProbe is { } cached &&
+            string.IsNullOrWhiteSpace(cached.Failure) &&
+            string.Equals(_cachedEncoderProbePath, resolvedFfmpeg, StringComparison.OrdinalIgnoreCase))
+        {
+            return cached;
+        }
+
+        var probe = EncoderProbe ?? new FfmpegProbe();
+        var result = await probe
+            .ProbeAsync(resolvedFfmpeg, cancellationToken, verifyHardwareRuntime: true)
+            .ConfigureAwait(false);
+        if (EncoderProbe is null && string.IsNullOrWhiteSpace(result.Failure))
+        {
+            _cachedEncoderProbe = result;
+            _cachedEncoderProbePath = resolvedFfmpeg;
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -685,18 +963,21 @@ public sealed class StreamService : IAsyncDisposable
 
             var prior = config.ResolvedFfmpegEncoder ?? config.Encoder;
             config.ResolvedFfmpegEncoder = "libx264";
+            config.Encoder = EncoderLabels.X264;
             if (_activeConfig is not null)
             {
                 _activeConfig.ResolvedFfmpegEncoder = "libx264";
+                _activeConfig.Encoder = EncoderLabels.X264;
             }
 
+            LastEncoderSelectionExplanation =
+                $"Hardware encode failed at launch ({prior}): {ex.Message}. Falling back to x264 (libx264).";
             LastEncoderSelection = new EncoderSelectionResult(
-                config.Encoder,
+                prior,
                 EncoderLabels.X264,
                 "libx264",
                 FellBack: true,
-                Explanation:
-                    $"Hardware encode failed at launch ({prior}): {ex.Message}. Falling back to x264 (libx264).",
+                Explanation: LastEncoderSelectionExplanation,
                 LastEncoderSelection?.Capabilities ?? Array.Empty<EncoderCapability>());
 
             if (config.InputKind == CaptureInputKind.WindowsCapture && _captureSession is not null)
@@ -704,6 +985,7 @@ public sealed class StreamService : IAsyncDisposable
                 // StartAsync already holds _gate. RecreateCaptureBridgeAsync waits on that
                 // same non-reentrant semaphore so Stop can interrupt a disconnected relaunch.
                 // Taking it again here deadlocks: start stays Starting and Stop waits forever.
+                // Republish calls RecreateCaptureBridgeAsync only when it does not hold _gate.
                 await RecreateCaptureBridgeUnderHeldGateAsync(config, generation).ConfigureAwait(false);
             }
 
@@ -736,6 +1018,11 @@ public sealed class StreamService : IAsyncDisposable
         Process? candidate = null;
         try
         {
+            if (config.RecordLocally && !string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+            {
+                LocalRecordingPaths.EnsureParentDirectory(config.LocalRecordingPath);
+            }
+
             var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
             LaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
             if (LastEncoderSelection is { } enc)
@@ -931,10 +1218,11 @@ public sealed class StreamService : IAsyncDisposable
 
     private void ClearSessionLaunchState()
     {
+        LastPostStreamSummary = _healthMonitor.BuildPostStreamSummary();
         _sessionStreamKey = null;
         _activeConfig = null;
         _resolvedFfmpegPath = null;
-        _rtmpRetryUsed = false;
+        _rtmpRetryCount = 0;
     }
 
     private static StreamConfig CloneConfig(StreamConfig config) => new()
@@ -953,7 +1241,12 @@ public sealed class StreamService : IAsyncDisposable
         CaptureHeight = config.CaptureHeight,
         CaptureFrameRate = config.CaptureFrameRate,
         CaptureVideoPipePath = config.CaptureVideoPipePath,
-        CaptureAudioPipePath = config.CaptureAudioPipePath
+        CaptureAudioPipePath = config.CaptureAudioPipePath,
+        TlsVerify = config.TlsVerify,
+        TlsCaFilePath = config.TlsCaFilePath,
+        RecordLocally = config.RecordLocally,
+        LocalRecordingPath = config.LocalRecordingPath,
+        Platform = config.Platform
     };
 
     private async Task DrainStdoutAsync(Process process)

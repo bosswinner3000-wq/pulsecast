@@ -22,6 +22,7 @@ public class MainFormPreviewLayersTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.Show();
@@ -60,6 +61,7 @@ public class MainFormPreviewLayersTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA layers UI test timed out.");
@@ -82,6 +84,7 @@ public class MainFormPreviewLayersTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.Show();
@@ -99,7 +102,7 @@ public class MainFormPreviewLayersTests
 
                 var list = form.Controls.Find("layerListBox", true).FirstOrDefault() as ListBox;
                 Assert.NotNull(list);
-                Assert.Equal(1, list!.Items.Count);
+                Assert.Single(list!.Items);
 
                 var honesty = form.Controls.Find("layerHonestyLabel", true).FirstOrDefault() as Label;
                 Assert.NotNull(honesty);
@@ -121,6 +124,7 @@ public class MainFormPreviewLayersTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA add-camera test timed out.");
