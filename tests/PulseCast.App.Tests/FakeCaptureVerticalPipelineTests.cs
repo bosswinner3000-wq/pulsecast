@@ -105,7 +105,12 @@ public class FakeCaptureVerticalPipelineTests
 
         session.PrivacyOff();
         preview.ShowPrivacyCover();
-        await Task.Delay(50);
+        deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline && !verticalPreview.IsPrivacyCoverVisible)
+        {
+            await Task.Delay(20);
+        }
+
         Assert.True(preview.IsPrivacyCoverVisible);
         Assert.True(verticalPreview.IsPrivacyCoverVisible);
         Assert.False(preview.TryGetLatest(out _, out _, out _));

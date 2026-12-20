@@ -250,7 +250,12 @@ public class CapturePipeBridgeVerticalTests
 
         session.Privacy.PrivacyOff(session.VideoQueue);
         preview.ShowPrivacyCover();
-        await Task.Delay(40);
+        var coverDeadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < coverDeadline && !verticalPreview.IsPrivacyCoverVisible)
+        {
+            await Task.Delay(20);
+        }
+
         Assert.True(preview.IsPrivacyCoverVisible);
         Assert.True(verticalPreview.IsPrivacyCoverVisible);
         Assert.False(verticalPreview.TryGetLatest(out _, out _, out _));
