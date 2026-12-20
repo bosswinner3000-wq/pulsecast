@@ -12,6 +12,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private readonly CaptureSession _session;
     private readonly D3D11FrameCompositor _compositor;
     private readonly PreviewFrameSlot? _preview;
+    private readonly PreviewLayerGraph? _layers;
     private readonly string _pipeLeafVideo;
     private readonly string _pipeLeafAudio;
     private CancellationTokenSource? _cts;
@@ -27,7 +28,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         int videoHeight,
         double frameRate = 30,
         CompositionMode compositionMode = CompositionMode.Letterbox,
-        PreviewFrameSlot? preview = null)
+        PreviewFrameSlot? preview = null,
+        PreviewLayerGraph? layers = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         if (videoWidth <= 0 || videoHeight <= 0)
@@ -39,6 +41,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         VideoWidth = _compositor.OutputWidth;
         VideoHeight = _compositor.OutputHeight;
         _preview = preview;
+        _layers = layers;
         _pacer = new CaptureFramePacer(frameRate);
         var suffix = Guid.NewGuid().ToString("N");
         _pipeLeafVideo = "pulsecast-v-" + suffix;
@@ -176,6 +179,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                         frame.Width,
                         frame.Height,
                         _session.Copies);
+                    // Milestone 2.2: overlays (stub camera / image / text) on the same
+                    // canvas the pipe and preview publish — receiver matches preview.
+                    if (_layers is not null)
+                    {
+                        LayerOverlayCompositor.Apply(latest, VideoWidth, VideoHeight, _layers);
+                    }
+
                     // Copy into the preview slot before the next Compose reuses this canvas.
                     // Preview faults are isolated so they cannot kill the encode pipe.
                     PublishPreview(latest);
