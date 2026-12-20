@@ -16,7 +16,7 @@ They exist so encoder selection, RTMPS launch arguments, overload handling, prev
 | Milestone 2.1 preview vs receiver | Patterned fake-capture frames are pixel-identical on the landscape preview slot and the capture pipe | `MockHardwarePreviewParityTests` |
 | Milestone 2.2 overlays | Image and text layers change the same BGRA canvas the pipe and preview publish | `MockHardwareOverlayPortraitTests` |
 | Milestone 2.3 portrait crop | `VerticalCanvas.SetCrop` changes portrait preview pixels and leaves the landscape pipe/preview unchanged | `MockHardwareOverlayPortraitTests` |
-| Milestone 2.3 1080p30 compose timing | CPU compose of 1920×1080 → 1080×1920 over a measured batch; mean and P95 ms/frame are written to test output | `MockHardwareOverlayPortraitTests.VerticalCompose_1080p30_LogsMeanAndP95Milliseconds` |
+| Milestone 2.3 1080p30 compose timing | Isolated `VerticalCanvasCompositor` CPU time for 1920×1080 → 1080×1920 over a measured batch; mean and P95 ms/frame are printed as one CI log line. Landscape compose and landscape overlays are outside the timed window. | `MockHardwareOverlayPortraitTests.VerticalCompose_1080p30_LogsMeanAndP95Milliseconds` |
 
 Existing unit tests still cover the same subsystems in isolation (`FfmpegProbeTests`, `EncoderSelectionPolicyTests`, `StreamHealthMonitorTests`, `CapturePipeBridgePreviewTests`, `VerticalCanvasCompositorTests`, and the fake capture pipeline tests). The mock hardware files are the Dell-matrix scenarios grouped for CI.
 
@@ -29,12 +29,12 @@ These still need physical hardware / PulseCast Dev evidence:
 - **Real webcam hardware.** Camera layers remain the documented stub/placeholder. There is no UVC device open, format negotiation, or camera privacy LED path.
 - **Live remote RTMPS ingest.** Tests inspect launch arguments, TLS flags, redaction, and a simulated child-process disconnect. They do not complete a TLS handshake with Twitch, YouTube, or another remote ingest, and they do not prove packets arrived.
 - **Dell forced-overload soak.** Overload detection is driven by synthetic `-progress` samples. It does not thermally load the Dell or prove a real encoder falls behind.
-- **Hardware 1080p30 portrait budget.** The timing test logs CPU compose cost on the CI runner. Shared-runner numbers are evidence of order-of-magnitude cost, not a Dell encode-thread SLA. The test does not fail on a slow mean/P95.
+- **Hardware 1080p30 portrait budget.** The timing test logs isolated portrait-compose CPU cost on the CI runner. Shared-runner numbers are evidence of order-of-magnitude cost, not a Dell encode-thread SLA. The test does not fail on a slow mean/P95.
 
 ## How to run
 
 ```powershell
-dotnet test .\tests\PulseCast.App.Tests\PulseCast.App.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger "console;verbosity=detailed"
+dotnet test .\tests\PulseCast.App.Tests\PulseCast.App.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger "console;verbosity=normal"
 ```
 
-The 1080p30 timing lines appear in the test output (`ITestOutputHelper`) so CI logs keep the measured mean and P95. GitHub Windows CI uses detailed console verbosity so those passing-test lines are not swallowed.
+The 1080p30 portrait-only timing line is written to `ITestOutputHelper` and to process stdout so Windows CI job logs keep the measured mean and P95 on passing runs. When `GITHUB_STEP_SUMMARY` is set, the same line is appended there.

@@ -165,10 +165,11 @@ public class MockHardwareOverlayPortraitTests
         Assert.Equal(1080, vertical.Width);
         Assert.Equal(1920, vertical.Height);
 
+        // Time only VerticalCanvasCompositor: 1920x1080 landscape base -> 1080x1920 portrait.
+        // Landscape compose and landscape overlays stay outside the measured window.
+        var landscape = compositor.Compose(source, landscapeW, landscapeH);
         for (var i = 0; i < warmup; i++)
         {
-            var landscape = compositor.Compose(source, landscapeW, landscapeH);
-            LayerOverlayCompositor.Apply(landscape, landscapeW, landscapeH, layers);
             _ = VerticalCanvasCompositor.Compose(landscape, landscapeW, landscapeH, layers, vertical);
         }
 
@@ -177,8 +178,6 @@ public class MockHardwareOverlayPortraitTests
         for (var i = 0; i < measured; i++)
         {
             var clock = Stopwatch.StartNew();
-            var landscape = compositor.Compose(source, landscapeW, landscapeH);
-            LayerOverlayCompositor.Apply(landscape, landscapeW, landscapeH, layers);
             var portrait = VerticalCanvasCompositor.Compose(
                 landscape,
                 landscapeW,
@@ -195,16 +194,52 @@ public class MockHardwareOverlayPortraitTests
         var mean = samples.Average();
         var p95Index = Math.Clamp((int)Math.Ceiling(0.95 * measured) - 1, 0, measured - 1);
         var p95 = samples[p95Index];
+        var line =
+            $"1080p30 vertical compose timing (portrait only, 1920x1080 -> 1080x1920): n={measured} mean={mean:F3} ms/frame p95={p95:F3} ms/frame min={samples[0]:F3} max={samples[^1]:F3}";
 
+        _output.WriteLine(line);
         _output.WriteLine(
-            $"1080p30 vertical compose timing: n={measured} mean={mean:F3} ms/frame p95={p95:F3} ms/frame min={samples[0]:F3} max={samples[^1]:F3}");
-        _output.WriteLine(
-            "These numbers are mock-CI CPU compose costs on the runner, not Dell NVENC/QSV/AMF encode timings.");
+            "These numbers are mock-CI CPU portrait-compose costs on the runner, not Dell NVENC/QSV/AMF encode timings.");
+        WriteTimingLineForCi(line);
 
         Assert.Equal(measured, telemetry.VerticalCanvasFrames);
         Assert.True(mean >= 0);
         Assert.True(p95 >= 0);
         Assert.All(samples, sample => Assert.True(double.IsFinite(sample)));
+    }
+
+    /// <summary>
+    /// xUnit hides ITestOutputHelper for passing tests at normal console verbosity.
+    /// Write one line to the process stdout so Windows CI job logs keep the numbers,
+    /// and append the same line to GITHUB_STEP_SUMMARY when that file is available.
+    /// </summary>
+    private static void WriteTimingLineForCi(string line)
+    {
+        Console.Out.WriteLine(line);
+        Console.Out.Flush();
+
+        try
+        {
+            using var stdout = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+            stdout.WriteLine(line);
+        }
+        catch (Exception)
+        {
+            // Testhost may already own the standard output handle.
+        }
+
+        var summaryPath = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
+        if (!string.IsNullOrWhiteSpace(summaryPath))
+        {
+            try
+            {
+                File.AppendAllText(summaryPath, "- " + line + Environment.NewLine);
+            }
+            catch (Exception)
+            {
+                // Summary upload is best-effort; the job log line is the required evidence.
+            }
+        }
     }
 
     private static async Task WaitForPortraitAsync(PreviewFrameSlot verticalPreview)
