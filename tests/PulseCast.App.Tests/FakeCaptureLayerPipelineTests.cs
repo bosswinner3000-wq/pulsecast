@@ -129,12 +129,18 @@ public class FakeCaptureLayerPipelineTests
         Assert.True(preview.IsPrivacyCoverVisible);
         Assert.False(preview.TryGetLatest(out _, out _, out _));
 
-        session.Privacy.EnableCapture();
         preview.ClearPrivacyCover();
+        session.Privacy.EnableCapture();
         var second = new byte[4 * 4 * 4];
         Assert.Equal(second.Length, await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(3)));
         Assert.Equal(80, second[0]);
-        Assert.True(preview.TryGetLatest(out var slot, out _, out _));
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline && !preview.TryGetLatest(out _, out _, out _))
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.True(preview.TryGetLatest(out var slot, out _, out _), "Preview was not republished before the wait deadline.");
         Assert.Equal(second, slot);
     }
 }

@@ -36,9 +36,30 @@ public sealed class PipelineTelemetry
     private long _windowStartTimestamp100Ns;
     private int _fpsWindowStarted; // 0 = not started (allows publish ts == 0)
     private long _estimatedFpsX100;
+    private long _verticalCanvasFrames;
+    private long _verticalComposeNanosTotal;
     private string? _lastReportPath;
 
     public long ComposeSamples => Interlocked.Read(ref _composeSamples);
+
+    /// <summary>Portrait (second) canvas frames composed — Milestone 2.3 load counter.</summary>
+    public long VerticalCanvasFrames => Interlocked.Read(ref _verticalCanvasFrames);
+
+    /// <summary>Mean vertical-canvas compose time in milliseconds, or 0 when unused.</summary>
+    public double MeanVerticalComposeLatencyMs
+    {
+        get
+        {
+            var frames = Interlocked.Read(ref _verticalCanvasFrames);
+            if (frames <= 0)
+            {
+                return 0;
+            }
+
+            var nanos = Interlocked.Read(ref _verticalComposeNanosTotal);
+            return nanos / (double)frames / 1_000_000.0;
+        }
+    }
 
     public string? LastReportPath => _lastReportPath;
 
@@ -86,6 +107,21 @@ public sealed class PipelineTelemetry
     /// Pipeline latency is the delay from a compose to the first publish of that compose.
     /// Paced repeats of a static frame keep the same compose and must not accumulate hold time.
     /// </summary>
+    /// <summary>
+    /// Counts one portrait-canvas compose so the second-canvas encoder/CPU load
+    /// stays visible in session telemetry (Milestone 2.3).
+    /// </summary>
+    public void RecordVerticalCanvas(TimeSpan elapsed)
+    {
+        if (elapsed < TimeSpan.Zero)
+        {
+            return;
+        }
+
+        Interlocked.Add(ref _verticalComposeNanosTotal, elapsed.Ticks * 100);
+        Interlocked.Increment(ref _verticalCanvasFrames);
+    }
+
     public void RecordPublishedVideo(long publishTimestamp100Ns)
     {
         var composeStamp = Interlocked.Read(ref _lastComposeTimestamp100Ns);
@@ -185,6 +221,8 @@ public sealed class PipelineTelemetry
             ["a_drop"] = aDrop,
             ["v_drop_rate"] = vTotal <= 0 ? 0.0 : vDrop / (double)vTotal,
             ["a_drop_rate"] = aTotal <= 0 ? 0.0 : aDrop / (double)aTotal,
+            ["vertical_canvas_frames"] = VerticalCanvasFrames,
+            ["vertical_canvas_compose_ms_mean"] = MeanVerticalComposeLatencyMs,
             ["targets"] = new Dictionary<string, object>
             {
                 ["p95_pipeline_ms_max"] = 150,
@@ -215,6 +253,8 @@ public sealed class PipelineTelemetry
         Interlocked.Exchange(ref _windowStartTimestamp100Ns, 0);
         Interlocked.Exchange(ref _fpsWindowStarted, 0);
         Interlocked.Exchange(ref _estimatedFpsX100, 0);
+        Interlocked.Exchange(ref _verticalCanvasFrames, 0);
+        Interlocked.Exchange(ref _verticalComposeNanosTotal, 0);
         lock (_sampleGate)
         {
             _composeLatencyMs.Clear();
@@ -222,11 +262,22 @@ public sealed class PipelineTelemetry
         }
     }
 
-    public string Summarize() =>
-        $"compose_ms_mean={MeanComposeLatencyMs:0.###} compose_n={ComposeSamples} " +
-        $"compose_p95={PercentileComposeLatencyMs(0.95):0.###} " +
-        $"pipeline_p95={PercentilePipelineLatencyMs(0.95):0.###} " +
-        $"fps_est={(EstimatedFpsX100 / 100.0):0.##}";
+    public string Summarize()
+    {
+        var summary =
+            $"compose_ms_mean={MeanComposeLatencyMs:0.###} compose_n={ComposeSamples} " +
+            $"compose_p95={PercentileComposeLatencyMs(0.95):0.###} " +
+            $"pipeline_p95={PercentilePipelineLatencyMs(0.95):0.###} " +
+            $"fps_est={(EstimatedFpsX100 / 100.0):0.##}";
+        var vertical = VerticalCanvasFrames;
+        if (vertical > 0)
+        {
+            summary +=
+                $" vertical_n={vertical} vertical_ms_mean={MeanVerticalComposeLatencyMs:0.###}";
+        }
+
+        return summary;
+    }
 
     private static void AppendCapped(List<double> samples, double value)
     {

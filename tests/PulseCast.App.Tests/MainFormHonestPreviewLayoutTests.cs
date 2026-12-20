@@ -61,6 +61,7 @@ public class MainFormHonestPreviewLayoutTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA layout test timed out.");
@@ -112,6 +113,7 @@ public class MainFormHonestPreviewLayoutTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA privacy preview test timed out.");
@@ -159,6 +161,7 @@ public class MainFormHonestPreviewLayoutTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA idle honesty test timed out.");
@@ -215,6 +218,7 @@ public class MainFormHonestPreviewLayoutTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA session layout test timed out.");

@@ -8,8 +8,9 @@ namespace PulseCast.App.UI;
 
 /// <summary>
 /// Dominant WYSIWYG preview: paints the latest composed BGRA canvas (including
-/// letterboxing and Milestone 2.2 overlays). Privacy-off clears immediately.
-/// Camera remains a stub/placeholder until a live source exists.
+/// letterboxing and Milestone 2.2 overlays). With Vertical on, shows the portrait
+/// canvas the same honest way (Milestone 2.3). Privacy-off clears immediately.
+/// Camera remains a stub/placeholder until a live source exists. Not Studio Mode.
 /// </summary>
 public sealed class HonestPreviewSurface : Panel
 {
@@ -18,25 +19,40 @@ public sealed class HonestPreviewSurface : Panel
         + "Camera layer is a placeholder until a live source/picker lands (deferred).\r\n"
         + "Drag layers on the preview; crop/opacity live in the light inspector.";
 
+    public const string IdleVerticalStatusText =
+        "Portrait canvas — same sources, own crop and layout.\r\n"
+        + "Not sent to a second platform yet (Milestone 5.2).\r\n"
+        + "Save a copy still records the landscape canvas; vertical recording is not wired yet.";
+
     public const string PrivacyCoverText = "Privacy off — preview cleared.";
 
     private readonly PreviewFrameSlot _slot;
+    private readonly PreviewFrameSlot _verticalSlot;
     private readonly PreviewLayerGraph _layers;
+    private readonly VerticalCanvas _vertical;
     private readonly CoalescedUiMarshal _uiMarshal = new();
     private readonly Action _refreshFromSlot;
     private Bitmap? _frameBitmap;
     private byte[] _pixels = Array.Empty<byte>();
     private string _statusText = IdleStatusText;
     private bool _privacyCover;
+    private bool _showVertical;
     private bool _dragging;
     private PreviewLayerHitTest.Handle _dragHandle = PreviewLayerHitTest.Handle.None;
     private PointF _lastNorm;
     private PreviewLayer? _dragLayer;
+    private VerticalLayerPlacement? _dragPlacement;
 
-    public HonestPreviewSurface(PreviewFrameSlot slot, PreviewLayerGraph layers)
+    public HonestPreviewSurface(
+        PreviewFrameSlot slot,
+        PreviewLayerGraph layers,
+        VerticalCanvas? vertical = null,
+        PreviewFrameSlot? verticalSlot = null)
     {
         _slot = slot ?? throw new ArgumentNullException(nameof(slot));
         _layers = layers ?? throw new ArgumentNullException(nameof(layers));
+        _vertical = vertical ?? new VerticalCanvas();
+        _verticalSlot = verticalSlot ?? new PreviewFrameSlot();
         _refreshFromSlot = RefreshFromSlot;
         Name = "honestPreviewSurface";
         DoubleBuffered = true;
@@ -44,14 +60,19 @@ public sealed class HonestPreviewSurface : Panel
         AccessibleName = "Honest video preview";
         AccessibleDescription =
             "Shows the same letterboxed composition sent to the encoder, including overlays. "
-            + "Privacy off clears it immediately. Camera layer is a placeholder.";
+            + "Vertical toggles the portrait canvas. Privacy off clears it immediately. "
+            + "Camera layer is a placeholder. Not Studio Mode.";
         ResizeRedraw = true;
         _slot.Changed += OnSlotChanged;
+        _verticalSlot.Changed += OnSlotChanged;
         _layers.Changed += OnLayersChanged;
+        _vertical.Changed += OnLayersChanged;
         Disposed += (_, _) =>
         {
             _slot.Changed -= OnSlotChanged;
+            _verticalSlot.Changed -= OnSlotChanged;
             _layers.Changed -= OnLayersChanged;
+            _vertical.Changed -= OnLayersChanged;
             _frameBitmap?.Dispose();
             _frameBitmap = null;
         };
@@ -59,7 +80,35 @@ public sealed class HonestPreviewSurface : Panel
 
     public bool IsPrivacyCoverVisible => _privacyCover;
 
+    public bool ShowsVerticalCanvas => _showVertical;
+
     public string StatusText => _statusText;
+
+    public void SetShowVertical(bool showVertical)
+    {
+        if (_showVertical == showVertical)
+        {
+            return;
+        }
+
+        _showVertical = showVertical;
+        _vertical.Enabled = showVertical;
+        _dragging = false;
+        _dragLayer = null;
+        _dragPlacement = null;
+        // Drop any previous portrait frame so toggling Vertical cannot flash a stale canvas.
+        // Keep the privacy cover if Privacy off is already active.
+        if (_slot.IsPrivacyCoverVisible || _verticalSlot.IsPrivacyCoverVisible)
+        {
+            _verticalSlot.ShowPrivacyCover();
+        }
+        else
+        {
+            _verticalSlot.ClearStoredFrame();
+        }
+
+        RefreshFromSlot();
+    }
 
     public void ApplyTheme(Color previewBackground, Color mutedForeground)
     {
@@ -91,7 +140,7 @@ public sealed class HonestPreviewSurface : Panel
         else
         {
             DrawCenteredStatus(g, _statusText, ForeColor);
-            dest = FitContain(new Size(16, 9), ClientSize);
+            dest = FitContain(_showVertical ? new Size(9, 16) : new Size(16, 9), ClientSize);
             PaintIdleLayers(g, dest);
         }
 
@@ -111,15 +160,41 @@ public sealed class HonestPreviewSurface : Panel
             return;
         }
 
-        var hit = _layers.HitTest(nx, ny);
-        if (hit is null)
+        if (_showVertical)
+        {
+            var hit = HitTestVertical(nx, ny);
+            if (hit is null)
+            {
+                return;
+            }
+
+            _layers.Select(hit.Id);
+            _dragLayer = hit;
+            _dragPlacement = _vertical.EnsurePlacement(hit);
+            _dragHandle = PreviewLayerHitTest.HitGeometry(
+                _dragPlacement.X,
+                _dragPlacement.Y,
+                _dragPlacement.Width,
+                _dragPlacement.Height,
+                nx,
+                ny);
+            _dragging = _dragHandle != PreviewLayerHitTest.Handle.None;
+            _lastNorm = new PointF(nx, ny);
+            Capture = true;
+            Invalidate();
+            return;
+        }
+
+        var landscapeHit = _layers.HitTest(nx, ny);
+        if (landscapeHit is null)
         {
             return;
         }
 
-        _layers.Select(hit.Id);
-        _dragLayer = hit;
-        _dragHandle = PreviewLayerHitTest.Hit(hit, nx, ny);
+        _layers.Select(landscapeHit.Id);
+        _dragLayer = landscapeHit;
+        _dragPlacement = null;
+        _dragHandle = PreviewLayerHitTest.Hit(landscapeHit, nx, ny);
         _dragging = _dragHandle != PreviewLayerHitTest.Handle.None;
         _lastNorm = new PointF(nx, ny);
         Capture = true;
@@ -142,8 +217,17 @@ public sealed class HonestPreviewSurface : Panel
         var dx = nx - _lastNorm.X;
         var dy = ny - _lastNorm.Y;
         _lastNorm = new PointF(nx, ny);
-        PreviewLayerHitTest.ApplyDrag(_dragLayer, _dragHandle, dx, dy);
-        _layers.NotifyMutated();
+        if (_showVertical && _dragPlacement is not null)
+        {
+            PreviewLayerHitTest.ApplyDragGeometry(_dragPlacement, _dragHandle, dx, dy);
+            _vertical.NotifyMutated();
+        }
+        else
+        {
+            PreviewLayerHitTest.ApplyDrag(_dragLayer, _dragHandle, dx, dy);
+            _layers.NotifyMutated();
+        }
+
         Invalidate();
     }
 
@@ -153,6 +237,7 @@ public sealed class HonestPreviewSurface : Panel
         _dragging = false;
         _dragHandle = PreviewLayerHitTest.Handle.None;
         _dragLayer = null;
+        _dragPlacement = null;
         Capture = false;
     }
 
@@ -213,6 +298,28 @@ public sealed class HonestPreviewSurface : Panel
         DrawHandle(g, rect.Right, rect.Bottom, hs);
     }
 
+    private PreviewLayer? HitTestVertical(float normalizedX, float normalizedY)
+    {
+        foreach (var layer in _layers.Layers.Reverse())
+        {
+            if (!layer.Visible)
+            {
+                continue;
+            }
+
+            var placement = _vertical.EnsurePlacement(layer);
+            if (normalizedX >= placement.X
+                && normalizedX <= placement.X + placement.Width
+                && normalizedY >= placement.Y
+                && normalizedY <= placement.Y + placement.Height)
+            {
+                return layer;
+            }
+        }
+
+        return null;
+    }
+
     private static void DrawHandle(Graphics g, int x, int y, int size)
     {
         var r = new Rectangle(x - size / 2, y - size / 2, size, size);
@@ -220,12 +327,25 @@ public sealed class HonestPreviewSurface : Panel
         g.DrawRectangle(Pens.Black, r);
     }
 
-    private static Rectangle MapLayerRect(PreviewLayer layer, Rectangle dest)
+    private Rectangle MapLayerRect(PreviewLayer layer, Rectangle dest)
     {
-        var x = dest.X + (int)Math.Round(layer.X * dest.Width);
-        var y = dest.Y + (int)Math.Round(layer.Y * dest.Height);
-        var w = Math.Max(1, (int)Math.Round(layer.Width * dest.Width));
-        var h = Math.Max(1, (int)Math.Round(layer.Height * dest.Height));
+        float xNorm = layer.X;
+        float yNorm = layer.Y;
+        float wNorm = layer.Width;
+        float hNorm = layer.Height;
+        if (_showVertical)
+        {
+            var placement = _vertical.EnsurePlacement(layer);
+            xNorm = placement.X;
+            yNorm = placement.Y;
+            wNorm = placement.Width;
+            hNorm = placement.Height;
+        }
+
+        var x = dest.X + (int)Math.Round(xNorm * dest.Width);
+        var y = dest.Y + (int)Math.Round(yNorm * dest.Height);
+        var w = Math.Max(1, (int)Math.Round(wNorm * dest.Width));
+        var h = Math.Max(1, (int)Math.Round(hNorm * dest.Height));
         return new Rectangle(x, y, w, h);
     }
 
@@ -233,7 +353,7 @@ public sealed class HonestPreviewSurface : Panel
     {
         nx = 0;
         ny = 0;
-        var source = _frameBitmap?.Size ?? new Size(16, 9);
+        var source = _frameBitmap?.Size ?? (_showVertical ? new Size(9, 16) : new Size(16, 9));
         var dest = FitContain(source, ClientSize);
         if (dest.Width <= 0 || dest.Height <= 0 || !dest.Contains(client))
         {
@@ -318,7 +438,8 @@ public sealed class HonestPreviewSurface : Panel
 
     private void RefreshFromSlot()
     {
-        _privacyCover = _slot.IsPrivacyCoverVisible;
+        var active = ActiveSlot;
+        _privacyCover = active.IsPrivacyCoverVisible;
         if (_privacyCover)
         {
             _statusText = PrivacyCoverText;
@@ -330,12 +451,14 @@ public sealed class HonestPreviewSurface : Panel
 
         if (TryReadFrame(out var width, out var height))
         {
-            _statusText = "Live composite (same canvas as encode; camera layer is a placeholder).";
+            _statusText = _showVertical
+                ? "Live portrait canvas (same sources; own crop/layout; not dual-dest yet)."
+                : "Live composite (same canvas as encode; camera layer is a placeholder).";
             BlitReusable(width, height);
         }
         else
         {
-            _statusText = IdleStatusText;
+            _statusText = _showVertical ? IdleVerticalStatusText : IdleStatusText;
             _frameBitmap?.Dispose();
             _frameBitmap = null;
         }
@@ -343,9 +466,12 @@ public sealed class HonestPreviewSurface : Panel
         Invalidate();
     }
 
+    private PreviewFrameSlot ActiveSlot => _showVertical ? _verticalSlot : _slot;
+
     private bool TryReadFrame(out int width, out int height)
     {
-        if (_slot.TryCopyLatest(_pixels, out width, out height))
+        var active = ActiveSlot;
+        if (active.TryCopyLatest(_pixels, out width, out height))
         {
             return true;
         }
@@ -356,7 +482,7 @@ public sealed class HonestPreviewSurface : Panel
         }
 
         _pixels = new byte[checked(width * height * 4)];
-        return _slot.TryCopyLatest(_pixels, out width, out height);
+        return active.TryCopyLatest(_pixels, out width, out height);
     }
 
     private void BlitReusable(int width, int height)

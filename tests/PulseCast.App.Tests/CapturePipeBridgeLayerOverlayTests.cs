@@ -145,8 +145,8 @@ public class CapturePipeBridgeLayerOverlayTests
         Assert.True(preview.IsPrivacyCoverVisible);
         Assert.False(preview.TryGetLatest(out _, out _, out _));
 
-        session.Privacy.EnableCapture();
         preview.ClearPrivacyCover();
+        session.Privacy.EnableCapture();
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 2, 1, SyntheticFrames.Solid(4, 2, 4, 5, 6))));
         var second = new byte[4 * 2 * 4];
         Assert.Equal(second.Length, await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(3)));

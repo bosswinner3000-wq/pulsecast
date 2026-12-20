@@ -61,6 +61,7 @@ public class MainFormPreviewLayersTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA layers UI test timed out.");
@@ -120,6 +121,7 @@ public class MainFormPreviewLayersTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA add-camera test timed out.");

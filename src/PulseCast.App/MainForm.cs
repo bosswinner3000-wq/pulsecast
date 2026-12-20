@@ -39,6 +39,8 @@ public class MainForm : Form
 
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
     private readonly StreamService _streamService = new();
+
+    internal StreamService SessionService => _streamService;
     private readonly TableLayoutPanel _root = new();
     private readonly Button _themeButton = new();
     private readonly Label _sessionStatus = new();
@@ -73,6 +75,8 @@ public class MainForm : Form
     private Button _privacyOffButton = null!;
     private HonestPreviewSurface _previewSurface = null!;
     private LayerInspectorPanel _layerInspector = null!;
+    private CheckBox _verticalToggle = null!;
+    private Label _verticalHonestyLabel = null!;
     private GraphicsCaptureItem? _selectedCaptureItem;
     private string? _selectedCaptureName;
     private bool _isLightTheme;
@@ -520,13 +524,14 @@ public class MainForm : Form
         var header = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 2,
+            ColumnCount = 3,
             RowCount = 1,
             Margin = new Padding(0),
             Tag = "surface"
         };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 66F));
 
         var sectionTitle = CreateLabel("PREVIEW", "muted", 9F, bold: true);
         sectionTitle.Dock = DockStyle.Fill;
@@ -534,7 +539,21 @@ public class MainForm : Form
         sectionTitle.TextAlign = ContentAlignment.MiddleLeft;
         sectionTitle.Margin = new Padding(0);
 
-        var availability = CreateLabel("WYSIWYG · LAYERS · CAMERA PLACEHOLDER", "muted", 8F, bold: true);
+        _verticalToggle = new CheckBox
+        {
+            Name = "verticalCanvasToggle",
+            Text = "Vertical",
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(8, 0, 8, 0),
+            Tag = "muted",
+            AccessibleName = "Vertical canvas",
+            AccessibleDescription =
+                "Switch the large preview to the portrait canvas. Not Studio Mode."
+        };
+        _verticalToggle.CheckedChanged += OnVerticalToggleChanged;
+
+        var availability = CreateLabel("WYSIWYG · LAYERS · VERTICAL · CAMERA PLACEHOLDER", "muted", 8F, bold: true);
         availability.Name = "previewAvailabilityLabel";
         availability.Dock = DockStyle.Fill;
         availability.AutoSize = false;
@@ -542,20 +561,64 @@ public class MainForm : Form
         availability.Margin = new Padding(0);
 
         header.Controls.Add(sectionTitle, 0, 0);
-        header.Controls.Add(availability, 1, 0);
+        header.Controls.Add(_verticalToggle, 1, 0);
+        header.Controls.Add(availability, 2, 0);
 
-        _previewSurface = new HonestPreviewSurface(_streamService.Preview, _streamService.Layers)
+        var previewStack = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
             Margin = new Padding(0, 10, 0, 0),
+            Tag = "surface"
+        };
+        previewStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        previewStack.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        previewStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        _previewSurface = new HonestPreviewSurface(
+            _streamService.Preview,
+            _streamService.Layers,
+            _streamService.Vertical,
+            _streamService.VerticalPreview)
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0),
             Padding = new Padding(18),
             Font = GetCachedFont(11F, bold: false)
         };
 
+        _verticalHonestyLabel = CreateLabel(string.Empty, "muted", 8F, bold: false);
+        _verticalHonestyLabel.Name = "verticalCanvasHonestyLabel";
+        _verticalHonestyLabel.Dock = DockStyle.Fill;
+        _verticalHonestyLabel.AutoSize = true;
+        _verticalHonestyLabel.Margin = new Padding(0, 6, 0, 0);
+        _verticalHonestyLabel.Visible = false;
+
+        previewStack.Controls.Add(_previewSurface, 0, 0);
+        previewStack.Controls.Add(_verticalHonestyLabel, 0, 1);
+
         layout.Controls.Add(header, 0, 0);
-        layout.Controls.Add(_previewSurface, 0, 1);
+        layout.Controls.Add(previewStack, 0, 1);
         card.Controls.Add(layout);
         return card;
+    }
+
+    private void OnVerticalToggleChanged(object? sender, EventArgs e)
+    {
+        var on = _verticalToggle.Checked;
+        _previewSurface.SetShowVertical(on);
+        _layerInspector?.SetEditVertical(on);
+        _verticalHonestyLabel.Visible = on;
+        if (on)
+        {
+            _verticalHonestyLabel.Text =
+                VerticalCanvas.DualDestinationHonesty + " " + VerticalCanvas.RecordingHonesty;
+        }
+        else
+        {
+            _verticalHonestyLabel.Text = string.Empty;
+        }
     }
 
     private Control BuildWorkspace()
@@ -593,7 +656,7 @@ public class MainForm : Form
         var card = CreateCardPanel();
         card.Name = "layersCard";
         card.AutoScroll = true;
-        _layerInspector = new LayerInspectorPanel(_streamService.Layers)
+        _layerInspector = new LayerInspectorPanel(_streamService.Layers, _streamService.Vertical)
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(0)

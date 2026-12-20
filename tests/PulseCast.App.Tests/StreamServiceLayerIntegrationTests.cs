@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO.Pipes;
 using PulseCast.App.Capture;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
@@ -18,7 +17,7 @@ public class StreamServiceLayerIntegrationTests
     public async Task StartAsync_FakeCapture_PublishesOverlayToPipeAndPreview()
     {
         var stub = CreateStubFfmpeg(out var dir);
-        var clients = new List<NamedPipeClientStream>();
+        var clients = new List<Stream>();
         StreamService? service = null;
         FakeVideoCaptureSource? video = null;
         CaptureSession? session = null;
@@ -74,7 +73,7 @@ public class StreamServiceLayerIntegrationTests
     public async Task RunningSession_HealthMonitorStillWarns_WhileLayersStayOnGraph()
     {
         var stub = CreateStubFfmpeg(out var dir);
-        var clients = new List<NamedPipeClientStream>();
+        var clients = new List<Stream>();
         StreamService? service = null;
         FakeVideoCaptureSource? video = null;
         CaptureSession? session = null;
@@ -138,7 +137,7 @@ public class StreamServiceLayerIntegrationTests
         CaptureFrameRate = 30
     };
 
-    private static StreamService CreateService(string stub, List<NamedPipeClientStream> clients)
+    private static StreamService CreateService(string stub, List<Stream> clients)
     {
         return new StreamService(info =>
         {
@@ -213,7 +212,7 @@ public class StreamServiceLayerIntegrationTests
         StreamService? service,
         CaptureSession? session,
         FakeVideoCaptureSource? video,
-        List<NamedPipeClientStream> clients,
+        List<Stream> clients,
         string dir)
     {
         if (service is not null)
@@ -241,7 +240,7 @@ public class StreamServiceLayerIntegrationTests
 
         foreach (var client in clients)
         {
-            try { await client.DisposeAsync(); } catch { /* ignore */ }
+            PipeTestIo.Close(client);
         }
 
         try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
