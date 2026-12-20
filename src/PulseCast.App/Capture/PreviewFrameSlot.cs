@@ -130,6 +130,22 @@ public sealed class PreviewFrameSlot
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// Drops the stored frame without changing the privacy-cover flag.
+    /// Used when switching preview orientation so a stale canvas cannot flash.
+    /// </summary>
+    public void ClearStoredFrame()
+    {
+        lock (_gate)
+        {
+            _latest = null;
+            _width = 0;
+            _height = 0;
+        }
+
+        Changed?.Invoke();
+    }
+
     public void ResetIdle()
     {
         Interlocked.Exchange(ref _privacyCover, 0);

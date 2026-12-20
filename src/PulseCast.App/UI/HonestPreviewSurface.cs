@@ -97,7 +97,16 @@ public sealed class HonestPreviewSurface : Panel
         _dragLayer = null;
         _dragPlacement = null;
         // Drop any previous portrait frame so toggling Vertical cannot flash a stale canvas.
-        _verticalSlot.ResetIdle();
+        // Keep the privacy cover if Privacy off is already active.
+        if (_slot.IsPrivacyCoverVisible || _verticalSlot.IsPrivacyCoverVisible)
+        {
+            _verticalSlot.ShowPrivacyCover();
+        }
+        else
+        {
+            _verticalSlot.ClearStoredFrame();
+        }
+
         RefreshFromSlot();
     }
 

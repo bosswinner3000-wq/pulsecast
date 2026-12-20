@@ -90,12 +90,52 @@ public class MainFormVerticalCanvasTests
 
             surface.SetShowVertical(true);
             Assert.False(verticalSlot.TryGetLatest(out _, out _, out _));
+            Assert.False(verticalSlot.IsPrivacyCoverVisible);
 
             Assert.True(surface.ShowsVerticalCanvas);
             Assert.True(vertical.Enabled);
             Assert.Contains("Portrait", HonestPreviewSurface.IdleVerticalStatusText, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(1080, vertical.Width);
             Assert.Equal(1920, vertical.Height);
+        });
+    }
+
+    [Fact]
+    public void VerticalToggle_WhilePrivacyOff_KeepsPortraitPrivacyCover()
+    {
+        RunSta(() =>
+        {
+            var slot = new PreviewFrameSlot();
+            var verticalSlot = new PreviewFrameSlot();
+            var layers = new PreviewLayerGraph();
+            var vertical = new VerticalCanvas();
+            using var surface = new HonestPreviewSurface(slot, layers, vertical, verticalSlot)
+            {
+                Size = new Size(640, 360)
+            };
+            surface.CreateControl();
+
+            slot.Publish(new byte[16 * 9 * 4], 16, 9);
+            verticalSlot.Publish(new byte[9 * 16 * 4], 9, 16);
+            slot.ShowPrivacyCover();
+            verticalSlot.ShowPrivacyCover();
+
+            surface.SetShowVertical(true);
+            Application.DoEvents();
+
+            Assert.True(surface.ShowsVerticalCanvas);
+            Assert.True(verticalSlot.IsPrivacyCoverVisible);
+            Assert.True(surface.IsPrivacyCoverVisible);
+            Assert.Equal(HonestPreviewSurface.PrivacyCoverText, surface.StatusText);
+            Assert.False(verticalSlot.TryGetLatest(out _, out _, out _));
+
+            surface.SetShowVertical(false);
+            surface.SetShowVertical(true);
+            Application.DoEvents();
+
+            Assert.True(verticalSlot.IsPrivacyCoverVisible);
+            Assert.True(surface.IsPrivacyCoverVisible);
+            Assert.Equal(HonestPreviewSurface.PrivacyCoverText, surface.StatusText);
         });
     }
 
