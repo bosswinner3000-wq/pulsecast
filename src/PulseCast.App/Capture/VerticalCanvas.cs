@@ -11,7 +11,7 @@ public sealed class VerticalCanvas
         "Portrait preview/record path only — dual destination to a second platform waits on Milestone 5.2.";
 
     public const string RecordingHonesty =
-        "Save a copy of the vertical canvas is not wired on this branch: local recording lives on the Milestone 1.5 stack and is not merged here yet.";
+        "Save a copy records the landscape canvas. Vertical recording to a second file is not wired yet.";
 
     private readonly Dictionary<string, VerticalLayerPlacement> _placements = new(StringComparer.Ordinal);
     private readonly object _gate = new();
