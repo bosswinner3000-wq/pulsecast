@@ -39,8 +39,9 @@ public class StreamServiceLayoutIntegrationTests
             var frame = new byte[8 * 8 * 4];
             Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(clients[0], frame, TimeSpan.FromSeconds(4)));
             Assert.Equal(6, frame[0]);
-            var pip = SyntheticFrames.PixelIndex(8, 7, 7);
+            var pip = SyntheticFrames.LastPixelInsideLayer(8, 8, camera.X, camera.Y, camera.Width, camera.Height);
             Assert.Equal(90, frame[pip]);
+            Assert.Equal(6, frame[SyntheticFrames.PixelIndex(8, 7, 7)]);
             Assert.True(service.Preview.TryGetLatest(out var preview, out _, out _));
             Assert.Equal(frame[pip], preview[pip]);
 

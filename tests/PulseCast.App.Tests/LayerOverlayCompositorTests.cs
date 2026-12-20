@@ -1,4 +1,5 @@
 using PulseCast.App.Capture;
+using PulseCast.App.Tests.Fakes;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -29,6 +30,31 @@ public class LayerOverlayCompositorTests
         Assert.Equal(200, canvas[i + 2]);
         // Top-left stays base black.
         Assert.Equal(0, canvas[0]);
+    }
+
+    [Fact]
+    public void Apply_ScreenAndCameraPip_BlitsInsideLayoutRect_NotCanvasCorner()
+    {
+        var canvas = Solid(8, 8, 9, 8, 7);
+        var graph = new PreviewLayerGraph();
+        var layouts = new LayoutSession(graph);
+        layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        camera.StubB = 50;
+        camera.StubG = 51;
+        camera.StubR = 52;
+
+        LayerOverlayCompositor.Apply(canvas, 8, 8, graph);
+
+        Assert.Equal(9, canvas[0]);
+        var pip = SyntheticFrames.LastPixelInsideLayer(8, 8, camera.X, camera.Y, camera.Width, camera.Height);
+        Assert.Equal(50, canvas[pip]);
+        Assert.Equal(51, canvas[pip + 1]);
+        Assert.Equal(52, canvas[pip + 2]);
+        var corner = PixelIndex(8, 7, 7);
+        Assert.Equal(9, canvas[corner]);
+        Assert.Equal(8, canvas[corner + 1]);
+        Assert.Equal(7, canvas[corner + 2]);
     }
 
     [Fact]

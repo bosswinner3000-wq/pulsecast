@@ -33,10 +33,12 @@ public class FakeCaptureLayoutPipelineTests
         var frame = new byte[8 * 8 * 4];
         Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
         Assert.Equal(9, frame[0]);
-        var pip = SyntheticFrames.PixelIndex(8, 7, 7);
+        var pip = SyntheticFrames.LastPixelInsideLayer(8, 8, camera.X, camera.Y, camera.Width, camera.Height);
         Assert.Equal(50, frame[pip]);
         Assert.Equal(51, frame[pip + 1]);
         Assert.Equal(52, frame[pip + 2]);
+        var outsidePip = SyntheticFrames.PixelIndex(8, 7, 7);
+        Assert.Equal(9, frame[outsidePip]);
         Assert.True(preview.TryGetLatest(out var slot, out _, out _));
         Assert.Equal(frame, slot);
     }
