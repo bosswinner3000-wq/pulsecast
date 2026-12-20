@@ -1,0 +1,223 @@
+using System.Diagnostics;
+using System.IO.Pipes;
+using PulseCast.App.Capture;
+using PulseCast.App.Models;
+using PulseCast.App.Services;
+using PulseCast.App.Tests.Fakes;
+using Xunit;
+
+namespace PulseCast.App.Tests;
+
+/// <summary>
+/// StreamService session wiring: fake capture + stub FFmpeg + M2.3 vertical canvas.
+/// No real encoder, RTMP ingest, or Dell display.
+/// </summary>
+public class StreamServiceVerticalIntegrationTests
+{
+    [Fact(Timeout = 20000)]
+    public async Task StartAsync_FakeCapture_PublishesPortraitPreviewBesideLandscapePipe()
+    {
+        var stub = CreateStubFfmpeg(out var dir);
+        var clients = new List<NamedPipeClientStream>();
+        StreamService? service = null;
+        FakeVideoCaptureSource? video = null;
+        CaptureSession? session = null;
+        try
+        {
+            video = new FakeVideoCaptureSource(16, 8, 6, 7, 8, interval: TimeSpan.FromMilliseconds(10));
+            session = new CaptureSession(video, null, null);
+            service = CreateService(stub, clients);
+
+            service.Layers.AddFromCatalog(PreviewLayerKind.CameraStub);
+            var cam = service.Layers.Selected!;
+            cam.StubB = 90;
+            cam.StubG = 91;
+            cam.StubR = 92;
+            service.Vertical.Enabled = true;
+            service.Vertical.SetPlacement(cam.Id, new VerticalLayerPlacement
+            {
+                X = 0.5f,
+                Y = 0.5f,
+                Width = 0.5f,
+                Height = 0.5f
+            });
+
+            await service.StartAsync(CaptureConfig(16, 8), captureSession: session, ownsCaptureSession: false);
+            Assert.Equal(StreamStatus.Running, service.Status);
+            Assert.True(clients.Count >= 1);
+
+            var frame = new byte[16 * 8 * 4];
+            Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(clients[0], frame, TimeSpan.FromSeconds(4)));
+            Assert.True(service.Preview.TryGetLatest(out var landscape, out var lw, out var lh));
+            Assert.Equal(16, lw);
+            Assert.Equal(8, lh);
+            Assert.Equal(frame, landscape);
+
+            var deadline = DateTime.UtcNow.AddSeconds(3);
+            while (DateTime.UtcNow < deadline && !service.VerticalPreview.TryGetLatest(out _, out _, out _))
+            {
+                await Task.Delay(20);
+            }
+
+            Assert.True(service.VerticalPreview.TryGetLatest(out var portrait, out var pw, out var ph));
+            Assert.Equal(1080, pw);
+            Assert.Equal(1920, ph);
+            Assert.Equal(1080 * 1920 * 4, portrait.Length);
+            Assert.True(pw < ph);
+
+            service.PrivacyOff();
+            Assert.True(service.Preview.IsPrivacyCoverVisible);
+            Assert.True(service.VerticalPreview.IsPrivacyCoverVisible);
+            Assert.False(service.VerticalPreview.TryGetLatest(out _, out _, out _));
+
+            await service.StopAsync();
+            Assert.Equal(StreamStatus.Stopped, service.Status);
+            Assert.False(service.VerticalPreview.TryGetLatest(out _, out _, out _));
+        }
+        finally
+        {
+            await DisposeQuietly(service, session, video, clients, dir);
+        }
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task StartAsync_VerticalDisabled_LeavesPortraitSlotIdle()
+    {
+        var stub = CreateStubFfmpeg(out var dir);
+        var clients = new List<NamedPipeClientStream>();
+        StreamService? service = null;
+        FakeVideoCaptureSource? video = null;
+        CaptureSession? session = null;
+        try
+        {
+            video = new FakeVideoCaptureSource(8, 4, 1, 2, 3, interval: TimeSpan.FromMilliseconds(10));
+            session = new CaptureSession(video, null, null);
+            service = CreateService(stub, clients);
+            Assert.False(service.Vertical.Enabled);
+
+            await service.StartAsync(CaptureConfig(8, 4), captureSession: session, ownsCaptureSession: false);
+            var frame = new byte[8 * 4 * 4];
+            Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(clients[0], frame, TimeSpan.FromSeconds(4)));
+            await Task.Delay(40);
+            Assert.False(service.VerticalPreview.TryGetLatest(out _, out _, out _));
+
+            await service.StopAsync();
+            Assert.Equal(StreamStatus.Stopped, service.Status);
+        }
+        finally
+        {
+            await DisposeQuietly(service, session, video, clients, dir);
+        }
+    }
+
+    private static StreamConfig CaptureConfig(int width, int height) => new()
+    {
+        ServerUrl = "rtmp://localhost/live",
+        StreamKey = "unit-test-key",
+        Encoder = EncoderLabels.X264,
+        ResolvedFfmpegEncoder = "libx264",
+        BitrateKbps = 2500,
+        InputKind = CaptureInputKind.WindowsCapture,
+        CaptureWidth = width,
+        CaptureHeight = height,
+        CaptureFrameRate = 30
+    };
+
+    private static StreamService CreateService(string stub, List<NamedPipeClientStream> clients)
+    {
+        return new StreamService(info =>
+        {
+            foreach (var arg in info.ArgumentList)
+            {
+                if (arg.Contains("pulsecast-v-", StringComparison.Ordinal) ||
+                    arg.Contains("pulsecast-a-", StringComparison.Ordinal))
+                {
+                    clients.Add(PipeTestIo.Connect(arg));
+                }
+            }
+
+            if (clients.Count < 2)
+            {
+                throw new InvalidOperationException(
+                    "Capture pipe paths were not present on the stub FFmpeg argument list.");
+            }
+
+            return CreateIdleProcess();
+        })
+        {
+            FfmpegPath = stub,
+            GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
+            ForcedExitDeadline = TimeSpan.FromSeconds(2),
+            DrainDeadline = TimeSpan.FromMilliseconds(200)
+        };
+    }
+
+    private static Process CreateIdleProcess()
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        if (OperatingSystem.IsWindows())
+        {
+            startInfo.FileName = "cmd.exe";
+            startInfo.Arguments = "/c ping 127.0.0.1 -n 30 > nul";
+        }
+        else
+        {
+            startInfo.FileName = "/bin/sleep";
+            startInfo.ArgumentList.Add("30");
+        }
+
+        return new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+    }
+
+    private static string CreateStubFfmpeg(out string directory)
+    {
+        directory = Path.Combine(Path.GetTempPath(), "pulsecast-ffmpeg-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "ffmpeg.exe");
+        File.WriteAllText(path, "stub");
+        return path;
+    }
+
+    private static async Task DisposeQuietly(
+        StreamService? service,
+        CaptureSession? session,
+        FakeVideoCaptureSource? video,
+        List<NamedPipeClientStream> clients,
+        string dir)
+    {
+        if (service is not null)
+        {
+            try
+            {
+                var dispose = service.DisposeAsync().AsTask();
+                await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(5)));
+            }
+            catch
+            {
+                // Best-effort teardown.
+            }
+        }
+
+        if (session is not null)
+        {
+            try { await session.DisposeAsync(); } catch { /* ignore */ }
+        }
+
+        if (video is not null)
+        {
+            try { await video.DisposeAsync(); } catch { /* ignore */ }
+        }
+
+        foreach (var client in clients)
+        {
+            try { await client.DisposeAsync(); } catch { /* ignore */ }
+        }
+
+        try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
+    }
+}
