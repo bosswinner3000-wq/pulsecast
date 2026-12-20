@@ -210,23 +210,13 @@ public class MockHardwareOverlayPortraitTests
 
     /// <summary>
     /// xUnit hides ITestOutputHelper for passing tests at normal console verbosity.
-    /// Write one line to the process stdout so Windows CI job logs keep the numbers,
+    /// Write one line to Console.Out so Windows CI job logs keep the numbers,
     /// and append the same line to GITHUB_STEP_SUMMARY when that file is available.
     /// </summary>
     private static void WriteTimingLineForCi(string line)
     {
         Console.Out.WriteLine(line);
         Console.Out.Flush();
-
-        try
-        {
-            using var stdout = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
-            stdout.WriteLine(line);
-        }
-        catch (Exception)
-        {
-            // Testhost may already own the standard output handle.
-        }
 
         var summaryPath = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
         if (!string.IsNullOrWhiteSpace(summaryPath))
