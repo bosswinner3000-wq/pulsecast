@@ -31,7 +31,7 @@ jobs:
       - name: Build
         run: dotnet build src/PulseCast.App/PulseCast.App.csproj -c Release --no-restore
       - name: Test App
-        run: dotnet test tests/PulseCast.App.Tests/PulseCast.App.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s
+        run: dotnet test tests/PulseCast.App.Tests/PulseCast.App.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger "console;verbosity=detailed"
       - name: Test AvSkew
         run: dotnet test tests/PulseCast.AvSkew.Tests/PulseCast.AvSkew.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s
       - name: Publish

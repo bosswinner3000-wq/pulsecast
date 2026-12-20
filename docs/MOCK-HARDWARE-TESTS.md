@@ -34,7 +34,7 @@ These still need physical hardware / PulseCast Dev evidence:
 ## How to run
 
 ```powershell
-dotnet test .\tests\PulseCast.App.Tests\PulseCast.App.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s
+dotnet test .\tests\PulseCast.App.Tests\PulseCast.App.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger "console;verbosity=detailed"
 ```
 
-The 1080p30 timing lines appear in the test output (`ITestOutputHelper`) so CI logs keep the measured mean and P95.
+The 1080p30 timing lines appear in the test output (`ITestOutputHelper`) so CI logs keep the measured mean and P95. GitHub Windows CI uses detailed console verbosity so those passing-test lines are not swallowed.
