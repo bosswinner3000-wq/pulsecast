@@ -146,16 +146,18 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     {
         try { _cts?.Cancel(); } catch { /* ignore */ }
 
-        // Dispose the servers before waiting on the pumps. On Windows, named-pipe
-        // WaitForConnectionAsync and WriteAsync are not reliably unblocked by
-        // cancellation alone, and the audio pipe usually has no client in tests.
+        // WaitForConnectionAsync is not reliably cancelled on Windows, and disposing
+        // the server while that wait is pending can deadlock. Connect a short-lived
+        // client so the accept completes, then bound the pump wait and the dispose.
         var videoPipe = _videoPipe;
         var audioPipe = _audioPipe;
-        if (videoPipe is not null) { try { videoPipe.Dispose(); } catch { /* ignore */ } }
-        if (audioPipe is not null) { try { audioPipe.Dispose(); } catch { /* ignore */ } }
+        UnblockAccept(videoPipe, _pipeLeafVideo);
+        UnblockAccept(audioPipe, _pipeLeafAudio);
 
-        await AwaitPumpAsync(_videoTask).ConfigureAwait(false);
-        await AwaitPumpAsync(_audioTask).ConfigureAwait(false);
+        await AwaitPumpsAsync(_videoTask, _audioTask).ConfigureAwait(false);
+
+        DisposePipe(videoPipe);
+        DisposePipe(audioPipe);
 
         _videoPipe = null;
         _audioPipe = null;
@@ -165,25 +167,77 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         _audioTask = null;
     }
 
-    private static async Task AwaitPumpAsync(Task? task)
+    private static void UnblockAccept(NamedPipeServerStream? pipe, string leaf)
     {
-        if (task is null)
+        if (pipe is null)
         {
             return;
         }
 
         try
         {
-            var finished = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(3))).ConfigureAwait(false);
-            if (finished == task)
+            if (pipe.IsConnected)
             {
-                await task.ConfigureAwait(false);
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        try
+        {
+            using var client = new NamedPipeClientStream(".", leaf, PipeDirection.In);
+            var connect = client.ConnectAsync();
+            if (!connect.Wait(TimeSpan.FromMilliseconds(250)))
+            {
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            // The server may already be connected, cancelled, or gone.
+        }
+    }
+
+    private static async Task AwaitPumpsAsync(Task? videoTask, Task? audioTask)
+    {
+        var pending = new List<Task>(2);
+        if (videoTask is not null) pending.Add(videoTask);
+        if (audioTask is not null) pending.Add(audioTask);
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var all = Task.WhenAll(pending);
+            var finished = await Task.WhenAny(all, Task.Delay(TimeSpan.FromSeconds(3))).ConfigureAwait(false);
+            if (finished == all)
+            {
+                await all.ConfigureAwait(false);
             }
         }
         catch
         {
             // Pump faults must not block teardown.
         }
+    }
+
+    private static void DisposePipe(NamedPipeServerStream? pipe)
+    {
+        if (pipe is null)
+        {
+            return;
+        }
+
+        var dispose = Task.Run(() =>
+        {
+            try { pipe.Dispose(); } catch { /* ignore */ }
+        });
+        dispose.Wait(TimeSpan.FromSeconds(2));
     }
 
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);

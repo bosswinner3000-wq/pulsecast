@@ -281,6 +281,21 @@ public class CapturePipeBridgeVerticalTests
     }
 
     [Fact]
+    public async Task StopAsync_CompletesWhenNoPipeClientConnects()
+    {
+        await using var session = new CaptureSession(null, null, null);
+        session.Privacy.EnableCapture();
+
+        await using var bridge = new CapturePipeBridge(session, 8, 4, frameRate: 1);
+        bridge.BeginAccept();
+
+        var stop = bridge.StopAsync();
+        var finished = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.True(ReferenceEquals(finished, stop), "CapturePipeBridge.StopAsync hung with no pipe clients connected.");
+        await stop;
+    }
+
+    [Fact]
     public async Task VideoPump_ThrowingVerticalPreviewSink_DoesNotAbortLandscapePipe()
     {
         await using var session = new CaptureSession(null, null, null);

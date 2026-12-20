@@ -107,7 +107,7 @@ public class StreamServiceHardwareFallbackTests
                 }
             }
 
-            foreach (var client in clients)
+            foreach (var client in clients.ToArray())
             {
                 PipeTestIo.Close(client);
             }

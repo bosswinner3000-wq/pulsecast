@@ -38,7 +38,12 @@ public class CapturePipeBridgePreviewTests
 
         session.Privacy.PrivacyOff(session.VideoQueue);
         var throwsAfterCover = throws;
-        await Task.Delay(40);
+        var coverDeadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < coverDeadline && throws <= throwsAfterCover)
+        {
+            await Task.Delay(20);
+        }
+
         Assert.True(throws > throwsAfterCover, "Privacy cover should notify the preview sink.");
 
         session.Privacy.EnableCapture();
