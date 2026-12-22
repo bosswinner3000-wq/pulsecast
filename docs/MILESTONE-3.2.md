@@ -24,7 +24,7 @@ UVC webcams and UVC capture cards appear by plain name on plug-in, with only the
 ## Explicit honesty / deferrals
 - **Vendor non-UVC** — listed once Windows exposes the device; PulseCast does not replace the vendor driver
 - **MF mode probe** — empty until safe activation; sim supplies deterministic modes for unit tests
-- **Live MF frame pump** — factory interface present; Windows `TryOpen` returns null, so a listed Windows camera currently paints the stub fallback until soak
+- **Live MF frame pump** — factory interface present; Windows `TryOpen` returns null, so a listed Windows camera stays a **placeholder** (`preview capture not active yet`) until soak. Simulated frames still mark the layer live in tests.
 - **Your phone** — still deferred (3.3)
 - Live USB webcam / HDMI capture card / Dell soak / real GPU encode / live RTMPS — **PulseCast Dev** owns evidence. Mocks cannot replace those.
 

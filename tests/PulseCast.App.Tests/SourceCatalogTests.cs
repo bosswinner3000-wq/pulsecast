@@ -29,6 +29,7 @@ public class SourceCatalogTests
     {
         Assert.False(SourceCatalog.Get(SourceKind.YourCamera).IsStub);
         Assert.Contains("UVC", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("placeholder", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
 
         Assert.True(SourceCatalog.Get(SourceKind.YourPhone).IsStub);
         Assert.Contains("deferred", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);

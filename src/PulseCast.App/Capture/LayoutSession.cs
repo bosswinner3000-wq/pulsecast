@@ -72,6 +72,25 @@ public sealed class LayoutSession
         }
     }
 
+    /// <summary>True when the CAMERA picker is explicitly (none); layouts must not auto-bind.</summary>
+    public bool CameraExplicitlyUnbound
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _cameraExplicitlyUnbound;
+            }
+        }
+        set
+        {
+            lock (_gate)
+            {
+                _cameraExplicitlyUnbound = value;
+            }
+        }
+    }
+
     public string HonestyNote
     {
         get
@@ -100,6 +119,7 @@ public sealed class LayoutSession
     private string _honestyNote = ScreenHonesty;
     private string _statusLine = "Layout: Screen";
     private string? _preferredWebcamId;
+    private bool _cameraExplicitlyUnbound;
     private bool _applying;
 
     public void DetachCameras()
@@ -252,21 +272,27 @@ public sealed class LayoutSession
         var bound = BindCameraLayer(camera);
         if (bound)
         {
-            var mode = string.IsNullOrWhiteSpace(camera.BoundModeLabel)
-                ? "reported modes when available"
-                : camera.BoundModeLabel;
-            _honestyNote = pip
-                ? $"Layout: Screen and camera — {camera.DisplayName} ({mode})."
-                : $"Layout: Camera — {camera.DisplayName} ({mode}).";
+            if (!camera.HasLiveCapture)
+            {
+                _honestyNote = pip
+                    ? $"Layout: Screen and camera — {camera.DisplayName} (placeholder; {PreviewLayer.PreviewCaptureInactiveHonesty})."
+                    : $"Layout: Camera — {camera.DisplayName} (placeholder; {PreviewLayer.PreviewCaptureInactiveHonesty}).";
+            }
+            else
+            {
+                var mode = string.IsNullOrWhiteSpace(camera.BoundModeLabel)
+                    ? "reported modes when available"
+                    : camera.BoundModeLabel;
+                _honestyNote = pip
+                    ? $"Layout: Screen and camera — {camera.DisplayName} ({mode})."
+                    : $"Layout: Camera — {camera.DisplayName} ({mode}).";
+            }
+
             _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
         }
         else
         {
-            camera.DisplayName = "Your camera";
-            camera.BoundDeviceId = null;
-            camera.BoundModeLabel = null;
-            camera.BoundVendorHonesty = string.Empty;
-            camera.ClearSource();
+            CameraLayerBinder.Unbind(camera);
             _honestyNote = pip ? ScreenAndCameraWaitingHonesty : CameraWaitingHonesty;
             _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
         }
@@ -278,28 +304,21 @@ public sealed class LayoutSession
 
     private bool BindCameraLayer(PreviewLayer camera)
     {
-        if (_cameras is null)
+        if (_cameras is null || CameraExplicitlyUnbound)
         {
             return false;
         }
 
-        var preferredId = _preferredWebcamId;
+        var preferredId = PreferredWebcamId;
         var preferred = !string.IsNullOrWhiteSpace(preferredId)
             ? _cameras.FindById(preferredId!)
             : null;
         if (preferred is not null && preferred.Kind == CameraDeviceKind.Webcam)
         {
-            if (preferred.Modes.Count > 0)
-            {
-                CameraLayerBinder.Bind(camera, preferred, CameraCaptureMode.AutoPick(preferred.Modes));
-            }
-            else
-            {
-                CameraLayerBinder.TryBindFromHub(camera, _cameras, CameraDeviceKind.Webcam);
-                camera.DisplayName = preferred.PlainName;
-                camera.BoundDeviceId = preferred.Id;
-            }
-
+            CameraLayerBinder.BindListedDevice(
+                camera,
+                preferred,
+                preferred.Modes.Count == 0 ? null : CameraCaptureMode.AutoPick(preferred.Modes));
             return camera.IsBoundToDevice;
         }
 

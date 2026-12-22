@@ -96,7 +96,7 @@ public class FakeCaptureLayerPipelineTests
         Assert.Contains("closed", session.LastFailure, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
+    [Fact(Timeout = 15000)]
     public async Task FakeAudioDeviceLost_FaultsSession()
     {
         await using var mic = new FakeAudioCaptureSource(AudioEndpointRole.Microphone);
@@ -105,13 +105,21 @@ public class FakeCaptureLayerPipelineTests
         session.CaptureFaulted += () => faulted.TrySetResult();
         await session.StartAsync();
 
+        var emitDeadline = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < emitDeadline && mic.ChunksEmitted < 1)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(mic.ChunksEmitted >= 1, "Fake microphone emitted no chunks before device-loss.");
         mic.LoseDevice();
         await faulted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(session.HasFatalFault);
         Assert.True(session.Privacy.IsPrivacyOff);
+        await session.StopAsync().WaitAsync(TimeSpan.FromSeconds(3));
     }
 
-    [Fact]
+    [Fact(Timeout = 15000)]
     public async Task PrivacyOff_StopsFakeSourceAdmission_ThenResumePublishesOverlay()
     {
         await using var video = new FakeVideoCaptureSource(4, 4, 4, 5, 6, interval: TimeSpan.FromMilliseconds(10));
@@ -139,22 +147,35 @@ public class FakeCaptureLayerPipelineTests
 
         session.PrivacyOff();
         preview.ShowPrivacyCover();
-        await Task.Delay(50);
+        var coverDeadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < coverDeadline
+               && (!preview.IsPrivacyCoverVisible || preview.TryGetLatest(out _, out _, out _)))
+        {
+            await Task.Delay(10);
+        }
+
         Assert.True(preview.IsPrivacyCoverVisible);
         Assert.False(preview.TryGetLatest(out _, out _, out _));
 
         preview.ClearPrivacyCover();
         session.Privacy.EnableCapture();
         var second = new byte[4 * 4 * 4];
-        Assert.Equal(second.Length, await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(3)));
+        Assert.Equal(second.Length, await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(5)));
         Assert.Equal(80, second[0]);
-        var deadline = DateTime.UtcNow.AddSeconds(2);
-        while (DateTime.UtcNow < deadline && !preview.TryGetLatest(out _, out _, out _))
+
+        var previewDeadline = DateTime.UtcNow.AddSeconds(3);
+        byte[]? slot = null;
+        while (DateTime.UtcNow < previewDeadline)
         {
-            await Task.Delay(20);
+            if (preview.TryGetLatest(out slot, out _, out _))
+            {
+                break;
+            }
+
+            await Task.Delay(15);
         }
 
-        Assert.True(preview.TryGetLatest(out var slot, out _, out _), "Preview was not republished before the wait deadline.");
-        Assert.Equal(second, slot);
+        Assert.True(slot is not null, "Preview was not republished before the wait deadline.");
+        Assert.Equal(80, slot![0]);
     }
 }

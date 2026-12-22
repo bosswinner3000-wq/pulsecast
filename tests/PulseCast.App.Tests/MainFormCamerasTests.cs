@@ -25,6 +25,11 @@ public class MainFormCamerasTests
             Assert.True(modeBox!.Items.Count >= 1);
             Assert.False(string.IsNullOrWhiteSpace(honesty!.Text));
             Assert.DoesNotContain("\\\\?\\", honesty.Text, StringComparison.Ordinal);
+            Assert.True(
+                honesty.Text.Contains("placeholder", StringComparison.OrdinalIgnoreCase)
+                || honesty.Text.Contains("plug in", StringComparison.OrdinalIgnoreCase)
+                || honesty.Text.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, StringComparison.OrdinalIgnoreCase),
+                "Camera honesty must stay a placeholder until preview capture is active.");
             Assert.Equal("Camera", cameraBox.AccessibleName);
             Assert.Contains("plain name", cameraBox.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
             Assert.Equal("Camera mode", modeBox.AccessibleName);
@@ -52,8 +57,9 @@ public class MainFormCamerasTests
             Assert.Equal(NamedLayoutKind.Camera, form.SessionService.Layouts.Current);
             Assert.True(
                 honesty!.Text.Contains("plug in", StringComparison.OrdinalIgnoreCase)
+                || honesty.Text.Contains("placeholder", StringComparison.OrdinalIgnoreCase)
                 || honesty.Text.Contains("Camera", StringComparison.OrdinalIgnoreCase),
-                "Camera layout honesty should mention plug-in wait or the bound device.");
+                "Camera layout honesty should mention plug-in wait or a placeholder until preview capture is active.");
             Assert.DoesNotContain("deferred", honesty.Text, StringComparison.OrdinalIgnoreCase);
         });
     }

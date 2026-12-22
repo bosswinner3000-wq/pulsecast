@@ -116,6 +116,11 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
 
                 if (devicesPtr == IntPtr.Zero || count == 0)
                 {
+                    if (devicesPtr != IntPtr.Zero)
+                    {
+                        Marshal.FreeCoTaskMem(devicesPtr);
+                    }
+
                     return Array.Empty<CameraDeviceInfo>();
                 }
 

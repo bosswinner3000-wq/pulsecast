@@ -11,6 +11,9 @@ public sealed class PreviewLayer
     public const string CameraWaitingHonesty =
         "Waiting for a UVC webcam — plug one in and it appears by plain name.";
 
+    public const string PreviewCaptureInactiveHonesty =
+        "preview capture not active yet";
+
     private readonly object _sourceGate = new();
     private byte[]? _sourceBgra;
     private int _sourceWidth;
@@ -54,16 +57,28 @@ public sealed class PreviewLayer
     public byte StubG { get; set; } = 96;
     public byte StubR { get; set; } = 180;
 
-    public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub && !IsBoundToDevice;
+    public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub && !HasLiveCapture;
 
     public bool IsBoundToDevice => !string.IsNullOrWhiteSpace(BoundDeviceId);
+
+    /// <summary>True only after a capture pump has copied a real frame onto this layer.</summary>
+    public bool HasLiveCapture
+    {
+        get
+        {
+            lock (_sourceGate)
+            {
+                return _sourceBgra is not null && _sourceWidth > 0 && _sourceHeight > 0;
+            }
+        }
+    }
 
     public bool IsDeviceStub =>
         Kind == PreviewLayerKind.PhoneStub
         || ((Kind is PreviewLayerKind.CameraStub
                 or PreviewLayerKind.CaptureCardStub
                 or PreviewLayerKind.VirtualCameraStub)
-            && !IsBoundToDevice);
+            && !HasLiveCapture);
 
     public string HonestyNote
     {
@@ -76,6 +91,17 @@ public sealed class PreviewLayer
 
             if (IsBoundToDevice)
             {
+                if (!HasLiveCapture)
+                {
+                    var inactive = $"{DisplayName} — listed by plain name; {PreviewCaptureInactiveHonesty} (placeholder).";
+                    if (!string.IsNullOrWhiteSpace(BoundVendorHonesty))
+                    {
+                        inactive += " " + BoundVendorHonesty;
+                    }
+
+                    return inactive;
+                }
+
                 var mode = string.IsNullOrWhiteSpace(BoundModeLabel)
                     ? "modes appear when the device reports them"
                     : BoundModeLabel;

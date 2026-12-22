@@ -22,9 +22,10 @@ public class CameraLayoutBindingTests
         Assert.Equal("Logitech C920", layer.DisplayName);
         Assert.Equal(device.Id, layer.BoundDeviceId);
         Assert.Equal(mode.DisplayLabel, layer.BoundModeLabel);
-        Assert.False(layer.IsDeviceStub);
+        Assert.True(layer.IsDeviceStub);
         Assert.Contains("Logitech C920", layer.HonestyNote, StringComparison.Ordinal);
-        Assert.Contains(mode.DisplayLabel, layer.HonestyNote, StringComparison.Ordinal);
+        Assert.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("placeholder", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -41,9 +42,11 @@ public class CameraLayoutBindingTests
         var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
         Assert.True(camera.Visible);
         Assert.Equal("Logitech C920", camera.DisplayName);
-        Assert.False(camera.IsDeviceStub);
+        Assert.True(camera.IsBoundToDevice);
+        Assert.True(camera.IsDeviceStub);
         Assert.DoesNotContain("deferred", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Logitech C920", session.HonestyNote, StringComparison.Ordinal);
+        Assert.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, session.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -72,6 +75,7 @@ public class CameraLayoutBindingTests
         Assert.True(SourceCatalog.Get(SourceKind.YourPhone).IsStub);
         Assert.Contains("3.3", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.Ordinal);
         Assert.Contains("UVC", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("placeholder", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("vendor", SourceCatalog.Get(SourceKind.CaptureCard).HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -88,7 +92,8 @@ public class CameraLayoutBindingTests
 
         Assert.Equal(proprietary.PlainName, layer.DisplayName);
         Assert.Contains("vendor", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
-        Assert.False(layer.IsDeviceStub);
+        Assert.True(layer.IsDeviceStub);
+        Assert.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

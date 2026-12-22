@@ -33,6 +33,8 @@ public class CameraLayerCapturePumpTests
         Assert.Equal(11, frame[0]);
         Assert.Equal(22, frame[1]);
         Assert.Equal(33, frame[2]);
+        Assert.False(camera.IsDeviceStub);
+        Assert.DoesNotContain("placeholder", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact(Timeout = 15000)]
@@ -53,6 +55,8 @@ public class CameraLayerCapturePumpTests
 
         Assert.True(await WaitUntilAsync(() => !camera.TryCopySource(out _, out _, out _)));
         Assert.False(camera.TryCopySource(out _, out _, out _));
+        Assert.True(camera.IsDeviceStub);
+        Assert.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact(Timeout = 15000)]

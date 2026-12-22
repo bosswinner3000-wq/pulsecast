@@ -1238,48 +1238,25 @@ public class MainForm : Form
     {
         var device = SelectedCameraDevice();
         var modeItem = _cameraModeBox.SelectedItem as CameraModeItem;
+        _streamService.Layouts.CameraExplicitlyUnbound = device is null;
         _streamService.Layouts.PreferredWebcamId =
             device?.Kind == CameraDeviceKind.Webcam ? device.Id : null;
 
-        foreach (var layer in _streamService.Layers.Layers)
-        {
-            if (CameraLayerBinder.KindForLayer(layer.Kind) is not { } kind)
-            {
-                continue;
-            }
-
-            if (device is null)
-            {
-                continue;
-            }
-
-            if (device.Kind != kind)
-            {
-                continue;
-            }
-
-            if (modeItem?.Mode is not null)
-            {
-                CameraLayerBinder.Bind(layer, device, modeItem.Mode);
-            }
-            else
-            {
-                CameraLayerBinder.TryBindFromHub(layer, _streamService.Cameras, kind);
-            }
-        }
+        CameraLayerBinder.ApplyPickerSelection(
+            _streamService.Layers,
+            device,
+            modeItem?.Mode);
 
         if (_streamService.Layouts.Current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera)
         {
             _streamService.Layouts.Apply(_streamService.Layouts.Current);
-            // Re-apply preferred mode after layout bind (layout AutoPicks).
-            if (device?.Kind == CameraDeviceKind.Webcam && modeItem?.Mode is not null)
+            // Re-apply preferred device/mode after layout bind (layout AutoPicks).
+            if (device is not null)
             {
-                foreach (var layer in _streamService.Layers.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub))
-                {
-                    CameraLayerBinder.Bind(layer, device, modeItem.Mode);
-                }
-
-                _streamService.Layers.NotifyMutated();
+                CameraLayerBinder.ApplyPickerSelection(
+                    _streamService.Layers,
+                    device,
+                    modeItem?.Mode);
             }
 
             _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
@@ -1306,13 +1283,22 @@ public class MainForm : Form
         }
 
         var mode = (_cameraModeBox.SelectedItem as CameraModeItem)?.Mode;
-        var modeText = mode?.DisplayLabel ?? "modes appear when the device reports them";
         var vendor = device.IsUvcClassCompliant
             ? string.Empty
             : " " + (string.IsNullOrWhiteSpace(device.VendorHonestyNote)
                 ? CameraDeviceInfo.VendorNonUvcHonesty
                 : device.VendorHonestyNote);
-        _cameraHonestyLabel.Text = $"{device.PlainName} — {modeText}.{vendor}";
+        var live = _streamService.Layers.Layers.Any(layer =>
+            string.Equals(layer.BoundDeviceId, device.Id, StringComparison.Ordinal)
+            && layer.HasLiveCapture);
+        if (!live || device.Modes.Count == 0 || mode is null)
+        {
+            _cameraHonestyLabel.Text =
+                $"{device.PlainName} — listed by plain name; {PreviewLayer.PreviewCaptureInactiveHonesty} (placeholder).{vendor}";
+            return;
+        }
+
+        _cameraHonestyLabel.Text = $"{device.PlainName} — {mode.DisplayLabel}.{vendor}";
     }
 
     private void OnPlatformChanged()
