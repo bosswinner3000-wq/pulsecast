@@ -85,7 +85,14 @@ internal sealed class FakeAudioCaptureSource : IAudioCaptureSource
         try { _cts?.Cancel(); } catch { /* ignore */ }
         if (_loop is not null)
         {
-            try { await _loop.ConfigureAwait(false); } catch { /* ignore */ }
+            try
+            {
+                await Task.WhenAny(_loop, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Loop shutdown is bounded so testhost dispose cannot hang.
+            }
         }
 
         _loop = null;
