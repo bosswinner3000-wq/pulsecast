@@ -77,6 +77,8 @@ public class MainForm : Form
     private LayerInspectorPanel _layerInspector = null!;
     private CheckBox _verticalToggle = null!;
     private Label _verticalHonestyLabel = null!;
+    private ComboBox _layoutBox = null!;
+    private Label _layoutHonestyLabel = null!;
     private GraphicsCaptureItem? _selectedCaptureItem;
     private string? _selectedCaptureName;
     private bool _isLightTheme;
@@ -126,6 +128,7 @@ public class MainForm : Form
         WireValidation();
         _streamService.StatusChanged += OnStreamStatusChanged;
         _streamService.HealthChanged += OnHealthChanged;
+        _streamService.Layouts.Changed += OnLayoutSessionChanged;
         FormClosing += OnFormClosingStopStream;
 
         ApplyTheme();
@@ -406,6 +409,7 @@ public class MainForm : Form
             FormClosing -= OnFormClosingStopStream;
             _streamService.StatusChanged -= OnStreamStatusChanged;
             _streamService.HealthChanged -= OnHealthChanged;
+            _streamService.Layouts.Changed -= OnLayoutSessionChanged;
             foreach (var font in _fontCache.Values)
             {
                 font.Dispose();
@@ -524,20 +528,41 @@ public class MainForm : Form
         var header = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 3,
+            ColumnCount = 4,
             RowCount = 1,
             Margin = new Padding(0),
             Tag = "surface"
         };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168F));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 66F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 78F));
 
         var sectionTitle = CreateLabel("PREVIEW", "muted", 9F, bold: true);
         sectionTitle.Dock = DockStyle.Fill;
         sectionTitle.AutoSize = false;
         sectionTitle.TextAlign = ContentAlignment.MiddleLeft;
         sectionTitle.Margin = new Padding(0);
+
+        _layoutBox = new ComboBox
+        {
+            Name = "layoutComboBox",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(4, 0, 4, 0),
+            Tag = "input",
+            AccessibleName = "Layout",
+            AccessibleDescription = "Switch Screen, Screen and camera, or Camera. No collection manager."
+        };
+        foreach (var entry in NamedLayoutCatalog.Entries)
+        {
+            _layoutBox.Items.Add(entry);
+        }
+
+        _layoutBox.DisplayMember = nameof(NamedLayoutCatalog.Entry.DisplayName);
+        _layoutBox.SelectedIndex = 0;
+        _layoutBox.SelectedIndexChanged += OnLayoutSelectionChanged;
 
         _verticalToggle = new CheckBox
         {
@@ -553,7 +578,7 @@ public class MainForm : Form
         };
         _verticalToggle.CheckedChanged += OnVerticalToggleChanged;
 
-        var availability = CreateLabel("WYSIWYG · LAYERS · VERTICAL · CAMERA PLACEHOLDER", "muted", 8F, bold: true);
+        var availability = CreateLabel("WYSIWYG · LAYOUTS · SOURCES · VERTICAL · CAMERA PLACEHOLDER", "muted", 8F, bold: true);
         availability.Name = "previewAvailabilityLabel";
         availability.Dock = DockStyle.Fill;
         availability.AutoSize = false;
@@ -561,19 +586,21 @@ public class MainForm : Form
         availability.Margin = new Padding(0);
 
         header.Controls.Add(sectionTitle, 0, 0);
-        header.Controls.Add(_verticalToggle, 1, 0);
-        header.Controls.Add(availability, 2, 0);
+        header.Controls.Add(_layoutBox, 1, 0);
+        header.Controls.Add(_verticalToggle, 2, 0);
+        header.Controls.Add(availability, 3, 0);
 
         var previewStack = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             Margin = new Padding(0, 10, 0, 0),
             Tag = "surface"
         };
         previewStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         previewStack.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        previewStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         previewStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _previewSurface = new HonestPreviewSurface(
@@ -588,15 +615,25 @@ public class MainForm : Form
             Font = GetCachedFont(11F, bold: false)
         };
 
+        _layoutHonestyLabel = CreateLabel(_streamService.Layouts.HonestyNote, "muted", 8F, bold: false);
+        _layoutHonestyLabel.Name = "layoutHonestyLabel";
+        _layoutHonestyLabel.Dock = DockStyle.Fill;
+        _layoutHonestyLabel.AutoSize = true;
+        _layoutHonestyLabel.Margin = new Padding(0, 6, 0, 0);
+        _layoutHonestyLabel.AccessibleName = "Layout honesty";
+        _layoutHonestyLabel.AccessibleDescription =
+            "States which named layout is active and that camera remains a placeholder until a live device is wired.";
+
         _verticalHonestyLabel = CreateLabel(string.Empty, "muted", 8F, bold: false);
         _verticalHonestyLabel.Name = "verticalCanvasHonestyLabel";
         _verticalHonestyLabel.Dock = DockStyle.Fill;
         _verticalHonestyLabel.AutoSize = true;
-        _verticalHonestyLabel.Margin = new Padding(0, 6, 0, 0);
+        _verticalHonestyLabel.Margin = new Padding(0, 4, 0, 0);
         _verticalHonestyLabel.Visible = false;
 
         previewStack.Controls.Add(_previewSurface, 0, 0);
-        previewStack.Controls.Add(_verticalHonestyLabel, 0, 1);
+        previewStack.Controls.Add(_layoutHonestyLabel, 0, 1);
+        previewStack.Controls.Add(_verticalHonestyLabel, 0, 2);
 
         layout.Controls.Add(header, 0, 0);
         layout.Controls.Add(previewStack, 0, 1);
@@ -619,6 +656,43 @@ public class MainForm : Form
         {
             _verticalHonestyLabel.Text = string.Empty;
         }
+    }
+
+    private void OnLayoutSelectionChanged(object? sender, EventArgs e)
+    {
+        if (_layoutBox.SelectedItem is not NamedLayoutCatalog.Entry entry)
+        {
+            return;
+        }
+
+        _streamService.Layouts.Apply(entry.Kind);
+        RefreshLayoutHonestyLabel();
+    }
+
+    private void OnLayoutSessionChanged()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(RefreshLayoutHonestyLabel);
+            return;
+        }
+
+        RefreshLayoutHonestyLabel();
+    }
+
+    private void RefreshLayoutHonestyLabel()
+    {
+        if (_layoutHonestyLabel is null)
+        {
+            return;
+        }
+
+        _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
     }
 
     private Control BuildWorkspace()

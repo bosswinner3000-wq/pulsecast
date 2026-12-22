@@ -2,7 +2,7 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// One overlay on the large preview / encode canvas. Geometry is normalized
-/// to the canvas (0–1). Camera remains a stub until a live source exists.
+/// to the canvas (0–1). Device sources remain stubs until live contracts exist.
 /// </summary>
 public sealed class PreviewLayer
 {
@@ -46,16 +46,27 @@ public sealed class PreviewLayer
 
     public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub;
 
-    public string HonestyNote => Kind == PreviewLayerKind.CameraStub
-        ? CameraStubHonesty
-        : string.Empty;
+    public bool IsDeviceStub =>
+        Kind is PreviewLayerKind.CameraStub
+            or PreviewLayerKind.PhoneStub
+            or PreviewLayerKind.CaptureCardStub
+            or PreviewLayerKind.VirtualCameraStub;
+
+    public string HonestyNote => Kind switch
+    {
+        PreviewLayerKind.CameraStub => CameraStubHonesty,
+        PreviewLayerKind.PhoneStub => SourceCatalog.PhoneDeferredHonesty,
+        PreviewLayerKind.CaptureCardStub => SourceCatalog.CaptureCardDeferredHonesty,
+        PreviewLayerKind.VirtualCameraStub => SourceCatalog.VirtualCameraDeferredHonesty,
+        _ => string.Empty
+    };
 
     public static PreviewLayer CreateDefault(PreviewLayerKind kind)
     {
         var id = Guid.NewGuid().ToString("N");
         return kind switch
         {
-            PreviewLayerKind.CameraStub => new PreviewLayer(id, kind, "Your camera (placeholder)")
+            PreviewLayerKind.CameraStub => new PreviewLayer(id, kind, "Your camera")
             {
                 X = 0.68f,
                 Y = 0.62f,
@@ -64,6 +75,36 @@ public sealed class PreviewLayer
                 StubB = 48,
                 StubG = 96,
                 StubR = 180
+            },
+            PreviewLayerKind.PhoneStub => new PreviewLayer(id, kind, "Your phone")
+            {
+                X = 0.62f,
+                Y = 0.12f,
+                Width = 0.30f,
+                Height = 0.48f,
+                StubB = 64,
+                StubG = 72,
+                StubR = 160
+            },
+            PreviewLayerKind.CaptureCardStub => new PreviewLayer(id, kind, "Capture card")
+            {
+                X = 0.10f,
+                Y = 0.12f,
+                Width = 0.42f,
+                Height = 0.36f,
+                StubB = 40,
+                StubG = 110,
+                StubR = 90
+            },
+            PreviewLayerKind.VirtualCameraStub => new PreviewLayer(id, kind, "Virtual camera")
+            {
+                X = 0.55f,
+                Y = 0.18f,
+                Width = 0.34f,
+                Height = 0.34f,
+                StubB = 90,
+                StubG = 70,
+                StubR = 140
             },
             PreviewLayerKind.Image => new PreviewLayer(id, kind, "Image")
             {

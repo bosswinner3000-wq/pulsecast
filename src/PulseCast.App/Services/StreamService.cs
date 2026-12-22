@@ -49,6 +49,8 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Short overlay graph for Milestone 2.2 (stub camera / image / text).</summary>
     public PreviewLayerGraph Layers { get; } = new();
 
+    public LayoutSession Layouts { get; }
+
     /// <summary>Portrait second canvas (Milestone 2.3) — own crop/layout; not Studio Mode.</summary>
     public VerticalCanvas Vertical { get; } = new();
 
@@ -63,6 +65,7 @@ public sealed class StreamService : IAsyncDisposable
     public StreamService(Func<ProcessStartInfo, Process> processFactory)
     {
         _processFactory = processFactory ?? throw new ArgumentNullException(nameof(processFactory));
+        Layouts = new LayoutSession(Layers);
         _progressParser.ProgressUpdated += snapshot =>
         {
             LastProgress = snapshot;

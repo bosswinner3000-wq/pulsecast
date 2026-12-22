@@ -1,10 +1,19 @@
 namespace PulseCast.App.Capture;
 
-/// <summary>Short day-one layer catalog for Milestone 2.2. No Studio Mode.</summary>
+/// <summary>Short overlay catalog. Device entries stay stubs until 3.2/3.3.</summary>
 public enum PreviewLayerKind
 {
-    /// <summary>Placeholder camera until a real source/picker lands (1.4 deferral / 3.x).</summary>
+    /// <summary>Placeholder camera until a real source/picker lands (3.2).</summary>
     CameraStub,
+
+    /// <summary>Placeholder phone until phone-as-a-source (3.3).</summary>
+    PhoneStub,
+
+    /// <summary>Placeholder capture card until UVC device support (3.2).</summary>
+    CaptureCardStub,
+
+    /// <summary>Placeholder virtual camera until input support (3.2).</summary>
+    VirtualCameraStub,
 
     Image,
 
