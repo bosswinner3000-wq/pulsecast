@@ -5,14 +5,18 @@ public static class CameraDeviceServices
 {
     public static CameraDeviceHub CreateDefaultHub()
     {
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows()
+            && !string.Equals(
+                Environment.GetEnvironmentVariable("PULSECAST_CAMERA_BACKEND"),
+                "sim",
+                StringComparison.OrdinalIgnoreCase))
         {
             return new CameraDeviceHub(
                 new WindowsCameraDeviceEnumerator(),
                 new WindowsCameraHotPlugWatcher());
         }
 
-        // WinForms app is Windows-targeted; this branch is compile/honesty for non-Windows hosts.
+        // Non-Windows hosts, and Windows CI with PULSECAST_CAMERA_BACKEND=sim.
         return new CameraDeviceHub(
             new SimulatedCameraDeviceEnumerator(),
             new SimulatedCameraHotPlugWatcher());
