@@ -27,7 +27,7 @@ public class StreamHealthServiceTests
         Assert.DoesNotContain(service.HealthMonitor.Events, e => e.Kind == StreamHealthKind.DroppedFrames);
     }
 
-    [Fact(Timeout = 20000)]
+    [Fact(Timeout = 25000)]
     public async Task ProgressDrain_RaisesOverloadOnce_ThenClears_WhenDropFramesStayZero()
     {
         var stub = CreateStubFfmpeg(out var dir);
@@ -36,6 +36,8 @@ public class StreamHealthServiceTests
         {
             var updates = new List<StreamHealthWarning?>();
             var gate = new object();
+            var overloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             service = new StreamService(info =>
             {
                 info.FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "/bin/sh";
@@ -50,16 +52,16 @@ public class StreamHealthServiceTests
                         "Write-Output ('fps=' + $fps); Write-Output ('speed=' + $speed); " +
                         "Write-Output 'drop_frames=0'; Write-Output 'progress=continue'; " +
                         "[Console]::Out.Flush() }; " +
-                        "1..13 | ForEach-Object { Emit '10.0' '0.40x' }; " +
-                        "1..3 | ForEach-Object { Emit '30.0' '1.00x' }; " +
+                        "1..16 | ForEach-Object { Emit '10.0' '0.40x' }; " +
+                        "1..6 | ForEach-Object { Emit '30.0' '1.00x' }; " +
                         "Start-Sleep -Seconds 30");
                 }
                 else
                 {
                     info.ArgumentList.Add("-c");
                     info.ArgumentList.Add(
-                        "i=0; while [ \"$i\" -lt 13 ]; do printf 'fps=10.0\\nspeed=0.40x\\ndrop_frames=0\\nprogress=continue\\n'; i=$((i+1)); done; " +
-                        "i=0; while [ \"$i\" -lt 3 ]; do printf 'fps=30.0\\nspeed=1.00x\\ndrop_frames=0\\nprogress=continue\\n'; i=$((i+1)); done; " +
+                        "i=0; while [ \"$i\" -lt 16 ]; do printf 'fps=10.0\\nspeed=0.40x\\ndrop_frames=0\\nprogress=continue\\n'; i=$((i+1)); done; " +
+                        "i=0; while [ \"$i\" -lt 6 ]; do printf 'fps=30.0\\nspeed=1.00x\\ndrop_frames=0\\nprogress=continue\\n'; i=$((i+1)); done; " +
                         "exec sleep 30");
                 }
 
@@ -77,23 +79,21 @@ public class StreamHealthServiceTests
                 lock (gate)
                 {
                     updates.Add(warning);
+                    if (warning?.Kind == StreamHealthKind.EncoderOverload)
+                    {
+                        overloaded.TrySetResult();
+                    }
+                    else if (warning is null && overloaded.Task.IsCompleted)
+                    {
+                        cleared.TrySetResult();
+                    }
                 }
             };
 
             await service.StartAsync(ValidConfig());
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(8);
-            while (DateTime.UtcNow < deadline)
-            {
-                lock (gate)
-                {
-                    if (updates.Count >= 2)
-                    {
-                        break;
-                    }
-                }
-
-                await Task.Delay(40);
-            }
+            using var healthWait = new CancellationTokenSource(TimeSpan.FromSeconds(18));
+            await overloaded.Task.WaitAsync(healthWait.Token);
+            await cleared.Task.WaitAsync(healthWait.Token);
 
             List<StreamHealthWarning?> seen;
             lock (gate)

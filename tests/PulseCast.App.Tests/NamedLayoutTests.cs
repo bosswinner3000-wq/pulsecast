@@ -72,7 +72,7 @@ public class NamedLayoutTests
 
         session.Apply(NamedLayoutKind.ScreenAndCamera);
 
-        var camera = Assert.Single(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub));
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
         Assert.Equal("Logitech C920", camera.DisplayName);
         Assert.False(camera.IsDeviceStub);
         Assert.Contains("Logitech C920", session.HonestyNote, StringComparison.Ordinal);

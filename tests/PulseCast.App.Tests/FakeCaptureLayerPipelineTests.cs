@@ -61,9 +61,23 @@ public class FakeCaptureLayerPipelineTests
 
         var quantum = new byte[CaptureSession.MixQuantumBytes];
         Assert.Equal(quantum.Length, await PipeTestIo.ReadExactAsync(audio, quantum, TimeSpan.FromSeconds(3)));
-        Assert.True(mic.ChunksEmitted >= 1);
-        Assert.True(loop.ChunksEmitted >= 1);
-        Assert.True(session.Copies.AudioChunksPublished >= 1);
+
+        // The client can observe pipe bytes before the pump increments the
+        // published-audio counter. Wait on that counter instead of racing it.
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < deadline
+               && (mic.ChunksEmitted < 1
+                   || loop.ChunksEmitted < 1
+                   || session.Copies.AudioChunksPublished < 1))
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(mic.ChunksEmitted >= 1, "Microphone fake source emitted no chunks before the wait deadline.");
+        Assert.True(loop.ChunksEmitted >= 1, "Loopback fake source emitted no chunks before the wait deadline.");
+        Assert.True(
+            session.Copies.AudioChunksPublished >= 1,
+            "Audio pipe published no mixed chunks before the wait deadline.");
     }
 
     [Fact]

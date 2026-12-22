@@ -38,7 +38,7 @@ public class CameraLayoutBindingTests
 
         session.Apply(NamedLayoutKind.ScreenAndCamera);
 
-        var camera = Assert.Single(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub));
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
         Assert.True(camera.Visible);
         Assert.Equal("Logitech C920", camera.DisplayName);
         Assert.False(camera.IsDeviceStub);
@@ -57,7 +57,7 @@ public class CameraLayoutBindingTests
 
         session.Apply(NamedLayoutKind.Camera);
 
-        var camera = Assert.Single(graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub));
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
         Assert.True(camera.Visible);
         Assert.True(camera.IsDeviceStub);
         Assert.Contains("plug in", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
