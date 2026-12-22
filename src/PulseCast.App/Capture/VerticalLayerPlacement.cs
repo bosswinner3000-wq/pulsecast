@@ -50,6 +50,27 @@ public sealed class VerticalLayerPlacement
                 Width = 0.76f,
                 Height = 0.30f
             },
+            PreviewLayerKind.PhoneStub => new VerticalLayerPlacement
+            {
+                X = 0.18f,
+                Y = 0.12f,
+                Width = 0.64f,
+                Height = 0.42f
+            },
+            PreviewLayerKind.CaptureCardStub => new VerticalLayerPlacement
+            {
+                X = 0.10f,
+                Y = 0.10f,
+                Width = 0.80f,
+                Height = 0.28f
+            },
+            PreviewLayerKind.VirtualCameraStub => new VerticalLayerPlacement
+            {
+                X = 0.20f,
+                Y = 0.20f,
+                Width = 0.60f,
+                Height = 0.28f
+            },
             PreviewLayerKind.Image => new VerticalLayerPlacement
             {
                 X = 0.10f,

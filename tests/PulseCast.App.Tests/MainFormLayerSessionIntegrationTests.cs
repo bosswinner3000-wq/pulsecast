@@ -51,7 +51,7 @@ public class MainFormLayerSessionIntegrationTests
             Assert.NotNull(addBox);
             Assert.NotNull(addButton);
 
-            addBox!.SelectedIndex = 1; // Image
+            SelectSource(addBox!, "Image");
             addButton!.PerformClick();
             Application.DoEvents();
 
@@ -88,7 +88,7 @@ public class MainFormLayerSessionIntegrationTests
             using var form = ShowForm(new Size(1100, 760));
             var addBox = form.Controls.Find("addLayerComboBox", true).FirstOrDefault() as ComboBox;
             var addButton = form.Controls.Find("addLayerButton", true).FirstOrDefault() as Button;
-            addBox!.SelectedIndex = 2; // Text
+            SelectSource(addBox!, "Text");
             addButton!.PerformClick();
             Application.DoEvents();
 
@@ -147,6 +147,20 @@ public class MainFormLayerSessionIntegrationTests
             Assert.True(add!.Width > 0 && add.Height > 0);
             Assert.True(start!.Width > 0 && start.Height > 0);
         });
+    }
+
+    private static void SelectSource(ComboBox addBox, string displayName)
+    {
+        for (var i = 0; i < addBox.Items.Count; i++)
+        {
+            if (string.Equals(addBox.Items[i]?.ToString(), displayName, StringComparison.Ordinal))
+            {
+                addBox.SelectedIndex = i;
+                return;
+            }
+        }
+
+        throw new InvalidOperationException("Source was not in the add list: " + displayName);
     }
 
     private static MainForm ShowForm(Size size)

@@ -1,4 +1,5 @@
 using PulseCast.App.Capture;
+using PulseCast.App.Tests.Fakes;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -29,6 +30,86 @@ public class LayerOverlayCompositorTests
         Assert.Equal(200, canvas[i + 2]);
         // Top-left stays base black.
         Assert.Equal(0, canvas[0]);
+    }
+
+    [Fact]
+    public void Apply_ScreenAndCameraPip_BlitsInsideLayoutRect_NotCanvasCorner()
+    {
+        var canvas = Solid(8, 8, 9, 8, 7);
+        var graph = new PreviewLayerGraph();
+        var layouts = new LayoutSession(graph);
+        layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        camera.StubB = 50;
+        camera.StubG = 51;
+        camera.StubR = 52;
+
+        LayerOverlayCompositor.Apply(canvas, 8, 8, graph);
+
+        Assert.Equal(9, canvas[0]);
+        var pip = SyntheticFrames.LastPixelInsideLayer(8, 8, camera.X, camera.Y, camera.Width, camera.Height);
+        Assert.Equal(50, canvas[pip]);
+        Assert.Equal(51, canvas[pip + 1]);
+        Assert.Equal(52, canvas[pip + 2]);
+        var corner = PixelIndex(8, 7, 7);
+        Assert.Equal(9, canvas[corner]);
+        Assert.Equal(8, canvas[corner + 1]);
+        Assert.Equal(7, canvas[corner + 2]);
+    }
+
+    [Fact]
+    public void Apply_ScreenAndCamera_KeepsUserMovedPipAfterLayoutRoundTrip()
+    {
+        var canvas = Solid(8, 8, 9, 8, 7);
+        var graph = new PreviewLayerGraph();
+        var layouts = new LayoutSession(graph);
+        layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        camera.StubB = 50;
+        camera.StubG = 51;
+        camera.StubR = 52;
+        graph.SetGeometry(camera.Id, 0f, 0f, 0.5f, 0.5f);
+
+        layouts.Apply(NamedLayoutKind.Screen);
+        layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        LayerOverlayCompositor.Apply(canvas, 8, 8, graph);
+
+        Assert.Equal(50, canvas[0]);
+        Assert.Equal(51, canvas[1]);
+        Assert.Equal(52, canvas[2]);
+        var corner = PixelIndex(8, 7, 7);
+        Assert.Equal(9, canvas[corner]);
+    }
+
+    [Fact]
+    public void Apply_PhoneAndVirtualCameraStubs_BlitPlaceholderColors()
+    {
+        var canvas = Solid(8, 8, 0, 0, 0);
+        var graph = new PreviewLayerGraph();
+        var phone = graph.AddFromSource(SourceKind.YourPhone);
+        phone.X = 0f;
+        phone.Y = 0f;
+        phone.Width = 0.5f;
+        phone.Height = 0.5f;
+        phone.StubB = 14;
+        phone.StubG = 15;
+        phone.StubR = 16;
+        var virt = graph.AddFromSource(SourceKind.VirtualCamera);
+        virt.X = 0.5f;
+        virt.Y = 0.5f;
+        virt.Width = 0.5f;
+        virt.Height = 0.5f;
+        virt.StubB = 24;
+        virt.StubG = 25;
+        virt.StubR = 26;
+
+        LayerOverlayCompositor.Apply(canvas, 8, 8, graph);
+
+        Assert.Equal(14, canvas[0]);
+        var i = PixelIndex(8, 7, 7);
+        Assert.Equal(24, canvas[i]);
+        Assert.Equal(25, canvas[i + 1]);
+        Assert.Equal(26, canvas[i + 2]);
     }
 
     [Fact]

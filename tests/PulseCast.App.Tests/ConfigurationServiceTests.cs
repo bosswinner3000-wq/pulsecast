@@ -5,6 +5,7 @@ using PulseCast.App.Services;
 
 namespace PulseCast.App.Tests;
 
+[Collection("PulseCastConfigFile")]
 public class ConfigurationServiceTests : IDisposable
 {
     private readonly string _tempDir;

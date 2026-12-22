@@ -5,8 +5,8 @@ using PulseCast.App.Capture;
 namespace PulseCast.App.UI;
 
 /// <summary>
-/// Short layer list + light inspector (opacity / crop / hide). No Studio Mode,
-/// no separate window — lives beside the large preview.
+/// Short sources list + light inspector (opacity / crop / hide / rearrange).
+/// No Studio Mode, no collection manager — lives beside the large preview.
 /// </summary>
 public sealed class LayerInspectorPanel : Panel
 {
@@ -16,6 +16,8 @@ public sealed class LayerInspectorPanel : Panel
     private readonly ComboBox _addBox = new();
     private readonly Button _addButton = new();
     private readonly Button _removeButton = new();
+    private readonly Button _moveUpButton = new();
+    private readonly Button _moveDownButton = new();
     private readonly CheckBox _visibleBox = new();
     private readonly TrackBar _opacityBar = new();
     private readonly Label _opacityValue = new();
@@ -107,7 +109,7 @@ public sealed class LayerInspectorPanel : Panel
             c.ForeColor = foreground;
         }
 
-        foreach (Button b in new[] { _addButton, _removeButton })
+        foreach (Button b in new[] { _addButton, _removeButton, _moveUpButton, _moveDownButton })
         {
             b.BackColor = elevated;
             b.ForeColor = foreground;
@@ -134,7 +136,7 @@ public sealed class LayerInspectorPanel : Panel
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
 
-        _titleLabel.Text = "LAYERS";
+        _titleLabel.Text = "SOURCES";
         _titleLabel.Name = "layersTitleLabel";
         _titleLabel.Dock = DockStyle.Fill;
         _titleLabel.Font = new Font(Font, FontStyle.Bold);
@@ -156,13 +158,15 @@ public sealed class LayerInspectorPanel : Panel
         _addBox.DropDownStyle = ComboBoxStyle.DropDownList;
         _addBox.FlatStyle = FlatStyle.Flat;
         _addBox.Tag = "input";
-        _addBox.AccessibleName = "Add layer kind";
-        foreach (var entry in PreviewLayerGraph.Catalog)
+        _addBox.AccessibleName = "Add source";
+        _addBox.AccessibleDescription =
+            "Choose a plain-name source. Your screen and Window stay in Settings; camera, phone, capture card, and virtual camera are placeholders.";
+        foreach (var entry in SourceCatalog.Addable)
         {
             _addBox.Items.Add(entry);
         }
 
-        _addBox.DisplayMember = nameof(PreviewLayerGraph.CatalogEntry.DisplayName);
+        _addBox.DisplayMember = nameof(SourceCatalog.Entry.DisplayName);
         _addBox.SelectedIndex = 0;
 
         _addButton.Name = "addLayerButton";
@@ -170,12 +174,12 @@ public sealed class LayerInspectorPanel : Panel
         _addButton.Dock = DockStyle.Fill;
         _addButton.FlatStyle = FlatStyle.Flat;
         _addButton.Tag = "secondary";
-        _addButton.AccessibleName = "Add layer";
+        _addButton.AccessibleName = "Add source";
         _addButton.Click += (_, _) =>
         {
-            if (_addBox.SelectedItem is PreviewLayerGraph.CatalogEntry entry)
+            if (_addBox.SelectedItem is SourceCatalog.Entry entry)
             {
-                _graph.AddFromCatalog(entry.Kind);
+                _graph.AddFromSource(entry.Kind);
             }
         };
         addRow.Controls.Add(_addBox, 0, 0);
@@ -185,7 +189,8 @@ public sealed class LayerInspectorPanel : Panel
         _list.Dock = DockStyle.Fill;
         _list.IntegralHeight = false;
         _list.Tag = "input";
-        _list.AccessibleName = "Layer list";
+        _list.AccessibleName = "Source list";
+        _list.AccessibleDescription = "Show, hide, or rearrange sources on the large preview. No collection manager.";
         _list.SelectedIndexChanged += (_, _) =>
         {
             if (_suppressUi || _list.SelectedItem is not LayerItem item)
@@ -232,8 +237,38 @@ public sealed class LayerInspectorPanel : Panel
                 _vertical?.RemovePlacement(id);
             }
         };
+        _moveUpButton.Name = "moveLayerUpButton";
+        _moveUpButton.Text = "Up";
+        _moveUpButton.AutoSize = true;
+        _moveUpButton.FlatStyle = FlatStyle.Flat;
+        _moveUpButton.Tag = "secondary";
+        _moveUpButton.AccessibleName = "Move source up";
+        _moveUpButton.AccessibleDescription = "Move the selected source earlier in the preview list.";
+        _moveUpButton.Click += (_, _) =>
+        {
+            if (_graph.Selected is not null)
+            {
+                _graph.MoveEarlier(_graph.Selected.Id);
+            }
+        };
+        _moveDownButton.Name = "moveLayerDownButton";
+        _moveDownButton.Text = "Down";
+        _moveDownButton.AutoSize = true;
+        _moveDownButton.FlatStyle = FlatStyle.Flat;
+        _moveDownButton.Tag = "secondary";
+        _moveDownButton.AccessibleName = "Move source down";
+        _moveDownButton.AccessibleDescription = "Move the selected source later in the preview list so it paints on top.";
+        _moveDownButton.Click += (_, _) =>
+        {
+            if (_graph.Selected is not null)
+            {
+                _graph.MoveLater(_graph.Selected.Id);
+            }
+        };
         actionRow.Controls.Add(_visibleBox);
         actionRow.Controls.Add(_removeButton);
+        actionRow.Controls.Add(_moveUpButton);
+        actionRow.Controls.Add(_moveDownButton);
 
         var opacityRow = new TableLayoutPanel
         {
@@ -353,7 +388,7 @@ public sealed class LayerInspectorPanel : Panel
         _honestyLabel.Dock = DockStyle.Fill;
         _honestyLabel.AutoEllipsis = true;
         _honestyLabel.Tag = "muted";
-        _honestyLabel.Text = "No Studio Mode. Camera is a placeholder.";
+        _honestyLabel.Text = "No Studio Mode. Camera and phone stay placeholders until devices land.";
 
         layout.Controls.Add(_titleLabel, 0, 0);
         layout.Controls.Add(addRow, 0, 1);
@@ -424,6 +459,8 @@ public sealed class LayerInspectorPanel : Panel
         _cropRight.Enabled = cropEnabled;
         _cropBottom.Enabled = cropEnabled;
         _removeButton.Enabled = enabled;
+        _moveUpButton.Enabled = enabled;
+        _moveDownButton.Enabled = enabled;
         _textBox.Enabled = layer?.Kind == PreviewLayerKind.Text;
 
         if (_editVertical && _vertical is not null)
@@ -439,7 +476,7 @@ public sealed class LayerInspectorPanel : Panel
         {
             _honestyLabel.Text = _editVertical
                 ? "Vertical crop reframes the portrait canvas. Landscape layer crop is unchanged."
-                : "No Studio Mode. Add a short layer; drag it on the preview.";
+                : "No Studio Mode. Add a short source; drag it on the preview.";
             return;
         }
 
@@ -454,9 +491,9 @@ public sealed class LayerInspectorPanel : Panel
             _cropBottom.Value = (decimal)Math.Round(layer.CropBottom * 100);
         }
         _textBox.Text = layer.Kind == PreviewLayerKind.Text ? layer.TextContent : string.Empty;
-        _honestyLabel.Text = layer.IsCameraStub
-            ? PreviewLayer.CameraStubHonesty
-            : "Crop and opacity stay here — no separate inspector window.";
+        _honestyLabel.Text = layer.IsDeviceStub
+            ? layer.HonestyNote
+            : "Crop and opacity stay here — rearrange with Up/Down on the big preview list.";
     }
 
     private static string FormatLabel(PreviewLayer layer)

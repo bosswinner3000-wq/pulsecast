@@ -41,4 +41,21 @@ public class VerticalLayerPlacementTests
         Assert.Equal(0f, placement.CropTop);
         Assert.Equal(0.9f, placement.CropBottom);
     }
+
+    [Theory]
+    [InlineData(PreviewLayerKind.PhoneStub)]
+    [InlineData(PreviewLayerKind.CaptureCardStub)]
+    [InlineData(PreviewLayerKind.VirtualCameraStub)]
+    [InlineData(PreviewLayerKind.CameraStub)]
+    public void CreateDefault_DeviceStubs_StayInsidePortraitCanvas(PreviewLayerKind kind)
+    {
+        var placement = VerticalLayerPlacement.CreateDefault(kind);
+        placement.Clamp();
+        Assert.True(placement.X >= 0f);
+        Assert.True(placement.Y >= 0f);
+        Assert.True(placement.X + placement.Width <= 1.0001f);
+        Assert.True(placement.Y + placement.Height <= 1.0001f);
+        Assert.True(placement.Width >= PreviewLayer.MinNormalizedSize);
+        Assert.True(placement.Height >= PreviewLayer.MinNormalizedSize);
+    }
 }

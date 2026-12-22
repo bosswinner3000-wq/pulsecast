@@ -16,7 +16,7 @@ public sealed class HonestPreviewSurface : Panel
 {
     public const string IdleStatusText =
         "Large honest preview — composed output plus short overlay list.\r\n"
-        + "Camera layer is a placeholder until a live source/picker lands (deferred).\r\n"
+        + "Camera, phone, capture card, and virtual camera stay placeholders until live devices land.\r\n"
         + "Drag layers on the preview; crop/opacity live in the light inspector.";
 
     public const string IdleVerticalStatusText =
@@ -61,7 +61,7 @@ public sealed class HonestPreviewSurface : Panel
         AccessibleDescription =
             "Shows the same letterboxed composition sent to the encoder, including overlays. "
             + "Vertical toggles the portrait canvas. Privacy off clears it immediately. "
-            + "Camera layer is a placeholder. Not Studio Mode.";
+            + "Camera, phone, capture card, and virtual camera are placeholders. Not Studio Mode.";
         ResizeRedraw = true;
         _slot.Changed += OnSlotChanged;
         _verticalSlot.Changed += OnSlotChanged;
@@ -258,13 +258,13 @@ public sealed class HonestPreviewSurface : Panel
             var rect = MapLayerRect(layer, dest);
             using var fill = new SolidBrush(Color.FromArgb(
                 (int)(180 * Math.Clamp(layer.Opacity, 0f, 1f)),
-                layer.Kind == PreviewLayerKind.CameraStub ? layer.StubR : 40,
-                layer.Kind == PreviewLayerKind.CameraStub ? layer.StubG : 120,
-                layer.Kind == PreviewLayerKind.CameraStub ? layer.StubB : 180));
+                layer.IsDeviceStub ? layer.StubR : 40,
+                layer.IsDeviceStub ? layer.StubG : 120,
+                layer.IsDeviceStub ? layer.StubB : 180));
             g.FillRectangle(fill, rect);
             using var pen = new Pen(Color.FromArgb(200, 235, 242, 246), 1f);
             g.DrawRectangle(pen, rect);
-            var label = layer.IsCameraStub ? "Camera (placeholder)" : layer.DisplayName;
+            var label = layer.IsDeviceStub ? layer.DisplayName + " (placeholder)" : layer.DisplayName;
             if (layer.Kind == PreviewLayerKind.Text)
             {
                 label = layer.TextContent;
@@ -453,7 +453,7 @@ public sealed class HonestPreviewSurface : Panel
         {
             _statusText = _showVertical
                 ? "Live portrait canvas (same sources; own crop/layout; not dual-dest yet)."
-                : "Live composite (same canvas as encode; camera layer is a placeholder).";
+                : "Live composite (same canvas as encode; device sources are placeholders).";
             BlitReusable(width, height);
         }
         else
