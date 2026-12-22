@@ -10,14 +10,18 @@ public sealed class LayoutSession
 {
     private readonly PreviewLayerGraph _graph;
     private readonly CameraDeviceHub? _cameras;
+    private readonly object _gate = new();
+    private readonly Dictionary<NamedLayoutKind, CameraPlacement> _cameraPlacement = new();
+    private readonly HashSet<string> _autoHiddenByScreen = new(StringComparer.Ordinal);
 
     public LayoutSession(PreviewLayerGraph graph, CameraDeviceHub? cameras = null)
     {
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
         _cameras = cameras;
-        Current = NamedLayoutKind.Screen;
-        HonestyNote = ScreenHonesty;
-        StatusLine = "Layout: Screen";
+        _current = NamedLayoutKind.Screen;
+        _honestyNote = ScreenHonesty;
+        _statusLine = "Layout: Screen";
+        _graph.Changed += OnGraphChanged;
         if (_cameras is not null)
         {
             _cameras.Changed += OnCamerasChanged;
@@ -27,24 +31,76 @@ public sealed class LayoutSession
     public const string ScreenHonesty =
         "Layout: Screen — the big preview is your screen. No collection manager.";
 
+    public const string ScreenCustomHonesty =
+        "Layout: Custom — Screen is selected, but a device placeholder is visible.";
+
     public const string ScreenAndCameraWaitingHonesty =
         "Layout: Screen and camera — plug in a UVC webcam and it appears by plain name.";
 
     public const string CameraWaitingHonesty =
         "Layout: Camera — plug in a UVC webcam; only the modes it reports are listed.";
 
-    public NamedLayoutKind Current { get; private set; }
+    public NamedLayoutKind Current
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _current;
+            }
+        }
+    }
 
     public string CurrentDisplayName => NamedLayoutCatalog.Get(Current).DisplayName;
 
     /// <summary>Optional webcam id from Basic settings; otherwise the first listed webcam.</summary>
-    public string? PreferredWebcamId { get; set; }
+    public string? PreferredWebcamId
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _preferredWebcamId;
+            }
+        }
+        set
+        {
+            lock (_gate)
+            {
+                _preferredWebcamId = value;
+            }
+        }
+    }
 
-    public string HonestyNote { get; private set; }
+    public string HonestyNote
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _honestyNote;
+            }
+        }
+    }
 
-    public string StatusLine { get; private set; }
+    public string StatusLine
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _statusLine;
+            }
+        }
+    }
 
     public event Action? Changed;
+
+    private NamedLayoutKind _current;
+    private string _honestyNote = ScreenHonesty;
+    private string _statusLine = "Layout: Screen";
+    private string? _preferredWebcamId;
+    private bool _applying;
 
     public void DetachCameras()
     {
@@ -52,26 +108,49 @@ public sealed class LayoutSession
         {
             _cameras.Changed -= OnCamerasChanged;
         }
+
+        _graph.Changed -= OnGraphChanged;
     }
 
     public void Apply(NamedLayoutKind kind)
     {
-        Current = kind;
-        switch (kind)
+        if (kind is not NamedLayoutKind.Screen
+            and not NamedLayoutKind.ScreenAndCamera
+            and not NamedLayoutKind.Camera)
         {
-            case NamedLayoutKind.Screen:
-                HideDeviceLayers();
-                HonestyNote = ScreenHonesty;
-                StatusLine = "Layout: Screen";
-                break;
-            case NamedLayoutKind.ScreenAndCamera:
-                EnsureCamera(pip: true);
-                break;
-            case NamedLayoutKind.Camera:
-                EnsureCamera(pip: false);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
+
+        lock (_gate)
+        {
+            _applying = true;
+            try
+            {
+                RememberCameraPlacement(_current);
+                if (_current == NamedLayoutKind.Screen && kind != NamedLayoutKind.Screen)
+                {
+                    RestoreAutoHiddenDeviceStubs();
+                }
+
+                _current = kind;
+                switch (kind)
+                {
+                    case NamedLayoutKind.Screen:
+                        HideDeviceStubs();
+                        ApplyScreenHonesty();
+                        break;
+                    case NamedLayoutKind.ScreenAndCamera:
+                        EnsureCamera(pip: true);
+                        break;
+                    case NamedLayoutKind.Camera:
+                        EnsureCamera(pip: false);
+                        break;
+                }
+            }
+            finally
+            {
+                _applying = false;
+            }
         }
 
         Changed?.Invoke();
@@ -79,84 +158,107 @@ public sealed class LayoutSession
 
     private void OnCamerasChanged()
     {
-        if (Current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera)
+        NamedLayoutKind current;
+        lock (_gate)
         {
-            Apply(Current);
+            current = _current;
+        }
+
+        if (current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera)
+        {
+            Apply(current);
         }
     }
 
-    private void HideDeviceLayers()
+    private void OnGraphChanged()
     {
+        if (_applying)
+        {
+            return;
+        }
+
+        var honestyChanged = false;
+        lock (_gate)
+        {
+            if (_current != NamedLayoutKind.Screen)
+            {
+                return;
+            }
+
+            var previousStatus = _statusLine;
+            var previousHonesty = _honestyNote;
+            ApplyScreenHonesty();
+            honestyChanged = previousStatus != _statusLine || previousHonesty != _honestyNote;
+        }
+
+        if (honestyChanged)
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    private void HideDeviceStubs()
+    {
+        _autoHiddenByScreen.Clear();
         foreach (var layer in _graph.Layers)
         {
-            if (IsDeviceLayer(layer.Kind))
+            if (!IsDeviceStub(layer.Kind) || !layer.Visible)
             {
-                _graph.SetVisible(layer.Id, false);
+                continue;
+            }
+
+            _autoHiddenByScreen.Add(layer.Id);
+            _graph.SetVisible(layer.Id, false);
+        }
+    }
+
+    private void RestoreAutoHiddenDeviceStubs()
+    {
+        foreach (var id in _autoHiddenByScreen)
+        {
+            if (_graph.Layers.Any(layer => layer.Id == id))
+            {
+                _graph.SetVisible(id, true);
             }
         }
+
+        _autoHiddenByScreen.Clear();
     }
 
     private void EnsureCamera(bool pip)
     {
+        var layout = pip ? NamedLayoutKind.ScreenAndCamera : NamedLayoutKind.Camera;
         var camera = _graph.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub);
         if (camera is null)
         {
             camera = _graph.AddFromCatalog(PreviewLayerKind.CameraStub);
         }
 
-        if (pip)
+        if (_cameraPlacement.TryGetValue(layout, out var saved))
         {
-            camera.X = 0.68f;
-            camera.Y = 0.62f;
-            camera.Width = 0.28f;
-            camera.Height = 0.32f;
+            _graph.SetGeometry(camera.Id, saved.X, saved.Y, saved.Width, saved.Height);
+        }
+        else if (pip)
+        {
+            _graph.SetGeometry(camera.Id, 0.68f, 0.62f, 0.28f, 0.32f);
+            RememberCameraPlacement(layout);
         }
         else
         {
-            camera.X = 0f;
-            camera.Y = 0f;
-            camera.Width = 1f;
-            camera.Height = 1f;
+            _graph.SetGeometry(camera.Id, 0f, 0f, 1f, 1f);
+            RememberCameraPlacement(layout);
         }
 
-        camera.ClampGeometry();
-
-        var bound = false;
-        if (_cameras is not null)
-        {
-            var preferred = !string.IsNullOrWhiteSpace(PreferredWebcamId)
-                ? _cameras.FindById(PreferredWebcamId!)
-                : null;
-            if (preferred is not null && preferred.Kind == CameraDeviceKind.Webcam)
-            {
-                if (preferred.Modes.Count > 0)
-                {
-                    CameraLayerBinder.Bind(camera, preferred, CameraCaptureMode.AutoPick(preferred.Modes));
-                }
-                else
-                {
-                    CameraLayerBinder.TryBindFromHub(camera, _cameras, CameraDeviceKind.Webcam);
-                    camera.DisplayName = preferred.PlainName;
-                    camera.BoundDeviceId = preferred.Id;
-                }
-
-                bound = camera.IsBoundToDevice;
-            }
-            else
-            {
-                bound = CameraLayerBinder.TryBindFromHub(camera, _cameras, CameraDeviceKind.Webcam);
-            }
-        }
-
+        var bound = BindCameraLayer(camera);
         if (bound)
         {
             var mode = string.IsNullOrWhiteSpace(camera.BoundModeLabel)
                 ? "reported modes when available"
                 : camera.BoundModeLabel;
-            HonestyNote = pip
+            _honestyNote = pip
                 ? $"Layout: Screen and camera — {camera.DisplayName} ({mode})."
                 : $"Layout: Camera — {camera.DisplayName} ({mode}).";
-            StatusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
+            _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
         }
         else
         {
@@ -164,8 +266,9 @@ public sealed class LayoutSession
             camera.BoundDeviceId = null;
             camera.BoundModeLabel = null;
             camera.BoundVendorHonesty = string.Empty;
-            HonestyNote = pip ? ScreenAndCameraWaitingHonesty : CameraWaitingHonesty;
-            StatusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
+            camera.ClearSource();
+            _honestyNote = pip ? ScreenAndCameraWaitingHonesty : CameraWaitingHonesty;
+            _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
         }
 
         _graph.SetVisible(camera.Id, true);
@@ -173,9 +276,70 @@ public sealed class LayoutSession
         _graph.NotifyMutated();
     }
 
-    private static bool IsDeviceLayer(PreviewLayerKind kind) =>
+    private bool BindCameraLayer(PreviewLayer camera)
+    {
+        if (_cameras is null)
+        {
+            return false;
+        }
+
+        var preferredId = _preferredWebcamId;
+        var preferred = !string.IsNullOrWhiteSpace(preferredId)
+            ? _cameras.FindById(preferredId!)
+            : null;
+        if (preferred is not null && preferred.Kind == CameraDeviceKind.Webcam)
+        {
+            if (preferred.Modes.Count > 0)
+            {
+                CameraLayerBinder.Bind(camera, preferred, CameraCaptureMode.AutoPick(preferred.Modes));
+            }
+            else
+            {
+                CameraLayerBinder.TryBindFromHub(camera, _cameras, CameraDeviceKind.Webcam);
+                camera.DisplayName = preferred.PlainName;
+                camera.BoundDeviceId = preferred.Id;
+            }
+
+            return camera.IsBoundToDevice;
+        }
+
+        return CameraLayerBinder.TryBindFromHub(camera, _cameras, CameraDeviceKind.Webcam);
+    }
+
+    private void RememberCameraPlacement(NamedLayoutKind layout)
+    {
+        if (layout is not NamedLayoutKind.ScreenAndCamera and not NamedLayoutKind.Camera)
+        {
+            return;
+        }
+
+        var camera = _graph.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub);
+        if (camera is null)
+        {
+            return;
+        }
+
+        _cameraPlacement[layout] = new CameraPlacement(camera.X, camera.Y, camera.Width, camera.Height);
+    }
+
+    private void ApplyScreenHonesty()
+    {
+        if (_graph.Layers.Any(layer => IsDeviceStub(layer.Kind) && layer.Visible))
+        {
+            _honestyNote = ScreenCustomHonesty;
+            _statusLine = "Layout: Custom";
+            return;
+        }
+
+        _honestyNote = ScreenHonesty;
+        _statusLine = "Layout: Screen";
+    }
+
+    private static bool IsDeviceStub(PreviewLayerKind kind) =>
         kind is PreviewLayerKind.CameraStub
             or PreviewLayerKind.PhoneStub
             or PreviewLayerKind.CaptureCardStub
             or PreviewLayerKind.VirtualCameraStub;
+
+    private readonly record struct CameraPlacement(float X, float Y, float Width, float Height);
 }

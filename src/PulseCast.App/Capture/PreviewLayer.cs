@@ -11,6 +11,7 @@ public sealed class PreviewLayer
     public const string CameraWaitingHonesty =
         "Waiting for a UVC webcam — plug one in and it appears by plain name.";
 
+    private readonly object _sourceGate = new();
     private byte[]? _sourceBgra;
     private int _sourceWidth;
     private int _sourceHeight;
@@ -197,25 +198,63 @@ public sealed class PreviewLayer
             throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(bgra));
         }
 
-        _sourceBgra = bgra;
-        _sourceWidth = width;
-        _sourceHeight = height;
+        var copy = new byte[checked(width * height * 4)];
+        Buffer.BlockCopy(bgra, 0, copy, 0, copy.Length);
+        lock (_sourceGate)
+        {
+            _sourceBgra = copy;
+            _sourceWidth = width;
+            _sourceHeight = height;
+        }
+    }
+
+    public void ClearSource()
+    {
+        lock (_sourceGate)
+        {
+            _sourceBgra = null;
+            _sourceWidth = 0;
+            _sourceHeight = 0;
+        }
     }
 
     public bool TryGetSource(out ReadOnlySpan<byte> bgra, out int width, out int height)
     {
-        if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+        lock (_sourceGate)
         {
-            bgra = default;
-            width = 0;
-            height = 0;
-            return false;
-        }
+            if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+            {
+                bgra = default;
+                width = 0;
+                height = 0;
+                return false;
+            }
 
-        bgra = _sourceBgra;
-        width = _sourceWidth;
-        height = _sourceHeight;
-        return true;
+            bgra = _sourceBgra;
+            width = _sourceWidth;
+            height = _sourceHeight;
+            return true;
+        }
+    }
+
+    /// <summary>Thread-safe snapshot for the capture pump / compositor.</summary>
+    public bool TryCopySource(out byte[] bgra, out int width, out int height)
+    {
+        lock (_sourceGate)
+        {
+            if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+            {
+                bgra = Array.Empty<byte>();
+                width = 0;
+                height = 0;
+                return false;
+            }
+
+            bgra = (byte[])_sourceBgra.Clone();
+            width = _sourceWidth;
+            height = _sourceHeight;
+            return true;
+        }
     }
 
     public void ClampGeometry()

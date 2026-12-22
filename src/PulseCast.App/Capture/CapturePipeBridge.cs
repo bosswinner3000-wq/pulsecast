@@ -145,16 +145,99 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     public async Task StopAsync()
     {
         try { _cts?.Cancel(); } catch { /* ignore */ }
-        if (_videoTask is not null) { try { await _videoTask.ConfigureAwait(false); } catch { /* ignore */ } }
-        if (_audioTask is not null) { try { await _audioTask.ConfigureAwait(false); } catch { /* ignore */ } }
-        if (_videoPipe is not null) { try { await _videoPipe.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ } }
-        if (_audioPipe is not null) { try { await _audioPipe.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ } }
+
+        // WaitForConnectionAsync is not reliably cancelled on Windows, and disposing
+        // the server while that wait is pending can deadlock. Connect a short-lived
+        // client so the accept completes, then bound the pump wait and the dispose.
+        var videoPipe = _videoPipe;
+        var audioPipe = _audioPipe;
+        UnblockAccept(videoPipe, _pipeLeafVideo);
+        UnblockAccept(audioPipe, _pipeLeafAudio);
+
+        await AwaitPumpsAsync(_videoTask, _audioTask).ConfigureAwait(false);
+
+        DisposePipe(videoPipe);
+        DisposePipe(audioPipe);
+
         _videoPipe = null;
         _audioPipe = null;
-        _cts?.Dispose();
+        try { _cts?.Dispose(); } catch { /* ignore */ }
         _cts = null;
         _videoTask = null;
         _audioTask = null;
+    }
+
+    private static void UnblockAccept(NamedPipeServerStream? pipe, string leaf)
+    {
+        if (pipe is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (pipe.IsConnected)
+            {
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        try
+        {
+            using var client = new NamedPipeClientStream(".", leaf, PipeDirection.In);
+            var connect = client.ConnectAsync();
+            if (!connect.Wait(TimeSpan.FromMilliseconds(250)))
+            {
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            // The server may already be connected, cancelled, or gone.
+        }
+    }
+
+    private static async Task AwaitPumpsAsync(Task? videoTask, Task? audioTask)
+    {
+        var pending = new List<Task>(2);
+        if (videoTask is not null) pending.Add(videoTask);
+        if (audioTask is not null) pending.Add(audioTask);
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var all = Task.WhenAll(pending);
+            var finished = await Task.WhenAny(all, Task.Delay(TimeSpan.FromSeconds(3))).ConfigureAwait(false);
+            if (finished == all)
+            {
+                await all.ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            // Pump faults must not block teardown.
+        }
+    }
+
+    private static void DisposePipe(NamedPipeServerStream? pipe)
+    {
+        if (pipe is null)
+        {
+            return;
+        }
+
+        var dispose = Task.Run(() =>
+        {
+            try { pipe.Dispose(); } catch { /* ignore */ }
+        });
+        dispose.Wait(TimeSpan.FromSeconds(2));
     }
 
     public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
@@ -238,6 +321,14 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 break;
             }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+            catch (InvalidOperationException)
+            {
+                break;
+            }
         }
     }
 
@@ -270,6 +361,14 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 break;
             }
             catch (IOException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+            catch (InvalidOperationException)
             {
                 break;
             }

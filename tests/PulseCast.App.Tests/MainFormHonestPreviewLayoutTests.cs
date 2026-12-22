@@ -24,6 +24,7 @@ public class MainFormHonestPreviewLayoutTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.WindowState = FormWindowState.Normal;
@@ -60,6 +61,7 @@ public class MainFormHonestPreviewLayoutTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA layout test timed out.");
@@ -82,6 +84,7 @@ public class MainFormHonestPreviewLayoutTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.Show();
@@ -110,6 +113,7 @@ public class MainFormHonestPreviewLayoutTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA privacy preview test timed out.");
@@ -132,6 +136,7 @@ public class MainFormHonestPreviewLayoutTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.Show();
@@ -157,6 +162,7 @@ public class MainFormHonestPreviewLayoutTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA idle honesty test timed out.");
@@ -180,6 +186,7 @@ public class MainFormHonestPreviewLayoutTests
                 foreach (var size in new[] { new Size(1100, 760), new Size(880, 640) })
                 {
                     using var form = new MainForm();
+                    form.SuppressFirstRunGuide = true;
                     form.StartPosition = FormStartPosition.Manual;
                     form.Location = new Point(-4000, -4000);
                     form.WindowState = FormWindowState.Normal;
@@ -212,6 +219,7 @@ public class MainFormHonestPreviewLayoutTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA session layout test timed out.");

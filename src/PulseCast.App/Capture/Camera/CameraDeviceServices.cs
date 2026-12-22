@@ -20,4 +20,14 @@ public static class CameraDeviceServices
 
     public static CameraDeviceHub CreateSimulatedDemoHub() =>
         new(SimulatedCameraDeviceEnumerator.CreateDemo(), new SimulatedCameraHotPlugWatcher());
+
+    public static ICameraCaptureSourceFactory CreateDefaultCaptureFactory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new WindowsCameraCaptureSourceFactory();
+        }
+
+        return new SimulatedCameraCaptureSourceFactory();
+    }
 }
