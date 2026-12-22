@@ -189,6 +189,80 @@ public class MainFormLayoutsSourcesTests
     }
 
     [Fact]
+    public void AddingCameraAfterScreen_UpdatesHonestyLabelAwayFromScreenOnly()
+    {
+        RunSta(() =>
+        {
+            using var form = ShowForm();
+            var layoutBox = form.Controls.Find("layoutComboBox", true).FirstOrDefault() as ComboBox;
+            var honesty = form.Controls.Find("layoutHonestyLabel", true).FirstOrDefault() as Label;
+            var addBox = form.Controls.Find("addLayerComboBox", true).FirstOrDefault() as ComboBox;
+            var addButton = form.Controls.Find("addLayerButton", true).FirstOrDefault() as Button;
+            Assert.NotNull(layoutBox);
+            Assert.NotNull(honesty);
+            Assert.NotNull(addBox);
+            Assert.NotNull(addButton);
+
+            layoutBox!.SelectedIndex = 0;
+            Application.DoEvents();
+            Assert.Contains("your screen", honesty!.Text, StringComparison.OrdinalIgnoreCase);
+
+            SelectSource(addBox!, "Your camera");
+            addButton!.PerformClick();
+            Application.DoEvents();
+
+            Assert.Equal(NamedLayoutKind.Screen, form.SessionService.Layouts.Current);
+            Assert.Contains("Custom", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("the big preview is your screen", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("Layout: Custom", form.SessionService.Layouts.StatusLine);
+        });
+    }
+
+    [Fact]
+    public void UnhidingPhoneAfterScreen_UpdatesHonestyLabel_AndRestoresOnLayoutSwitch()
+    {
+        RunSta(() =>
+        {
+            using var form = ShowForm();
+            var layoutBox = form.Controls.Find("layoutComboBox", true).FirstOrDefault() as ComboBox;
+            var honesty = form.Controls.Find("layoutHonestyLabel", true).FirstOrDefault() as Label;
+            var addBox = form.Controls.Find("addLayerComboBox", true).FirstOrDefault() as ComboBox;
+            var addButton = form.Controls.Find("addLayerButton", true).FirstOrDefault() as Button;
+            var visible = form.Controls.Find("layerVisibleCheckBox", true).FirstOrDefault() as CheckBox;
+            Assert.NotNull(layoutBox);
+            Assert.NotNull(honesty);
+            Assert.NotNull(addBox);
+            Assert.NotNull(addButton);
+            Assert.NotNull(visible);
+
+            SelectSource(addBox!, "Your phone");
+            addButton!.PerformClick();
+            Application.DoEvents();
+            var phone = Assert.Single(form.SessionService.Layers.Layers, l => l.Kind == PreviewLayerKind.PhoneStub);
+            Assert.True(phone.Visible);
+
+            layoutBox!.SelectedIndex = 1;
+            Application.DoEvents();
+            layoutBox.SelectedIndex = 0;
+            Application.DoEvents();
+            Assert.False(phone.Visible);
+            Assert.Contains("your screen", honesty!.Text, StringComparison.OrdinalIgnoreCase);
+
+            form.SessionService.Layers.Select(phone.Id);
+            Application.DoEvents();
+            visible!.Checked = true;
+            Application.DoEvents();
+            Assert.True(phone.Visible);
+            Assert.Contains("Custom", honesty.Text, StringComparison.OrdinalIgnoreCase);
+
+            layoutBox.SelectedIndex = 1;
+            Application.DoEvents();
+            Assert.True(phone.Visible);
+            Assert.Equal(NamedLayoutKind.ScreenAndCamera, form.SessionService.Layouts.Current);
+        });
+    }
+
+    [Fact]
     public void NewForm_StartsOnScreenLayout_WithoutPersistingLayouts()
     {
         RunSta(() =>

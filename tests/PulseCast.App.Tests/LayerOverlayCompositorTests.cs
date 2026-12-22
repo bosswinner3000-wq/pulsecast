@@ -58,6 +58,30 @@ public class LayerOverlayCompositorTests
     }
 
     [Fact]
+    public void Apply_ScreenAndCamera_KeepsUserMovedPipAfterLayoutRoundTrip()
+    {
+        var canvas = Solid(8, 8, 9, 8, 7);
+        var graph = new PreviewLayerGraph();
+        var layouts = new LayoutSession(graph);
+        layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        camera.StubB = 50;
+        camera.StubG = 51;
+        camera.StubR = 52;
+        graph.SetGeometry(camera.Id, 0f, 0f, 0.5f, 0.5f);
+
+        layouts.Apply(NamedLayoutKind.Screen);
+        layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        LayerOverlayCompositor.Apply(canvas, 8, 8, graph);
+
+        Assert.Equal(50, canvas[0]);
+        Assert.Equal(51, canvas[1]);
+        Assert.Equal(52, canvas[2]);
+        var corner = PixelIndex(8, 7, 7);
+        Assert.Equal(9, canvas[corner]);
+    }
+
+    [Fact]
     public void Apply_PhoneAndVirtualCameraStubs_BlitPlaceholderColors()
     {
         var canvas = Solid(8, 8, 0, 0, 0);

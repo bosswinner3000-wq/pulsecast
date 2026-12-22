@@ -128,6 +128,7 @@ public class MainForm : Form
         WireValidation();
         _streamService.StatusChanged += OnStreamStatusChanged;
         _streamService.HealthChanged += OnHealthChanged;
+        _streamService.Layouts.Changed += OnLayoutSessionChanged;
         FormClosing += OnFormClosingStopStream;
 
         ApplyTheme();
@@ -408,6 +409,7 @@ public class MainForm : Form
             FormClosing -= OnFormClosingStopStream;
             _streamService.StatusChanged -= OnStreamStatusChanged;
             _streamService.HealthChanged -= OnHealthChanged;
+            _streamService.Layouts.Changed -= OnLayoutSessionChanged;
             foreach (var font in _fontCache.Values)
             {
                 font.Dispose();
@@ -664,6 +666,32 @@ public class MainForm : Form
         }
 
         _streamService.Layouts.Apply(entry.Kind);
+        RefreshLayoutHonestyLabel();
+    }
+
+    private void OnLayoutSessionChanged()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(RefreshLayoutHonestyLabel);
+            return;
+        }
+
+        RefreshLayoutHonestyLabel();
+    }
+
+    private void RefreshLayoutHonestyLabel()
+    {
+        if (_layoutHonestyLabel is null)
+        {
+            return;
+        }
+
         _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
     }
 

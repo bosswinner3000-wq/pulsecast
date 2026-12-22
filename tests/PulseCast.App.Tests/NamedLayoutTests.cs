@@ -116,4 +116,86 @@ public class NamedLayoutTests
         Assert.True(full.Width >= 0.9f);
         Assert.Equal(pip.Layer.Id, full.Layer.Id);
     }
+
+    [Fact]
+    public void SwitchLayouts_PreservesUserAdjustedCameraPlacementPerLayout()
+    {
+        var graph = new PreviewLayerGraph();
+        var session = new LayoutSession(graph);
+
+        session.Apply(NamedLayoutKind.ScreenAndCamera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        graph.SetGeometry(camera.Id, 0.12f, 0.18f, 0.22f, 0.24f);
+
+        session.Apply(NamedLayoutKind.Camera);
+        Assert.True(camera.Width >= 0.9f);
+        graph.SetGeometry(camera.Id, 0.05f, 0.06f, 0.80f, 0.70f);
+
+        session.Apply(NamedLayoutKind.Screen);
+        Assert.False(camera.Visible);
+
+        session.Apply(NamedLayoutKind.ScreenAndCamera);
+        Assert.True(camera.Visible);
+        Assert.Equal(0.12f, camera.X, 3);
+        Assert.Equal(0.18f, camera.Y, 3);
+        Assert.Equal(0.22f, camera.Width, 3);
+        Assert.Equal(0.24f, camera.Height, 3);
+
+        session.Apply(NamedLayoutKind.Camera);
+        Assert.Equal(0.05f, camera.X, 3);
+        Assert.Equal(0.06f, camera.Y, 3);
+        Assert.Equal(0.80f, camera.Width, 3);
+        Assert.Equal(0.70f, camera.Height, 3);
+    }
+
+    [Fact]
+    public void Apply_Screen_RestoresAutoHiddenDeviceStubs_KeepsUserHiddenOnesHidden()
+    {
+        var graph = new PreviewLayerGraph();
+        var phone = graph.AddFromSource(SourceKind.YourPhone);
+        var card = graph.AddFromSource(SourceKind.CaptureCard);
+        var virt = graph.AddFromSource(SourceKind.VirtualCamera);
+        graph.SetVisible(card.Id, false);
+        var session = new LayoutSession(graph);
+
+        session.Apply(NamedLayoutKind.ScreenAndCamera);
+        Assert.True(phone.Visible);
+        Assert.False(card.Visible);
+        Assert.True(virt.Visible);
+
+        session.Apply(NamedLayoutKind.Screen);
+        Assert.False(phone.Visible);
+        Assert.False(card.Visible);
+        Assert.False(virt.Visible);
+
+        session.Apply(NamedLayoutKind.ScreenAndCamera);
+        Assert.True(phone.Visible);
+        Assert.False(card.Visible);
+        Assert.True(virt.Visible);
+    }
+
+    [Fact]
+    public void ScreenLayout_BecomesCustom_WhenDeviceStubIsAddedOrUnhidden()
+    {
+        var graph = new PreviewLayerGraph();
+        var session = new LayoutSession(graph);
+        session.Apply(NamedLayoutKind.Screen);
+        Assert.Equal("Layout: Screen", session.StatusLine);
+        Assert.Contains("your screen", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
+
+        var phone = graph.AddFromSource(SourceKind.YourPhone);
+        Assert.True(phone.Visible);
+        Assert.Equal(NamedLayoutKind.Screen, session.Current);
+        Assert.Equal("Layout: Custom", session.StatusLine);
+        Assert.Contains("device placeholder is visible", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("the big preview is your screen", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
+
+        graph.SetVisible(phone.Id, false);
+        Assert.Equal("Layout: Screen", session.StatusLine);
+        Assert.Contains("your screen", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
+
+        graph.SetVisible(phone.Id, true);
+        Assert.Equal("Layout: Custom", session.StatusLine);
+        Assert.Contains("Custom", session.HonestyNote, StringComparison.OrdinalIgnoreCase);
+    }
 }

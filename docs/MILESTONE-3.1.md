@@ -17,6 +17,9 @@ A few named layouts (Screen, Screen and camera, Camera) switchable without a col
 - Device stubs: camera / phone / capture card / virtual camera with deferred honesty notes
 - `PreviewLayerGraph.MoveEarlier` / `MoveLater` — rearrange on the big preview list
 - Layout apply writes camera geometry under the graph lock; the capture pump paints from `SnapshotVisiblePaint`
+- Camera placement is remembered per layout: the first visit uses defaults; later visits restore a user drag/resize
+- Screen auto-hides visible device stubs and restores those same stubs when leaving Screen; stubs the user hid stay hidden
+- If a device stub is added or un-hidden while Screen is selected, the honesty line switches to `Layout: Custom` instead of claiming screen-only
 - UI: layout combo beside PREVIEW; SOURCES card with Up/Down; layout honesty line under the preview
 - Fake WGC sources and stub FFmpeg so Windows CI can exercise layout switches, source stubs, privacy cover, and portrait canvas interaction without a Dell
 
@@ -27,7 +30,7 @@ A few named layouts (Screen, Screen and camera, Camera) switchable without a col
 - **Your screen / Window** — live via existing WGC picker in Settings (not fake overlay tiles)
 - **Studio Mode / collection manager** — not present
 - **Layouts and sources** — session state only; they are not written to `pulsecast.json`
-- **Screen layout** — hides device stubs (camera / phone / card / virtual camera) and leaves Image / Text
+- **Screen layout** — hides currently visible device stubs (camera / phone / card / virtual camera) and leaves Image / Text. Leaving Screen restores stubs that Screen hid automatically. Adding or un-hiding a device stub while Screen is selected changes the honesty line to Custom.
 - Live camera, phone ingest, Dell soak, real GPU encode — **PulseCast Dev** owns evidence. Mocks cannot replace those.
 
 ## Acceptance matrix
@@ -42,6 +45,9 @@ A few named layouts (Screen, Screen and camera, Camera) switchable without a col
 | Privacy cover survives layout switch | STA / pipe mocks | `MainFormLayoutsSourcesTests`, layout pipeline tests |
 | Vertical crop/placement independent of named layout | Pipe mocks | `FakeCaptureLayoutPipelineTests`, `StreamServiceLayoutIntegrationTests` |
 | Layouts/sources not persisted | Unit | `LayoutPersistenceTests` |
+| User camera placement survives layout round-trip | Unit / compositor | `NamedLayoutTests`, `LayerOverlayCompositorTests` |
+| Screen restores auto-hidden device stubs | Unit / STA | `NamedLayoutTests`, `MainFormLayoutsSourcesTests` |
+| Screen label stays honest after add/unhide | Unit / STA | `NamedLayoutTests`, `MainFormLayoutsSourcesTests` |
 | Live camera / phone / Dell soak | **NOT RUN** | Dev ownership; deferred to 3.2 / 3.3 |
 
 ## How to run unit tests
