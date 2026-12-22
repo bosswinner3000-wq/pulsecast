@@ -54,19 +54,26 @@ public sealed class WindowsCameraHotPlugWatcher : ICameraHotPlugWatcher
             return;
         }
 
-        try
-        {
-            if (_watcher.Status is Windows.Devices.Enumeration.DeviceWatcherStatus.Started
-                or Windows.Devices.Enumeration.DeviceWatcherStatus.EnumerationCompleted)
-            {
-                _watcher.Stop();
-            }
-        }
-        catch
-        {
-            // ignore shutdown races
-        }
-
+        var watcher = _watcher;
         _watcher = null;
+        // DeviceWatcher.Stop() can block under parallel CI load. Bound the wait so
+        // testhost Dispose cannot pin the process past the hang timeout.
+        var stop = Task.Run(() =>
+        {
+            try
+            {
+                if (watcher.Status is Windows.Devices.Enumeration.DeviceWatcherStatus.Started
+                    or Windows.Devices.Enumeration.DeviceWatcherStatus.EnumerationCompleted
+                    or Windows.Devices.Enumeration.DeviceWatcherStatus.Stopping)
+                {
+                    watcher.Stop();
+                }
+            }
+            catch
+            {
+                // ignore shutdown races
+            }
+        });
+        stop.Wait(TimeSpan.FromSeconds(2));
     }
 }
