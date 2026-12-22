@@ -1,0 +1,51 @@
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: 'windows-latest'
+
+jobs:
+  - job: build
+    displayName: 'PulseCast Windows Build'
+    timeoutInMinutes: 15
+    steps:
+      - task: UseDotNet@2
+        displayName: 'Use .NET SDK from global.json'
+        inputs:
+          packageType: 'sdk'
+          useGlobalJson: true
+
+      - script: dotnet restore src/PulseCast.App/PulseCast.App.csproj
+        displayName: 'Restore'
+
+      - script: dotnet build src/PulseCast.App/PulseCast.App.csproj -c Release --no-restore
+        displayName: 'Build'
+
+      - script: dotnet test tests/PulseCast.App.Tests/PulseCast.App.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger trx
+        displayName: 'Test App'
+
+      - script: dotnet test tests/PulseCast.AvSkew.Tests/PulseCast.AvSkew.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger trx
+        displayName: 'Test AvSkew'
+
+      - task: PublishTestResults@2
+        displayName: 'Publish Test Results'
+        condition: succeededOrFailed()
+        inputs:
+          testResultsFormat: 'VSTest'
+          testResultsFiles: '**/*.trx'
+
+      - script: dotnet publish src/PulseCast.App/PulseCast.App.csproj -c Release -r win-x64 --self-contained false -o $(Build.ArtifactStagingDirectory)/PulseCast
+        displayName: 'Publish'
+
+      - task: PublishBuildArtifacts@1
+        displayName: 'Upload PulseCast-win-x64'
+        inputs:
+          PathtoPublish: '$(Build.ArtifactStagingDirectory)/PulseCast'
+          ArtifactName: 'PulseCast-win-x64'
