@@ -432,6 +432,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
     private void CoverPreview()
     {
+        // A privacy-loop iteration can finish after capture has already resumed.
+        // Do not re-cover a live preview in that window.
+        if (!_session.Privacy.IsPrivacyOff)
+        {
+            return;
+        }
+
         try
         {
             _verticalPreview?.ShowPrivacyCover();
@@ -442,18 +449,22 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
 
         var preview = _preview;
-        if (preview is null)
+        if (preview is not null)
         {
-            return;
+            try
+            {
+                preview.ShowPrivacyCover();
+            }
+            catch (Exception)
+            {
+                // A BeginInvoke or preview-sink fault must not fault _videoTask.
+            }
         }
 
-        try
+        if (!_session.Privacy.IsPrivacyOff)
         {
-            preview.ShowPrivacyCover();
-        }
-        catch (Exception)
-        {
-            // A BeginInvoke or preview-sink fault must not fault _videoTask.
+            try { preview?.ClearPrivacyCover(); } catch { /* ignore */ }
+            try { _verticalPreview?.ClearPrivacyCover(); } catch { /* ignore */ }
         }
     }
 }

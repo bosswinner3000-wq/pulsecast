@@ -165,17 +165,21 @@ public class FakeCaptureLayerPipelineTests
 
         var previewDeadline = DateTime.UtcNow.AddSeconds(3);
         byte[]? slot = null;
+        var republished = false;
         while (DateTime.UtcNow < previewDeadline)
         {
-            if (preview.TryGetLatest(out slot, out _, out _))
+            if (preview.TryGetLatest(out slot, out _, out _) && slot.Length == second.Length)
             {
+                republished = true;
                 break;
             }
 
             await Task.Delay(15);
         }
 
-        Assert.True(slot is not null, "Preview was not republished before the wait deadline.");
-        Assert.Equal(80, slot![0]);
+        Assert.True(republished, "Preview was not republished before the wait deadline.");
+        Assert.Equal(second.Length, slot!.Length);
+        Assert.Equal(80, slot[0]);
+        Assert.False(preview.IsPrivacyCoverVisible);
     }
 }
