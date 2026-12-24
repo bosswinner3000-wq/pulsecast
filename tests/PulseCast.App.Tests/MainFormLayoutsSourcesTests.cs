@@ -95,11 +95,17 @@ public class MainFormLayoutsSourcesTests
 
             var honesty = form.Controls.Find("layoutHonestyLabel", true).FirstOrDefault() as Label;
             Assert.NotNull(honesty);
-            Assert.Contains("placeholder", honesty!.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.True(
+                honesty!.Text.Contains("plug in", StringComparison.OrdinalIgnoreCase)
+                || honesty.Text.Contains("camera", StringComparison.OrdinalIgnoreCase),
+                "Screen-and-camera honesty should mention a camera or plug-in wait.");
 
             layoutBox.SelectedIndex = 2;
             Application.DoEvents();
-            Assert.Contains("deferred", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.True(
+                honesty.Text.Contains("plug in", StringComparison.OrdinalIgnoreCase)
+                || honesty.Text.Contains("Camera", StringComparison.OrdinalIgnoreCase),
+                "Camera layout honesty should mention plug-in or the bound camera name.");
             Assert.Equal(NamedLayoutKind.Camera, form.SessionService.Layouts.Current);
 
             var camera = Assert.Single(form.SessionService.Layers.Layers, l => l.Kind == PreviewLayerKind.CameraStub);

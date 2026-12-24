@@ -1,23 +1,31 @@
+using PulseCast.App.Capture.Camera;
+
 namespace PulseCast.App.Capture;
 
 /// <summary>
 /// Applies a named layout to the preview layer graph. No scene collections —
-/// just Screen / Screen and camera / Camera.
+/// just Screen / Screen and camera / Camera. Cameras bind from the device hub (3.2).
 /// </summary>
 public sealed class LayoutSession
 {
     private readonly PreviewLayerGraph _graph;
+    private readonly CameraDeviceHub? _cameras;
     private readonly object _gate = new();
     private readonly Dictionary<NamedLayoutKind, CameraPlacement> _cameraPlacement = new();
     private readonly HashSet<string> _autoHiddenByScreen = new(StringComparer.Ordinal);
 
-    public LayoutSession(PreviewLayerGraph graph)
+    public LayoutSession(PreviewLayerGraph graph, CameraDeviceHub? cameras = null)
     {
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
+        _cameras = cameras;
         _current = NamedLayoutKind.Screen;
         _honestyNote = ScreenHonesty;
         _statusLine = "Layout: Screen";
         _graph.Changed += OnGraphChanged;
+        if (_cameras is not null)
+        {
+            _cameras.Changed += OnCamerasChanged;
+        }
     }
 
     public const string ScreenHonesty =
@@ -26,11 +34,11 @@ public sealed class LayoutSession
     public const string ScreenCustomHonesty =
         "Layout: Custom — Screen is selected, but a device placeholder is visible.";
 
-    public const string ScreenAndCameraHonesty =
-        "Layout: Screen and camera — camera is a placeholder until a live device is wired.";
+    public const string ScreenAndCameraWaitingHonesty =
+        "Layout: Screen and camera — plug in a UVC webcam and it appears by plain name.";
 
-    public const string CameraLayoutHonesty =
-        "Layout: Camera — live camera is deferred; showing a full-frame placeholder.";
+    public const string CameraWaitingHonesty =
+        "Layout: Camera — plug in a UVC webcam; only the modes it reports are listed.";
 
     public NamedLayoutKind Current
     {
@@ -44,6 +52,44 @@ public sealed class LayoutSession
     }
 
     public string CurrentDisplayName => NamedLayoutCatalog.Get(Current).DisplayName;
+
+    /// <summary>Optional webcam id from Basic settings; otherwise the first listed webcam.</summary>
+    public string? PreferredWebcamId
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _preferredWebcamId;
+            }
+        }
+        set
+        {
+            lock (_gate)
+            {
+                _preferredWebcamId = value;
+            }
+        }
+    }
+
+    /// <summary>True when the CAMERA picker is explicitly (none); layouts must not auto-bind.</summary>
+    public bool CameraExplicitlyUnbound
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _cameraExplicitlyUnbound;
+            }
+        }
+        set
+        {
+            lock (_gate)
+            {
+                _cameraExplicitlyUnbound = value;
+            }
+        }
+    }
 
     public string HonestyNote
     {
@@ -72,7 +118,19 @@ public sealed class LayoutSession
     private NamedLayoutKind _current;
     private string _honestyNote = ScreenHonesty;
     private string _statusLine = "Layout: Screen";
+    private string? _preferredWebcamId;
+    private bool _cameraExplicitlyUnbound;
     private bool _applying;
+
+    public void DetachCameras()
+    {
+        if (_cameras is not null)
+        {
+            _cameras.Changed -= OnCamerasChanged;
+        }
+
+        _graph.Changed -= OnGraphChanged;
+    }
 
     public void Apply(NamedLayoutKind kind)
     {
@@ -103,13 +161,9 @@ public sealed class LayoutSession
                         break;
                     case NamedLayoutKind.ScreenAndCamera:
                         EnsureCamera(pip: true);
-                        _honestyNote = ScreenAndCameraHonesty;
-                        _statusLine = "Layout: Screen and camera";
                         break;
                     case NamedLayoutKind.Camera:
                         EnsureCamera(pip: false);
-                        _honestyNote = CameraLayoutHonesty;
-                        _statusLine = "Layout: Camera";
                         break;
                 }
             }
@@ -120,6 +174,20 @@ public sealed class LayoutSession
         }
 
         Changed?.Invoke();
+    }
+
+    private void OnCamerasChanged()
+    {
+        NamedLayoutKind current;
+        lock (_gate)
+        {
+            current = _current;
+        }
+
+        if (current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera)
+        {
+            Apply(current);
+        }
     }
 
     private void OnGraphChanged()
@@ -201,8 +269,60 @@ public sealed class LayoutSession
             RememberCameraPlacement(layout);
         }
 
+        var bound = BindCameraLayer(camera);
+        if (bound)
+        {
+            if (!camera.HasLiveCapture)
+            {
+                _honestyNote = pip
+                    ? $"Layout: Screen and camera — {camera.DisplayName} (placeholder; {PreviewLayer.PreviewCaptureInactiveHonesty})."
+                    : $"Layout: Camera — {camera.DisplayName} (placeholder; {PreviewLayer.PreviewCaptureInactiveHonesty}).";
+            }
+            else
+            {
+                var mode = string.IsNullOrWhiteSpace(camera.BoundModeLabel)
+                    ? "reported modes when available"
+                    : camera.BoundModeLabel;
+                _honestyNote = pip
+                    ? $"Layout: Screen and camera — {camera.DisplayName} ({mode})."
+                    : $"Layout: Camera — {camera.DisplayName} ({mode}).";
+            }
+
+            _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
+        }
+        else
+        {
+            CameraLayerBinder.Unbind(camera);
+            _honestyNote = pip ? ScreenAndCameraWaitingHonesty : CameraWaitingHonesty;
+            _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
+        }
+
         _graph.SetVisible(camera.Id, true);
         _graph.Select(camera.Id);
+        _graph.NotifyMutated();
+    }
+
+    private bool BindCameraLayer(PreviewLayer camera)
+    {
+        if (_cameras is null || CameraExplicitlyUnbound)
+        {
+            return false;
+        }
+
+        var preferredId = PreferredWebcamId;
+        var preferred = !string.IsNullOrWhiteSpace(preferredId)
+            ? _cameras.FindById(preferredId!)
+            : null;
+        if (preferred is not null && preferred.Kind == CameraDeviceKind.Webcam)
+        {
+            CameraLayerBinder.BindListedDevice(
+                camera,
+                preferred,
+                preferred.Modes.Count == 0 ? null : CameraCaptureMode.AutoPick(preferred.Modes));
+            return camera.IsBoundToDevice;
+        }
+
+        return CameraLayerBinder.TryBindFromHub(camera, _cameras, CameraDeviceKind.Webcam);
     }
 
     private void RememberCameraPlacement(NamedLayoutKind layout)

@@ -2,14 +2,19 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// One overlay on the large preview / encode canvas. Geometry is normalized
-/// to the canvas (0–1). Device sources remain stubs until live contracts exist.
+/// to the canvas (0–1). Camera / card / virtual cam bind to plain device names (3.2);
+/// phone stays a stub until 3.3.
 /// </summary>
 public sealed class PreviewLayer
 {
     public const float MinNormalizedSize = 0.05f;
-    public const string CameraStubHonesty =
-        "Camera source deferred — placeholder layer only (no live device yet).";
+    public const string CameraWaitingHonesty =
+        "Waiting for a UVC webcam — plug one in and it appears by plain name.";
 
+    public const string PreviewCaptureInactiveHonesty =
+        "preview capture not active yet";
+
+    private readonly object _sourceGate = new();
     private byte[]? _sourceBgra;
     private int _sourceWidth;
     private int _sourceHeight;
@@ -40,26 +45,84 @@ public sealed class PreviewLayer
     public string TextContent { get; set; } = "Text";
     public string? ImagePath { get; set; }
 
+    /// <summary>Bound MF / sim device id when a live camera or card is selected.</summary>
+    public string? BoundDeviceId { get; set; }
+
+    /// <summary>Plain mode label the device reported (e.g. 4K · 30 fps), if known.</summary>
+    public string? BoundModeLabel { get; set; }
+
+    public string BoundVendorHonesty { get; set; } = string.Empty;
+
     public byte StubB { get; set; } = 48;
     public byte StubG { get; set; } = 96;
     public byte StubR { get; set; } = 180;
 
-    public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub;
+    public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub && !HasLiveCapture;
+
+    public bool IsBoundToDevice => !string.IsNullOrWhiteSpace(BoundDeviceId);
+
+    /// <summary>True only after a capture pump has copied a real frame onto this layer.</summary>
+    public bool HasLiveCapture
+    {
+        get
+        {
+            lock (_sourceGate)
+            {
+                return _sourceBgra is not null && _sourceWidth > 0 && _sourceHeight > 0;
+            }
+        }
+    }
 
     public bool IsDeviceStub =>
-        Kind is PreviewLayerKind.CameraStub
-            or PreviewLayerKind.PhoneStub
-            or PreviewLayerKind.CaptureCardStub
-            or PreviewLayerKind.VirtualCameraStub;
+        Kind == PreviewLayerKind.PhoneStub
+        || ((Kind is PreviewLayerKind.CameraStub
+                or PreviewLayerKind.CaptureCardStub
+                or PreviewLayerKind.VirtualCameraStub)
+            && !HasLiveCapture);
 
-    public string HonestyNote => Kind switch
+    public string HonestyNote
     {
-        PreviewLayerKind.CameraStub => CameraStubHonesty,
-        PreviewLayerKind.PhoneStub => SourceCatalog.PhoneDeferredHonesty,
-        PreviewLayerKind.CaptureCardStub => SourceCatalog.CaptureCardDeferredHonesty,
-        PreviewLayerKind.VirtualCameraStub => SourceCatalog.VirtualCameraDeferredHonesty,
-        _ => string.Empty
-    };
+        get
+        {
+            if (Kind == PreviewLayerKind.PhoneStub)
+            {
+                return SourceCatalog.PhoneDeferredHonesty;
+            }
+
+            if (IsBoundToDevice)
+            {
+                if (!HasLiveCapture)
+                {
+                    var inactive = $"{DisplayName} — listed by plain name; {PreviewCaptureInactiveHonesty} (placeholder).";
+                    if (!string.IsNullOrWhiteSpace(BoundVendorHonesty))
+                    {
+                        inactive += " " + BoundVendorHonesty;
+                    }
+
+                    return inactive;
+                }
+
+                var mode = string.IsNullOrWhiteSpace(BoundModeLabel)
+                    ? "modes appear when the device reports them"
+                    : BoundModeLabel;
+                var note = $"{DisplayName} — {mode}.";
+                if (!string.IsNullOrWhiteSpace(BoundVendorHonesty))
+                {
+                    note += " " + BoundVendorHonesty;
+                }
+
+                return note;
+            }
+
+            return Kind switch
+            {
+                PreviewLayerKind.CameraStub => CameraWaitingHonesty,
+                PreviewLayerKind.CaptureCardStub => SourceCatalog.CaptureCardWaitingHonesty,
+                PreviewLayerKind.VirtualCameraStub => SourceCatalog.VirtualCameraWaitingHonesty,
+                _ => string.Empty
+            };
+        }
+    }
 
     public static PreviewLayer CreateDefault(PreviewLayerKind kind)
     {
@@ -161,25 +224,63 @@ public sealed class PreviewLayer
             throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(bgra));
         }
 
-        _sourceBgra = bgra;
-        _sourceWidth = width;
-        _sourceHeight = height;
+        var copy = new byte[checked(width * height * 4)];
+        Buffer.BlockCopy(bgra, 0, copy, 0, copy.Length);
+        lock (_sourceGate)
+        {
+            _sourceBgra = copy;
+            _sourceWidth = width;
+            _sourceHeight = height;
+        }
+    }
+
+    public void ClearSource()
+    {
+        lock (_sourceGate)
+        {
+            _sourceBgra = null;
+            _sourceWidth = 0;
+            _sourceHeight = 0;
+        }
     }
 
     public bool TryGetSource(out ReadOnlySpan<byte> bgra, out int width, out int height)
     {
-        if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+        lock (_sourceGate)
         {
-            bgra = default;
-            width = 0;
-            height = 0;
-            return false;
-        }
+            if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+            {
+                bgra = default;
+                width = 0;
+                height = 0;
+                return false;
+            }
 
-        bgra = _sourceBgra;
-        width = _sourceWidth;
-        height = _sourceHeight;
-        return true;
+            bgra = _sourceBgra;
+            width = _sourceWidth;
+            height = _sourceHeight;
+            return true;
+        }
+    }
+
+    /// <summary>Thread-safe snapshot for the capture pump / compositor.</summary>
+    public bool TryCopySource(out byte[] bgra, out int width, out int height)
+    {
+        lock (_sourceGate)
+        {
+            if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+            {
+                bgra = Array.Empty<byte>();
+                width = 0;
+                height = 0;
+                return false;
+            }
+
+            bgra = (byte[])_sourceBgra.Clone();
+            width = _sourceWidth;
+            height = _sourceHeight;
+            return true;
+        }
     }
 
     public void ClampGeometry()

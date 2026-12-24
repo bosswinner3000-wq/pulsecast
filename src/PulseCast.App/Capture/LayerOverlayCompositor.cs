@@ -6,7 +6,8 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// CPU BGRA overlay pass after the base screen letterbox/crop/scale. Same canvas
-/// feeds the encode pipe and the honest preview. Camera layers are stubs.
+/// feeds the encode pipe and the honest preview. Camera / capture-card layers
+/// blit live frames when a source is present, otherwise stub colors.
 /// </summary>
 public static class LayerOverlayCompositor
 {
@@ -143,13 +144,20 @@ public static class LayerOverlayCompositor
 
         switch (layer.Kind)
         {
-            case PreviewLayerKind.CameraStub:
             case PreviewLayerKind.PhoneStub:
-            case PreviewLayerKind.CaptureCardStub:
-            case PreviewLayerKind.VirtualCameraStub:
                 BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, layer.StubB, layer.StubG, layer.StubR, opacity);
                 break;
+            case PreviewLayerKind.CameraStub:
+            case PreviewLayerKind.CaptureCardStub:
+            case PreviewLayerKind.VirtualCameraStub:
             case PreviewLayerKind.Image:
+                if (layer.Kind != PreviewLayerKind.Image
+                    && !layer.TryCopySource(out _, out _, out _))
+                {
+                    BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, layer.StubB, layer.StubG, layer.StubR, opacity);
+                    break;
+                }
+
                 BlitImage(
                     canvas,
                     canvasWidth,
@@ -184,12 +192,13 @@ public static class LayerOverlayCompositor
         float cropRight,
         float cropBottom)
     {
-        if (!layer.TryGetSource(out var source, out var srcW, out var srcH))
+        if (!layer.TryCopySource(out var source, out var srcW, out var srcH))
         {
             BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, 32, 140, 210, opacity);
             return;
         }
 
+        ReadOnlySpan<byte> pixels = source;
         var cropL = (int)Math.Floor(cropLeft * srcW);
         var cropT = (int)Math.Floor(cropTop * srcH);
         var cropR = (int)Math.Floor(cropRight * srcW);
@@ -205,7 +214,7 @@ public static class LayerOverlayCompositor
                 var srcX = cropL + Math.Min(usableW - 1, x * usableW / destW);
                 var si = (srcY * srcW + srcX) * 4;
                 var di = ((destY + y) * canvasWidth + (destX + x)) * 4;
-                BlendPixel(canvas, di, source[si], source[si + 1], source[si + 2], opacity);
+                BlendPixel(canvas, di, pixels[si], pixels[si + 1], pixels[si + 2], opacity);
             }
         }
     }

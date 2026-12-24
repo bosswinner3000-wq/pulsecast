@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
 using PulseCast.App.Capture;
+using PulseCast.App.Capture.Camera;
 using PulseCast.App.Capture.Wasapi;
 using PulseCast.App.Capture.Wgc;
 using PulseCast.App.Models;
@@ -58,6 +59,9 @@ public class MainForm : Form
     private ComboBox _inputKindBox = null!;
     private ComboBox _micBox = null!;
     private ComboBox _loopbackBox = null!;
+    private ComboBox _cameraBox = null!;
+    private ComboBox _cameraModeBox = null!;
+    private Label _cameraHonestyLabel = null!;
     private ComboBox _platformBox = null!;
     private CheckBox _advancedToggle = null!;
     private CheckBox _recordToggle = null!;
@@ -79,6 +83,7 @@ public class MainForm : Form
     private Label _verticalHonestyLabel = null!;
     private ComboBox _layoutBox = null!;
     private Label _layoutHonestyLabel = null!;
+    private bool _suppressCameraUi;
     private GraphicsCaptureItem? _selectedCaptureItem;
     private string? _selectedCaptureName;
     private bool _isLightTheme;
@@ -410,6 +415,7 @@ public class MainForm : Form
             _streamService.StatusChanged -= OnStreamStatusChanged;
             _streamService.HealthChanged -= OnHealthChanged;
             _streamService.Layouts.Changed -= OnLayoutSessionChanged;
+            _streamService.Cameras.Changed -= OnCameraHubChanged;
             foreach (var font in _fontCache.Values)
             {
                 font.Dispose();
@@ -578,7 +584,7 @@ public class MainForm : Form
         };
         _verticalToggle.CheckedChanged += OnVerticalToggleChanged;
 
-        var availability = CreateLabel("WYSIWYG · LAYOUTS · SOURCES · VERTICAL · CAMERA PLACEHOLDER", "muted", 8F, bold: true);
+        var availability = CreateLabel("WYSIWYG · LAYOUTS · SOURCES · VERTICAL · CAMERAS", "muted", 8F, bold: true);
         availability.Name = "previewAvailabilityLabel";
         availability.Dock = DockStyle.Fill;
         availability.AutoSize = false;
@@ -622,7 +628,7 @@ public class MainForm : Form
         _layoutHonestyLabel.Margin = new Padding(0, 6, 0, 0);
         _layoutHonestyLabel.AccessibleName = "Layout honesty";
         _layoutHonestyLabel.AccessibleDescription =
-            "States which named layout is active and that camera remains a placeholder until a live device is wired.";
+            "States which named layout is active and whether a UVC camera is bound by plain name or still waiting to be plugged in.";
 
         _verticalHonestyLabel = CreateLabel(string.Empty, "muted", 8F, bold: false);
         _verticalHonestyLabel.Name = "verticalCanvasHonestyLabel";
@@ -730,7 +736,7 @@ public class MainForm : Form
         var card = CreateCardPanel();
         card.Name = "layersCard";
         card.AutoScroll = true;
-        _layerInspector = new LayerInspectorPanel(_streamService.Layers, _streamService.Vertical)
+        _layerInspector = new LayerInspectorPanel(_streamService.Layers, _streamService.Cameras, _streamService.Vertical)
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(0)
@@ -750,12 +756,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 22,
+            RowCount = 25,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 22; row++)
+        for (var row = 0; row < 25; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -962,6 +968,52 @@ public class MainForm : Form
         layout.Controls.Add(_micBox, 0, 14);
         layout.Controls.Add(_loopbackBox, 1, 14);
 
+        var cameraLabel = CreateLabel("CAMERA", "muted", 8F, bold: true);
+        cameraLabel.Margin = new Padding(0, 8, 8, 3);
+        var modeLabel = CreateLabel("CAMERA MODE", "muted", 8F, bold: true);
+        modeLabel.Margin = new Padding(0, 8, 0, 3);
+        layout.Controls.Add(cameraLabel, 0, 15);
+        layout.Controls.Add(modeLabel, 1, 15);
+
+        _cameraBox = new ComboBox
+        {
+            Name = "cameraDeviceComboBox",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0, 0, 8, 0),
+            Tag = "input",
+            AccessibleName = "Camera",
+            AccessibleDescription = "Pick a UVC webcam, capture card, or virtual camera by plain name."
+        };
+        _cameraModeBox = new ComboBox
+        {
+            Name = "cameraModeComboBox",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0),
+            Tag = "input",
+            AccessibleName = "Camera mode",
+            AccessibleDescription = "Modes the connected device reports, such as 4K · 30 fps."
+        };
+        _cameraHonestyLabel = CreateLabel(
+            _streamService.Cameras.BackendDescription + " " + CameraDeviceInfo.VendorNonUvcHonesty,
+            "muted",
+            8F,
+            bold: false);
+        _cameraHonestyLabel.Name = "cameraHonestyLabel";
+        _cameraHonestyLabel.Margin = new Padding(0, 4, 0, 0);
+
+        _cameraBox.SelectedIndexChanged += OnCameraDeviceChanged;
+        _cameraModeBox.SelectedIndexChanged += OnCameraModeChanged;
+        PopulateCameraDevices();
+        _streamService.Cameras.Changed += OnCameraHubChanged;
+        layout.Controls.Add(_cameraBox, 0, 16);
+        layout.Controls.Add(_cameraModeBox, 1, 16);
+        layout.Controls.Add(_cameraHonestyLabel, 0, 17);
+        layout.SetColumnSpan(_cameraHonestyLabel, 2);
+
         _recordToggle = new CheckBox
         {
             Name = "recordLocallyCheckBox",
@@ -976,12 +1028,12 @@ public class MainForm : Form
             _recordPathBox.Enabled = _recordToggle.Checked;
             RefreshValidation();
         };
-        layout.Controls.Add(_recordToggle, 0, 15);
+        layout.Controls.Add(_recordToggle, 0, 18);
         layout.SetColumnSpan(_recordToggle, 2);
 
         _recordPathLabel = CreateLabel("RECORDING PATH (ADVANCED)", "muted", 8F, bold: true);
         _recordPathLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_recordPathLabel, 0, 16);
+        layout.Controls.Add(_recordPathLabel, 0, 19);
         layout.SetColumnSpan(_recordPathLabel, 2);
 
         _recordPathBox = new TextBox
@@ -998,7 +1050,7 @@ public class MainForm : Form
                 "recording.mp4"),
             AccessibleName = "Local recording path"
         };
-        layout.Controls.Add(_recordPathBox, 0, 17);
+        layout.Controls.Add(_recordPathBox, 0, 20);
         layout.SetColumnSpan(_recordPathBox, 2);
 
         _tlsVerifyToggle = new CheckBox
@@ -1011,12 +1063,12 @@ public class MainForm : Form
             Tag = "surface",
             AccessibleName = "Verify RTMPS certificates"
         };
-        layout.Controls.Add(_tlsVerifyToggle, 0, 18);
+        layout.Controls.Add(_tlsVerifyToggle, 0, 21);
         layout.SetColumnSpan(_tlsVerifyToggle, 2);
 
         _tlsCaLabel = CreateLabel("TLS CA FILE (OPTIONAL)", "muted", 8F, bold: true);
         _tlsCaLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_tlsCaLabel, 0, 19);
+        layout.Controls.Add(_tlsCaLabel, 0, 22);
         layout.SetColumnSpan(_tlsCaLabel, 2);
 
         _tlsCaBox = new TextBox
@@ -1029,7 +1081,7 @@ public class MainForm : Form
             Tag = "input",
             AccessibleName = "TLS CA file path"
         };
-        layout.Controls.Add(_tlsCaBox, 0, 20);
+        layout.Controls.Add(_tlsCaBox, 0, 23);
         layout.SetColumnSpan(_tlsCaBox, 2);
 
         _advancedToggle = new CheckBox
@@ -1042,14 +1094,211 @@ public class MainForm : Form
             AccessibleName = "Show advanced settings"
         };
         _advancedToggle.CheckedChanged += (_, _) => ApplyAdvancedVisibility();
-        layout.Controls.Add(_advancedToggle, 0, 21);
+        layout.Controls.Add(_advancedToggle, 0, 24);
 
         _wgcStatusLabel = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         _wgcStatusLabel.Margin = new Padding(8, 10, 0, 0);
-        layout.Controls.Add(_wgcStatusLabel, 1, 21);
+        layout.Controls.Add(_wgcStatusLabel, 1, 24);
 
         card.Controls.Add(layout);
         return card;
+    }
+
+    private void OnCameraHubChanged()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(PopulateCameraDevices);
+            return;
+        }
+
+        PopulateCameraDevices();
+    }
+
+    private void PopulateCameraDevices()
+    {
+        _suppressCameraUi = true;
+        try
+        {
+            var previousId = (_cameraBox.SelectedItem as CameraDeviceItem)?.Id;
+            _cameraBox.Items.Clear();
+            _cameraBox.Items.Add(new CameraDeviceItem(null, "(none — plug in a UVC device)"));
+            foreach (var device in _streamService.Cameras.Devices)
+            {
+                var suffix = device.Kind switch
+                {
+                    CameraDeviceKind.CaptureCard => " · capture card",
+                    CameraDeviceKind.VirtualCamera => " · virtual",
+                    _ => string.Empty
+                };
+                _cameraBox.Items.Add(new CameraDeviceItem(device.Id, device.PlainName + suffix));
+            }
+
+            var select = 0;
+            if (!string.IsNullOrEmpty(previousId))
+            {
+                for (var i = 0; i < _cameraBox.Items.Count; i++)
+                {
+                    if (_cameraBox.Items[i] is CameraDeviceItem item
+                        && string.Equals(item.Id, previousId, StringComparison.Ordinal))
+                    {
+                        select = i;
+                        break;
+                    }
+                }
+            }
+            else if (_cameraBox.Items.Count > 1)
+            {
+                select = 1;
+            }
+
+            _cameraBox.SelectedIndex = select;
+            PopulateCameraModes();
+            RefreshCameraHonesty();
+        }
+        finally
+        {
+            _suppressCameraUi = false;
+        }
+    }
+
+    private void PopulateCameraModes()
+    {
+        _cameraModeBox.Items.Clear();
+        var device = SelectedCameraDevice();
+        if (device is null || device.Modes.Count == 0)
+        {
+            _cameraModeBox.Items.Add(new CameraModeItem(null, "(no modes reported yet)"));
+            _cameraModeBox.SelectedIndex = 0;
+            return;
+        }
+
+        foreach (var mode in device.Modes)
+        {
+            _cameraModeBox.Items.Add(new CameraModeItem(mode, mode.DisplayLabel));
+        }
+
+        var auto = CameraCaptureMode.AutoPick(device.Modes);
+        var index = 0;
+        for (var i = 0; i < _cameraModeBox.Items.Count; i++)
+        {
+            if (_cameraModeBox.Items[i] is CameraModeItem item
+                && item.Mode is not null
+                && item.Mode.Width == auto.Width
+                && item.Mode.Height == auto.Height
+                && item.Mode.FramesPerSecond == auto.FramesPerSecond)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        _cameraModeBox.SelectedIndex = index;
+    }
+
+    private void OnCameraDeviceChanged(object? sender, EventArgs e)
+    {
+        if (_suppressCameraUi)
+        {
+            return;
+        }
+
+        PopulateCameraModes();
+        ApplySelectedCameraToLayers();
+        RefreshCameraHonesty();
+    }
+
+    private void OnCameraModeChanged(object? sender, EventArgs e)
+    {
+        if (_suppressCameraUi)
+        {
+            return;
+        }
+
+        ApplySelectedCameraToLayers();
+        RefreshCameraHonesty();
+    }
+
+    private CameraDeviceInfo? SelectedCameraDevice()
+    {
+        if (_cameraBox.SelectedItem is not CameraDeviceItem item || string.IsNullOrEmpty(item.Id))
+        {
+            return null;
+        }
+
+        return _streamService.Cameras.FindById(item.Id);
+    }
+
+    private void ApplySelectedCameraToLayers()
+    {
+        var device = SelectedCameraDevice();
+        var modeItem = _cameraModeBox.SelectedItem as CameraModeItem;
+        _streamService.Layouts.CameraExplicitlyUnbound = device is null;
+        _streamService.Layouts.PreferredWebcamId =
+            device?.Kind == CameraDeviceKind.Webcam ? device.Id : null;
+
+        CameraLayerBinder.ApplyPickerSelection(
+            _streamService.Layers,
+            device,
+            modeItem?.Mode);
+
+        if (_streamService.Layouts.Current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera)
+        {
+            _streamService.Layouts.Apply(_streamService.Layouts.Current);
+            // Re-apply preferred device/mode after layout bind (layout AutoPicks).
+            if (device is not null)
+            {
+                CameraLayerBinder.ApplyPickerSelection(
+                    _streamService.Layers,
+                    device,
+                    modeItem?.Mode);
+            }
+
+            _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
+        }
+
+        _streamService.Layers.NotifyMutated();
+    }
+
+    private void RefreshCameraHonesty()
+    {
+        if (_cameraHonestyLabel is null)
+        {
+            return;
+        }
+
+        var device = SelectedCameraDevice();
+        if (device is null)
+        {
+            _cameraHonestyLabel.Text =
+                _streamService.Cameras.BackendDescription
+                + " Plug in a UVC webcam or capture card — it appears by plain name. "
+                + CameraDeviceInfo.VendorNonUvcHonesty;
+            return;
+        }
+
+        var mode = (_cameraModeBox.SelectedItem as CameraModeItem)?.Mode;
+        var vendor = device.IsUvcClassCompliant
+            ? string.Empty
+            : " " + (string.IsNullOrWhiteSpace(device.VendorHonestyNote)
+                ? CameraDeviceInfo.VendorNonUvcHonesty
+                : device.VendorHonestyNote);
+        var live = _streamService.Layers.Layers.Any(layer =>
+            string.Equals(layer.BoundDeviceId, device.Id, StringComparison.Ordinal)
+            && layer.HasLiveCapture);
+        if (!live || device.Modes.Count == 0 || mode is null)
+        {
+            _cameraHonestyLabel.Text =
+                $"{device.PlainName} — listed by plain name; {PreviewLayer.PreviewCaptureInactiveHonesty} (placeholder).{vendor}";
+            return;
+        }
+
+        _cameraHonestyLabel.Text = $"{device.PlainName} — {mode.DisplayLabel}.{vendor}";
     }
 
     private void OnPlatformChanged()
@@ -1153,6 +1402,16 @@ public class MainForm : Form
         }
 
         RefreshValidation();
+    }
+
+    private sealed record CameraDeviceItem(string? Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private sealed record CameraModeItem(CameraCaptureMode? Mode, string Label)
+    {
+        public override string ToString() => Label;
     }
 
     private sealed record EndpointItem(string Id, string Label)

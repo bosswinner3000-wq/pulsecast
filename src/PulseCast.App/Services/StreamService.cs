@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using PulseCast.App.Capture;
+using PulseCast.App.Capture.Camera;
 using PulseCast.App.Models;
 using PulseCast.App.Validation;
 
@@ -36,7 +37,9 @@ public sealed class StreamService : IAsyncDisposable
     private readonly object _stderrGate = new();
     private CaptureSession? _captureSession;
     private CapturePipeBridge? _captureBridge;
+    private CameraLayerCapturePump? _cameraPump;
     private bool _ownsCaptureSession;
+    private readonly ICameraCaptureSourceFactory _cameraFactory;
     private StreamConfig? _activeConfig;
     private string? _resolvedFfmpegPath;
     private int _rtmpRetryCount;
@@ -46,10 +49,16 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Shared latest composed frame for the large honest preview (Milestone 2.1).</summary>
     public PreviewFrameSlot Preview { get; } = new();
 
-    /// <summary>Short overlay graph for Milestone 2.2 (stub camera / image / text).</summary>
+    /// <summary>Short overlay graph for Milestone 2.2+ (camera / image / text / card).</summary>
     public PreviewLayerGraph Layers { get; } = new();
 
+    /// <summary>UVC webcam / capture card / virtual cam hub (Milestone 3.2).</summary>
+    public CameraDeviceHub Cameras { get; }
+
     public LayoutSession Layouts { get; }
+
+    /// <summary>Pumps bound camera / capture-card frames onto preview layers during a session.</summary>
+    public CameraLayerCapturePump CameraFrames { get; }
 
     /// <summary>Portrait second canvas (Milestone 2.3) — own crop/layout; not Studio Mode.</summary>
     public VerticalCanvas Vertical { get; } = new();
@@ -63,9 +72,25 @@ public sealed class StreamService : IAsyncDisposable
     }
 
     public StreamService(Func<ProcessStartInfo, Process> processFactory)
+        : this(processFactory, CameraDeviceServices.CreateDefaultHub())
+    {
+    }
+
+    public StreamService(Func<ProcessStartInfo, Process> processFactory, CameraDeviceHub cameras)
+        : this(processFactory, cameras, CameraDeviceServices.CreateDefaultCaptureFactory())
+    {
+    }
+
+    public StreamService(
+        Func<ProcessStartInfo, Process> processFactory,
+        CameraDeviceHub cameras,
+        ICameraCaptureSourceFactory cameraFactory)
     {
         _processFactory = processFactory ?? throw new ArgumentNullException(nameof(processFactory));
-        Layouts = new LayoutSession(Layers);
+        Cameras = cameras ?? throw new ArgumentNullException(nameof(cameras));
+        _cameraFactory = cameraFactory ?? throw new ArgumentNullException(nameof(cameraFactory));
+        Layouts = new LayoutSession(Layers, Cameras);
+        CameraFrames = new CameraLayerCapturePump(Layers, Cameras, _cameraFactory);
         _progressParser.ProgressUpdated += snapshot =>
         {
             LastProgress = snapshot;
@@ -518,6 +543,9 @@ public sealed class StreamService : IAsyncDisposable
 
         captureSession.CaptureFaulted += OnCaptureFaulted;
         await captureSession.StartAsync(sessionToken).ConfigureAwait(false);
+        _cameraPump = CameraFrames;
+        await CameraFrames.StartAsync(captureSession.Privacy, captureSession.Copies, sessionToken)
+            .ConfigureAwait(false);
     }
 
     private void OnCaptureFaulted()
@@ -572,8 +600,14 @@ public sealed class StreamService : IAsyncDisposable
             }
         }
 
-        // Stop the pump before clearing slots so a late compose cannot republish
-        // after ResetIdle (privacy cover is cleared by ResetIdle).
+        // Stop camera frames and the pipe pump before clearing slots so a late
+        // compose cannot republish after ResetIdle.
+        if (_cameraPump is not null)
+        {
+            try { await _cameraPump.StopAsync().ConfigureAwait(false); } catch { /* ignore */ }
+            _cameraPump = null;
+        }
+
         if (bridge is not null)
         {
             try { await bridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
@@ -611,6 +645,9 @@ public sealed class StreamService : IAsyncDisposable
         }
 
         _sessionCts?.Dispose();
+        try { await CameraFrames.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
+        Layouts.DetachCameras();
+        Cameras.Dispose();
         _gate.Dispose();
     }
 

@@ -147,9 +147,10 @@ public class MainFormHonestPreviewLayoutTests
                 Assert.NotNull(surface);
                 Assert.Contains("camera", surface!.StatusText, StringComparison.OrdinalIgnoreCase);
                 Assert.True(
-                    surface.StatusText.Contains("placeholder", StringComparison.OrdinalIgnoreCase)
-                    || surface.StatusText.Contains("deferred", StringComparison.OrdinalIgnoreCase),
-                    "Idle preview must document camera honesty (placeholder/deferred).");
+                    surface.StatusText.Contains("plain name", StringComparison.OrdinalIgnoreCase)
+                    || surface.StatusText.Contains("UVC", StringComparison.OrdinalIgnoreCase)
+                    || surface.StatusText.Contains("reports", StringComparison.OrdinalIgnoreCase),
+                    "Idle preview must document camera plain-name / reported-mode honesty.");
             }
             catch (Exception ex)
             {

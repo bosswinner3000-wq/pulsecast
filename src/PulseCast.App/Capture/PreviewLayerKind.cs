@@ -1,18 +1,18 @@
 namespace PulseCast.App.Capture;
 
-/// <summary>Short overlay catalog. Device entries stay stubs until 3.2/3.3.</summary>
+/// <summary>Short overlay catalog. Camera/card/virtual bind in 3.2; phone stays stub until 3.3.</summary>
 public enum PreviewLayerKind
 {
-    /// <summary>Placeholder camera until a real source/picker lands (3.2).</summary>
+    /// <summary>Camera layer — binds to a UVC webcam by plain name (3.2).</summary>
     CameraStub,
 
     /// <summary>Placeholder phone until phone-as-a-source (3.3).</summary>
     PhoneStub,
 
-    /// <summary>Placeholder capture card until UVC device support (3.2).</summary>
+    /// <summary>Capture card layer — binds to a UVC HDMI dongle by plain name (3.2).</summary>
     CaptureCardStub,
 
-    /// <summary>Placeholder virtual camera until input support (3.2).</summary>
+    /// <summary>Virtual camera layer — binds when Windows lists it (3.2).</summary>
     VirtualCameraStub,
 
     Image,

@@ -10,13 +10,14 @@ namespace PulseCast.App.UI;
 /// Dominant WYSIWYG preview: paints the latest composed BGRA canvas (including
 /// letterboxing and Milestone 2.2 overlays). With Vertical on, shows the portrait
 /// canvas the same honest way (Milestone 2.3). Privacy-off clears immediately.
-/// Camera remains a stub/placeholder until a live source exists. Not Studio Mode.
+/// Cameras and capture cards bind by plain name (Milestone 3.2). Not Studio Mode.
 /// </summary>
 public sealed class HonestPreviewSurface : Panel
 {
     public const string IdleStatusText =
         "Large honest preview — composed output plus short overlay list.\r\n"
-        + "Camera, phone, capture card, and virtual camera stay placeholders until live devices land.\r\n"
+        + "Cameras and UVC capture cards appear by plain name; modes are what the device reports.\r\n"
+        + "Your phone stays a placeholder until phone-as-a-source (3.3).\r\n"
         + "Drag layers on the preview; crop/opacity live in the light inspector.";
 
     public const string IdleVerticalStatusText =
@@ -61,7 +62,7 @@ public sealed class HonestPreviewSurface : Panel
         AccessibleDescription =
             "Shows the same letterboxed composition sent to the encoder, including overlays. "
             + "Vertical toggles the portrait canvas. Privacy off clears it immediately. "
-            + "Camera, phone, capture card, and virtual camera are placeholders. Not Studio Mode.";
+            + "Cameras and capture cards bind by plain name. Your phone stays a placeholder. Not Studio Mode.";
         ResizeRedraw = true;
         _slot.Changed += OnSlotChanged;
         _verticalSlot.Changed += OnSlotChanged;
@@ -453,7 +454,7 @@ public sealed class HonestPreviewSurface : Panel
         {
             _statusText = _showVertical
                 ? "Live portrait canvas (same sources; own crop/layout; not dual-dest yet)."
-                : "Live composite (same canvas as encode; device sources are placeholders).";
+                : "Live composite (same canvas as encode; cameras bind by plain name).";
             BlitReusable(width, height);
         }
         else

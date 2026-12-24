@@ -87,8 +87,8 @@ public class PreviewLayerModelTests
     {
         var camera = PreviewLayer.CreateDefault(PreviewLayerKind.CameraStub);
         var image = PreviewLayer.CreateDefault(PreviewLayerKind.Image);
-        Assert.Contains("placeholder", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("no live device", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("plug", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("UVC", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(string.Empty, image.HonestyNote);
         Assert.False(image.IsCameraStub);
     }
