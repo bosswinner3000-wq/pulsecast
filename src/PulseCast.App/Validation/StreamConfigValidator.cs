@@ -34,7 +34,36 @@ public static class StreamConfigValidator
         if (error is not null) return false;
 
         error = ValidateBitrate(config.BitrateKbps);
+        if (error is not null) return false;
+
+        error = ValidateRecording(config);
         return error is null;
+    }
+
+    public static string? ValidateRecording(StreamConfig config)
+    {
+        if (!config.RecordLocally)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+        {
+            return "Local recording path is required when Save a copy is on.";
+        }
+
+        if (config.LocalRecordingPath != config.LocalRecordingPath.Trim())
+        {
+            return "Local recording path must not include leading or trailing whitespace.";
+        }
+
+        var invalid = Path.GetInvalidPathChars();
+        if (config.LocalRecordingPath.IndexOfAny(invalid) >= 0)
+        {
+            return "Local recording path contains invalid characters.";
+        }
+
+        return null;
     }
 
     public static string? ValidateUrl(string? rawUrl)

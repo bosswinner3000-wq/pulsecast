@@ -125,7 +125,14 @@ public sealed class CaptureSession : IAsyncDisposable
 
         if (_mixTask is not null)
         {
-            try { await _mixTask.ConfigureAwait(false); } catch { /* ignore */ }
+            try
+            {
+                await Task.WhenAny(_mixTask, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Mix shutdown is bounded so testhost dispose cannot hang.
+            }
         }
 
         _mixCts?.Dispose();
@@ -183,7 +190,7 @@ public sealed class CaptureSession : IAsyncDisposable
                 MixedAudioQueue.Flush();
                 micCarry = Array.Empty<byte>();
                 loopCarry = Array.Empty<byte>();
-                token.WaitHandle.WaitOne(10);
+                WaitForMixTick(token, 10);
                 continue;
             }
 
@@ -246,7 +253,19 @@ public sealed class CaptureSession : IAsyncDisposable
                 }
             }
 
-            token.WaitHandle.WaitOne(2);
+            WaitForMixTick(token, 2);
+        }
+    }
+
+    private static void WaitForMixTick(CancellationToken token, int milliseconds)
+    {
+        try
+        {
+            token.WaitHandle.WaitOne(milliseconds);
+        }
+        catch (ObjectDisposedException)
+        {
+            // StopAsync may dispose the mix CTS after a bounded wait.
         }
     }
 

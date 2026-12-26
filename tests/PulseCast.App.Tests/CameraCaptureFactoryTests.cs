@@ -7,7 +7,7 @@ namespace PulseCast.App.Tests;
 public class CameraCaptureFactoryTests
 {
     [Fact]
-    public void SimulatedFactory_OpensSolidFrameSource_ForDemoWebcam()
+    public async Task SimulatedFactory_OpensSolidFrameSource_ForDemoWebcam()
     {
         var device = SimulatedCameraDeviceEnumerator.CreateDemo()
             .Enumerate()
@@ -26,12 +26,12 @@ public class CameraCaptureFactoryTests
         }
         finally
         {
-            source!.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            await source!.DisposeAsync();
         }
     }
 
     [Fact]
-    public void WindowsFactory_Describe_MentionsMediaFoundationOrWindowsMediaCapture()
+    public async Task WindowsFactory_Describe_MentionsMediaFoundationOrWindowsMediaCapture()
     {
         var factory = new WindowsCameraCaptureSourceFactory();
         Assert.False(string.IsNullOrWhiteSpace(factory.BackendDescription));
@@ -46,6 +46,9 @@ public class CameraCaptureFactoryTests
         var mode = CameraCaptureMode.AutoPick(device.Modes);
         // Honest: may return null until soaked MF open is wired.
         var opened = factory.TryOpen(device, mode);
-        opened?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        if (opened is not null)
+        {
+            await opened.DisposeAsync();
+        }
     }
 }
