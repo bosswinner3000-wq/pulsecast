@@ -18,6 +18,10 @@ public sealed class AudioMixerChannel
     private float _eqLowState;
     private float _eqHighState;
     private float _compEnvelope;
+    private long _lastPeakTickMs;
+
+    /// <summary>Drop a held peak to zero after this idle gap with no processed chunks.</summary>
+    internal const int MeterIdleDropMs = 300;
 
     public AudioMixerChannel(AudioMixerChannelId id, string plainName)
     {
@@ -85,19 +89,48 @@ public sealed class AudioMixerChannel
         set => Volatile.Write(ref _compressor, value ? 1 : 0);
     }
 
-    /// <summary>Recent peak meter 0..1 (post-process).</summary>
-    public float PeakLevel => Volatile.Read(ref _peak);
+    /// <summary>
+    /// Recent peak meter 0..1 (post-process). Drops to 0 when no chunk has been
+    /// processed for <see cref="MeterIdleDropMs"/>; never invents a simulated level.
+    /// </summary>
+    public float PeakLevel
+    {
+        get
+        {
+            var peak = Volatile.Read(ref _peak);
+            if (peak <= 0f)
+            {
+                return 0f;
+            }
+
+            var last = Volatile.Read(ref _lastPeakTickMs);
+            if (last == 0 || Environment.TickCount64 - last > MeterIdleDropMs)
+            {
+                Volatile.Write(ref _peak, 0f);
+                return 0f;
+            }
+
+            return peak;
+        }
+    }
 
     internal void ResetMeter()
     {
         lock (_gate)
         {
             Volatile.Write(ref _peak, 0f);
+            Volatile.Write(ref _lastPeakTickMs, 0);
             _gateEnvelope = 0f;
             _eqLowState = 0f;
             _eqHighState = 0f;
             _compEnvelope = 0f;
         }
+    }
+
+    private void PublishPeak(float peak)
+    {
+        Volatile.Write(ref _peak, peak);
+        Volatile.Write(ref _lastPeakTickMs, peak > 0f ? Environment.TickCount64 : 0);
     }
 
     /// <summary>Applies mute, level, and enabled filters in-place on s16 interleaved stereo PCM.</summary>
@@ -122,7 +155,7 @@ public sealed class AudioMixerChannel
         if (muted || gain <= 0f)
         {
             pcm[..length].Clear();
-            Volatile.Write(ref _peak, 0f);
+            PublishPeak(0f);
             return;
         }
 
@@ -158,7 +191,7 @@ public sealed class AudioMixerChannel
             }
         }
 
-        Volatile.Write(ref _peak, peak);
+        PublishPeak(peak);
     }
 
     /// <summary>

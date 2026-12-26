@@ -83,6 +83,7 @@ public sealed class AudioMixerStripPanel : Panel
 
         _honestyLabel.Name = "audioMixerHonestyLabel";
         _honestyLabel.AutoSize = true;
+        _honestyLabel.MaximumSize = new Size(360, 0);
         _honestyLabel.Tag = "muted";
         _honestyLabel.Margin = new Padding(0, 4, 0, 0);
         _honestyLabel.Text = _mixer.MultiSourceRoutingHonesty + " " + _mixer.MonitoringHonesty + " " + _mixer.MeterHonesty;
@@ -150,7 +151,7 @@ public sealed class AudioMixerStripPanel : Panel
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108F));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64F));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148F));
 
             _nameLabel.Text = channel.PlainName;
             _nameLabel.Name = namePrefix + "MixerNameLabel";
@@ -184,12 +185,16 @@ public sealed class AudioMixerStripPanel : Panel
             };
 
             _monitorBox.Name = namePrefix + "MixerMonitorCheckBox";
-            _monitorBox.Text = "Monitor";
+            _monitorBox.Text = "Monitor (mark only)";
             _monitorBox.AutoSize = true;
             _monitorBox.Dock = DockStyle.Fill;
             _monitorBox.AccessibleName = "Monitor " + channel.PlainName;
             _monitorBox.AccessibleDescription =
                 "Marks " + channel.PlainName + " for local listen. Headphone and speaker playback is not wired yet.";
+            var monitorTip = new ToolTip();
+            monitorTip.SetToolTip(
+                _monitorBox,
+                "Mark only — headphone and speaker playback is not wired yet.");
             _monitorBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -209,7 +214,7 @@ public sealed class AudioMixerStripPanel : Panel
             _meter.Style = ProgressBarStyle.Continuous;
             _meter.AccessibleName = channel.PlainName + " level meter";
             _meter.AccessibleDescription =
-                channel.PlainName + " peak meter. Stays at zero until capture is processing audio.";
+                channel.PlainName + " peak meter. Stays at zero until capture is processing audio, and drops back to zero when chunks stop.";
 
             var filters = new FlowLayoutPanel
             {

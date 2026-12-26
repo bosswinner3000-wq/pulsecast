@@ -43,11 +43,18 @@ public class MainFormAudioMixerTests
             Assert.Contains("does not play", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("zero", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("live speaker", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(360, honesty.MaximumSize.Width);
+            Assert.Equal(0, honesty.MaximumSize.Height);
 
             var monitor = form.Controls.Find("micMixerMonitorCheckBox", true).FirstOrDefault() as CheckBox;
+            var deskMonitorLabel = form.Controls.Find("desktopMixerMonitorCheckBox", true).FirstOrDefault() as CheckBox;
             Assert.NotNull(monitor);
+            Assert.NotNull(deskMonitorLabel);
             Assert.False(monitor!.Checked);
+            Assert.Equal("Monitor (mark only)", monitor.Text);
+            Assert.Equal("Monitor (mark only)", deskMonitorLabel!.Text);
             Assert.Contains("not wired", monitor.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("mark only", monitor.Text, StringComparison.OrdinalIgnoreCase);
 
             var meter = form.Controls.Find("micMixerMeter", true).FirstOrDefault() as ProgressBar;
             Assert.NotNull(meter);

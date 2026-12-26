@@ -28,6 +28,22 @@ public class AudioMixerTests
         Assert.Contains("later", mixer.MultiSourceRoutingHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("not wired", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("zero", mixer.MeterHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("stop", mixer.MeterHonesty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void PeakLevel_StartsAtZero_AndDropsToZeroAfterChunksStop()
+    {
+        var mixer = new AudioMixer();
+        Assert.Equal(0f, mixer.Microphone.PeakLevel);
+
+        var pcm = ToneS16Stereo(amplitude: 12_000, frames: 8);
+        mixer.ProcessChannel(AudioMixerChannelId.Microphone, pcm);
+        Assert.True(mixer.Microphone.PeakLevel > 0);
+
+        Thread.Sleep(AudioMixerChannel.MeterIdleDropMs + 80);
+        Assert.Equal(0f, mixer.Microphone.PeakLevel);
+        Assert.Equal(0f, mixer.Desktop.PeakLevel);
     }
 
     [Fact]

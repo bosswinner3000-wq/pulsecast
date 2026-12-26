@@ -32,7 +32,7 @@ public sealed class AudioMixer
     /// Meters show processed mix peaks from the capture session, not a simulated hardware loopback.
     /// </summary>
     public string MeterHonesty { get; } =
-        "Level meters stay at zero until a capture session is processing mic or desktop audio.";
+        "Level meters stay at zero until a capture session is processing mic or desktop audio, and drop back to zero when chunks stop arriving.";
 
     public AudioMixerChannel Get(AudioMixerChannelId id) => id switch
     {
