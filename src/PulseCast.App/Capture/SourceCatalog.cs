@@ -32,7 +32,8 @@ public static class SourceCatalog
     }
 
     public const string CameraLiveHonesty =
-        "Your camera lists UVC webcams by plain name; modes are only what the device reports.";
+        "Your camera lists UVC webcams by plain name; modes are only what the device reports. "
+        + "Preview capture is not active until frames arrive — listed devices stay placeholders until then.";
 
     public const string PhoneDeferredHonesty =
         "Your phone is deferred — placeholder only until phone-as-a-source (3.3).";
@@ -42,6 +43,7 @@ public static class SourceCatalog
         + "Windows connected camera (Phone Link), or a no-install browser page over Wi-Fi. "
         + "Android webcam mode and Windows connected camera are not guaranteed on every phone; "
         + "iPhone Continuity Camera is Mac-only; browser pairing needs trusted local HTTPS and the phone awake. "
+        + "Preview capture is not active until frames arrive — a listed phone stays a placeholder until then. "
         + "WebRTC ingest is partial until soaked. Remote control is Milestone 5.4 — not this path.";
 
     public const string PhoneWaitingHonesty =
@@ -50,10 +52,12 @@ public static class SourceCatalog
 
     public const string CaptureCardLiveHonesty =
         "Capture card lists UVC HDMI dongles by plain name. Vendor-proprietary (non-UVC) cards "
-        + "may still need the vendor driver — PulseCast uses them once Windows lists them.";
+        + "may still need the vendor driver — PulseCast uses them once Windows lists them. "
+        + "Preview capture is not active until frames arrive — listed cards stay placeholders until then.";
 
     public const string VirtualCameraLiveHonesty =
-        "Virtual camera inputs appear by plain name when Windows lists them.";
+        "Virtual camera inputs appear by plain name when Windows lists them. "
+        + "Preview capture is not active until frames arrive — listed virtual cameras stay placeholders until then.";
 
     public const string CaptureCardWaitingHonesty =
         "Waiting for a UVC capture card — plug one in and it appears by plain name.";

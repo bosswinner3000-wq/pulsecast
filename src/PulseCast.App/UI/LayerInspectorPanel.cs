@@ -13,6 +13,7 @@ public sealed class LayerInspectorPanel : Panel
 {
     private readonly PreviewLayerGraph _graph;
     private readonly CameraDeviceHub? _cameras;
+    private readonly VerticalCanvas? _vertical;
     private readonly ListBox _list = new();
     private readonly ComboBox _addBox = new();
     private readonly Button _addButton = new();
@@ -30,28 +31,85 @@ public sealed class LayerInspectorPanel : Panel
     private readonly Label _honestyLabel = new();
     private readonly Label _titleLabel = new();
     private bool _suppressUi;
+    private bool _editVertical;
+    private bool _pruningPlacements;
 
-    public LayerInspectorPanel(PreviewLayerGraph graph, CameraDeviceHub? cameras = null)
+    public LayerInspectorPanel(PreviewLayerGraph graph)
+        : this(graph, cameras: null, vertical: null)
+    {
+    }
+
+    public LayerInspectorPanel(PreviewLayerGraph graph, VerticalCanvas? vertical)
+        : this(graph, cameras: null, vertical)
+    {
+    }
+
+    public LayerInspectorPanel(
+        PreviewLayerGraph graph,
+        CameraDeviceHub? cameras,
+        VerticalCanvas? vertical = null)
     {
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
         _cameras = cameras;
+        _vertical = vertical;
         Name = "layerInspectorPanel";
         Tag = "surface";
         Padding = new Padding(12);
-        _graph.Changed += () =>
+        _graph.Changed += OnGraphChanged;
+        if (_vertical is not null)
         {
-            if (IsHandleCreated && InvokeRequired)
+            _vertical.Changed += OnGraphChanged;
+        }
+
+        Disposed += (_, _) =>
+        {
+            _graph.Changed -= OnGraphChanged;
+            if (_vertical is not null)
             {
-                BeginInvoke(RefreshFromGraph);
-            }
-            else
-            {
-                RefreshFromGraph();
+                _vertical.Changed -= OnGraphChanged;
             }
         };
 
         BuildUi();
         RefreshFromGraph();
+    }
+
+    public bool EditVertical => _editVertical;
+
+    public void SetEditVertical(bool editVertical)
+    {
+        if (_editVertical == editVertical)
+        {
+            return;
+        }
+
+        _editVertical = editVertical;
+        RefreshFromGraph();
+    }
+
+    private void OnGraphChanged()
+    {
+        if (_vertical is not null && !_pruningPlacements)
+        {
+            _pruningPlacements = true;
+            try
+            {
+                _vertical.PrunePlacements(_graph.Layers.Select(layer => layer.Id));
+            }
+            finally
+            {
+                _pruningPlacements = false;
+            }
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(RefreshFromGraph);
+        }
+        else
+        {
+            RefreshFromGraph();
+        }
     }
 
     public void ApplyTheme(Color surface, Color elevated, Color foreground, Color muted, Color input, Color border)
@@ -117,6 +175,8 @@ public sealed class LayerInspectorPanel : Panel
         _addBox.FlatStyle = FlatStyle.Flat;
         _addBox.Tag = "input";
         _addBox.AccessibleName = "Add source";
+        _addBox.AccessibleDescription =
+            "Choose a plain-name source. Your screen and Window stay in Settings; cameras and capture cards bind by plain name; phone stays a placeholder.";
         foreach (var entry in SourceCatalog.Addable)
         {
             _addBox.Items.Add(entry);
@@ -151,7 +211,8 @@ public sealed class LayerInspectorPanel : Panel
         _list.Dock = DockStyle.Fill;
         _list.IntegralHeight = false;
         _list.Tag = "input";
-        _list.AccessibleName = "Layer list";
+        _list.AccessibleName = "Source list";
+        _list.AccessibleDescription = "Show, hide, or rearrange sources on the large preview. No collection manager.";
         _list.SelectedIndexChanged += (_, _) =>
         {
             if (_suppressUi || _list.SelectedItem is not LayerItem item)
@@ -193,7 +254,9 @@ public sealed class LayerInspectorPanel : Panel
         {
             if (_graph.Selected is not null)
             {
-                _graph.Remove(_graph.Selected.Id);
+                var id = _graph.Selected.Id;
+                _graph.Remove(id);
+                _vertical?.RemovePlacement(id);
             }
         };
         _moveUpButton.Name = "moveLayerUpButton";
@@ -202,6 +265,7 @@ public sealed class LayerInspectorPanel : Panel
         _moveUpButton.FlatStyle = FlatStyle.Flat;
         _moveUpButton.Tag = "secondary";
         _moveUpButton.AccessibleName = "Move source up";
+        _moveUpButton.AccessibleDescription = "Move the selected source earlier in the preview list.";
         _moveUpButton.Click += (_, _) =>
         {
             if (_graph.Selected is not null)
@@ -215,6 +279,7 @@ public sealed class LayerInspectorPanel : Panel
         _moveDownButton.FlatStyle = FlatStyle.Flat;
         _moveDownButton.Tag = "secondary";
         _moveDownButton.AccessibleName = "Move source down";
+        _moveDownButton.AccessibleDescription = "Move the selected source later in the preview list so it paints on top.";
         _moveDownButton.Click += (_, _) =>
         {
             if (_graph.Selected is not null)
@@ -299,17 +364,27 @@ public sealed class LayerInspectorPanel : Panel
         cropRow.Controls.Add(_cropBottom, 3, 1);
         EventHandler cropChanged = (_, _) =>
         {
-            if (_suppressUi || _graph.Selected is null)
+            if (_suppressUi)
             {
                 return;
             }
 
-            _graph.SetCrop(
-                _graph.Selected.Id,
-                (float)_cropLeft.Value / 100f,
-                (float)_cropTop.Value / 100f,
-                (float)_cropRight.Value / 100f,
-                (float)_cropBottom.Value / 100f);
+            var left = (float)_cropLeft.Value / 100f;
+            var top = (float)_cropTop.Value / 100f;
+            var right = (float)_cropRight.Value / 100f;
+            var bottom = (float)_cropBottom.Value / 100f;
+            if (_editVertical && _vertical is not null)
+            {
+                _vertical.SetCrop(left, top, right, bottom);
+                return;
+            }
+
+            if (_graph.Selected is null)
+            {
+                return;
+            }
+
+            _graph.SetCrop(_graph.Selected.Id, left, top, right, bottom);
         };
         _cropLeft.ValueChanged += cropChanged;
         _cropTop.ValueChanged += cropChanged;
@@ -401,28 +476,43 @@ public sealed class LayerInspectorPanel : Panel
         var enabled = layer is not null;
         _visibleBox.Enabled = enabled;
         _opacityBar.Enabled = enabled;
-        _cropLeft.Enabled = enabled;
-        _cropTop.Enabled = enabled;
-        _cropRight.Enabled = enabled;
-        _cropBottom.Enabled = enabled;
+        var cropEnabled = enabled || (_editVertical && _vertical is not null);
+        _cropLeft.Enabled = cropEnabled;
+        _cropTop.Enabled = cropEnabled;
+        _cropRight.Enabled = cropEnabled;
+        _cropBottom.Enabled = cropEnabled;
         _removeButton.Enabled = enabled;
         _moveUpButton.Enabled = enabled;
         _moveDownButton.Enabled = enabled;
         _textBox.Enabled = layer?.Kind == PreviewLayerKind.Text;
 
+        if (_editVertical && _vertical is not null)
+        {
+            _vertical.CopyCrop(out var cropLeft, out var cropTop, out var cropRight, out var cropBottom);
+            _cropLeft.Value = (decimal)Math.Round(cropLeft * 100);
+            _cropTop.Value = (decimal)Math.Round(cropTop * 100);
+            _cropRight.Value = (decimal)Math.Round(cropRight * 100);
+            _cropBottom.Value = (decimal)Math.Round(cropBottom * 100);
+        }
+
         if (layer is null)
         {
-            _honestyLabel.Text = "No Studio Mode. Add a short source; drag it on the preview.";
+            _honestyLabel.Text = _editVertical
+                ? "Vertical crop reframes the portrait canvas. Landscape layer crop is unchanged."
+                : "No Studio Mode. Add a short source; drag it on the preview.";
             return;
         }
 
         _visibleBox.Checked = layer.Visible;
         _opacityBar.Value = (int)Math.Round(Math.Clamp(layer.Opacity, 0f, 1f) * 100);
         _opacityValue.Text = _opacityBar.Value + "%";
-        _cropLeft.Value = (decimal)Math.Round(layer.CropLeft * 100);
-        _cropTop.Value = (decimal)Math.Round(layer.CropTop * 100);
-        _cropRight.Value = (decimal)Math.Round(layer.CropRight * 100);
-        _cropBottom.Value = (decimal)Math.Round(layer.CropBottom * 100);
+        if (!_editVertical)
+        {
+            _cropLeft.Value = (decimal)Math.Round(layer.CropLeft * 100);
+            _cropTop.Value = (decimal)Math.Round(layer.CropTop * 100);
+            _cropRight.Value = (decimal)Math.Round(layer.CropRight * 100);
+            _cropBottom.Value = (decimal)Math.Round(layer.CropBottom * 100);
+        }
         _textBox.Text = layer.Kind == PreviewLayerKind.Text ? layer.TextContent : string.Empty;
         _honestyLabel.Text = layer.IsDeviceStub
             ? layer.HonestyNote

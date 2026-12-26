@@ -61,9 +61,10 @@ public sealed class PhonePairingSession
     {
         ConnectedPhoneLabel = string.IsNullOrWhiteSpace(phoneLabel) ? "Phone browser" : phoneLabel.Trim();
         State = PhonePairingState.Connected;
-        StatusLine = $"{ConnectedPhoneLabel} connected — Your phone is ready.";
+        StatusLine =
+            $"{ConnectedPhoneLabel} opened the pairing page — Your phone stays a placeholder until frames arrive.";
         QualityLabel = string.IsNullOrWhiteSpace(reportedQuality)
-            ? "Phone · 1080p · 30 fps"
+            ? "Phone · best the phone reports"
             : reportedQuality.Trim();
         // Honest: page + session are live; MediaStream/WebRTC ingest not claimed yet.
         WebRtcIngestLive = false;
