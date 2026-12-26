@@ -190,6 +190,9 @@ public sealed class CaptureSession : IAsyncDisposable
                 MixedAudioQueue.Flush();
                 micCarry = Array.Empty<byte>();
                 loopCarry = Array.Empty<byte>();
+                // PrivacyOff resets meters, but an in-flight mix quantum can republish a
+                // peak after that reset. Keep meters at zero for the rest of privacy-off.
+                Mixer.ResetMeters();
                 WaitForMixTick(token, 10);
                 continue;
             }
@@ -245,6 +248,13 @@ public sealed class CaptureSession : IAsyncDisposable
                     generation,
                     quantum,
                     quantum.Length);
+
+                if (Privacy.IsPrivacyOff)
+                {
+                    chunk.Dispose();
+                    Mixer.ResetMeters();
+                    break;
+                }
 
                 var before = MixedAudioQueue.DroppedCount;
                 MixedAudioQueue.TryEnqueue(chunk);

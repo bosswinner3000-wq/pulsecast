@@ -371,12 +371,14 @@ public class AudioSyncTests
         Assert.True(mixer.Microphone.NoiseReductionEnabled);
         Assert.Equal(12, mixer.Microphone.ManualSyncOffsetMs);
         Assert.Equal(0.5f, mixer.Desktop.Level);
-        Assert.Equal(0f, mixer.Microphone.PeakLevel);
+        await WaitForPeakZeroAsync(mixer);
 
         await session.StopAsync();
         Assert.True(mixer.Microphone.NoiseReductionEnabled);
         Assert.Equal(12, mixer.Microphone.ManualSyncOffsetMs);
         Assert.Equal(0.5f, mixer.Desktop.Level);
+        Assert.Equal(0f, mixer.Microphone.PeakLevel);
+        Assert.Equal(0f, mixer.Desktop.PeakLevel);
     }
 
     private static byte[] ToneS16Stereo(short amplitude, int frames)
@@ -399,6 +401,22 @@ public class AudioSyncTests
         }
 
         return true;
+    }
+
+    private static async Task WaitForPeakZeroAsync(AudioMixer mixer)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (mixer.Microphone.PeakLevel == 0f && mixer.Desktop.PeakLevel == 0f)
+            {
+                return;
+            }
+
+            await Task.Delay(10);
+        }
+
+        throw new TimeoutException("Mixer peaks did not return to zero after privacy-off.");
     }
 
     private static async Task WaitForChunksAsync(params ContinuousToneSource[] sources)
