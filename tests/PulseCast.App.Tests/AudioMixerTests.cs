@@ -32,6 +32,29 @@ public class AudioMixerTests
     }
 
     [Fact]
+    public void PeakLevel_ConcurrentReadsDuringProcess_KeepLivePeak()
+    {
+        var mixer = new AudioMixer();
+        var pcm = ToneS16Stereo(amplitude: 12_000, frames: 16);
+        mixer.ProcessChannel(AudioMixerChannelId.Microphone, pcm);
+        Assert.True(mixer.Microphone.PeakLevel > 0);
+
+        var cleared = 0;
+        Parallel.For(0, 400, _ =>
+        {
+            var copy = ToneS16Stereo(amplitude: 12_000, frames: 16);
+            mixer.ProcessChannel(AudioMixerChannelId.Microphone, copy);
+            if (mixer.Microphone.PeakLevel <= 0f)
+            {
+                Interlocked.Increment(ref cleared);
+            }
+        });
+
+        Assert.Equal(0, cleared);
+        Assert.True(mixer.Microphone.PeakLevel > 0);
+    }
+
+    [Fact]
     public void PeakLevel_StartsAtZero_AndDropsToZeroAfterChunksStop()
     {
         var mixer = new AudioMixer();
