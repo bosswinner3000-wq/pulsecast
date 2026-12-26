@@ -17,6 +17,8 @@ public static class ConfigurationService
         "StreamKey",
         "stream_key",
         "streamkey",
+        "AlsoStreamKey",
+        "also_stream_key",
         "Password",
         "Secret",
         "Passphrase",
@@ -126,6 +128,10 @@ public static class ConfigurationService
             LocalRecordingPath = string.IsNullOrWhiteSpace(preferences.LocalRecordingPath)
                 ? null
                 : preferences.LocalRecordingPath.Trim(),
+            AlsoSendTo = string.IsNullOrWhiteSpace(preferences.AlsoSendTo)
+                ? DualOutput.Off
+                : preferences.AlsoSendTo.Trim(),
+            AlsoServerUrl = SanitizePersistedServerUrl(preferences.AlsoServerUrl ?? string.Empty),
             TlsVerify = preferences.TlsVerify,
             TlsCaFilePath = string.IsNullOrWhiteSpace(preferences.TlsCaFilePath)
                 ? null

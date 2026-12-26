@@ -31,7 +31,7 @@ public class CapturePipeBridgePreviewTests
         var expectedLength = 4 * 2 * 4;
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 1, 1, Solid(4, 2, 9, 8, 7))));
         var first = new byte[expectedLength];
-        var firstRead = await PipeTestIo.ReadExactAsync(client, first, TimeSpan.FromSeconds(3));
+        var firstRead = await PipeTestIo.ReadExactAsync(client, first, PipeTestIo.DefaultReadTimeout);
         Assert.Equal(expectedLength, firstRead);
         Assert.Equal(9, first[0]);
         Assert.True(Volatile.Read(ref throws) >= 1);

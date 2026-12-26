@@ -51,7 +51,7 @@ public class MockHardwareOverlayPortraitTests
         Assert.True(session.VideoQueue.TryEnqueue(
             new VideoFrameSample(32, 16, 1, 1, SyntheticFrames.Solid(32, 16, 1, 2, 3))));
         var pipe = new byte[32 * 16 * 4];
-        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, PipeTestIo.DefaultReadTimeout));
 
         Assert.True(preview.TryGetLatest(out var slot, out _, out _));
         Assert.Equal(pipe, slot);
@@ -108,7 +108,7 @@ public class MockHardwareOverlayPortraitTests
         var source = SyntheticFrames.SplitHorizontal(16, 8, leftB: 10, rightB: 200);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(16, 8, 1, 1, source)));
         var firstPipe = new byte[16 * 8 * 4];
-        Assert.Equal(firstPipe.Length, await PipeTestIo.ReadExactAsync(client, firstPipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(firstPipe.Length, await PipeTestIo.ReadExactAsync(client, firstPipe, PipeTestIo.DefaultReadTimeout));
         Assert.True(preview.TryGetLatest(out var landscapeBefore, out _, out _));
         Assert.Equal(firstPipe, landscapeBefore);
 

@@ -67,6 +67,20 @@ public sealed class StreamConfig
     /// <summary>Destination path for local recording (required when <see cref="RecordLocally"/>).</summary>
     public string? LocalRecordingPath { get; set; }
 
+    /// <summary>Milestone 5.2 second destination ("Also send to"), or <see cref="DualOutput.Off"/>.</summary>
+    public string AlsoSendTo { get; set; } = DualOutput.Off;
+
+    /// <summary>Server URL for the also-send-to destination (not persisted with the stream key).</summary>
+    public string AlsoServerUrl { get; set; } = string.Empty;
+
+    /// <summary>Ephemeral also-send-to stream key — never persisted.</summary>
+    public string AlsoStreamKey { get; set; } = string.Empty;
+
+    /// <summary>Which canvas this config publishes (primary=landscape, also=vertical).</summary>
+    public OutputCanvas PublishCanvas { get; set; } = OutputCanvas.Landscape;
+
+    public bool HasAlsoSendTo => DualOutput.IsEnabled(AlsoSendTo);
+
     /// <summary>Plain platform label for Basic settings (Twitch, YouTube, Custom, …).</summary>
     public string Platform { get; set; } = StreamingPlatform.LocalTest;
 
@@ -83,6 +97,8 @@ public sealed class StreamConfig
         Platform = OutputDestination.ToPlatform(Destination),
         RecordLocally = RecordLocally,
         LocalRecordingPath = LocalRecordingPath,
+        AlsoSendTo = string.IsNullOrWhiteSpace(AlsoSendTo) ? DualOutput.Off : AlsoSendTo.Trim(),
+        AlsoServerUrl = AlsoServerUrl,
         TlsVerify = TlsVerify,
         TlsCaFilePath = TlsCaFilePath
     };
@@ -100,8 +116,13 @@ public sealed class StreamConfig
             : preferences.Platform,
         RecordLocally = preferences.RecordLocally,
         LocalRecordingPath = preferences.LocalRecordingPath,
+        AlsoSendTo = string.IsNullOrWhiteSpace(preferences.AlsoSendTo)
+            ? DualOutput.Off
+            : preferences.AlsoSendTo.Trim(),
+        AlsoServerUrl = preferences.AlsoServerUrl ?? string.Empty,
         TlsVerify = preferences.TlsVerify,
         TlsCaFilePath = preferences.TlsCaFilePath,
-        StreamKey = string.Empty
+        StreamKey = string.Empty,
+        AlsoStreamKey = string.Empty
     };
 }

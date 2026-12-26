@@ -110,7 +110,7 @@ public class FfmpegTlsAndRecordingTests
 
         Assert.Contains("tls_verify=1", spec, StringComparison.Ordinal);
         Assert.Contains("verifyhost=ingest.example.com", spec, StringComparison.Ordinal);
-        Assert.Contains("ca_file=C\\:/certs/ca.pem", spec, StringComparison.Ordinal);
+        Assert.Contains("ca_file=C\\\\:/certs/ca.pem", spec, StringComparison.Ordinal);
         Assert.DoesNotContain("-tls_verify", args);
         var mp4 = spec.Split('|')[1];
         Assert.DoesNotContain("tls_verify", mp4, StringComparison.Ordinal);

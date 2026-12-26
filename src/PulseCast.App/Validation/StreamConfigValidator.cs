@@ -31,6 +31,9 @@ public static class StreamConfigValidator
             if (error is not null) return false;
 
             error = ValidateBitrate(config.BitrateKbps);
+            if (error is not null) return false;
+
+            error = ValidateAlsoSendTo(config);
             return error is null;
         }
 
@@ -53,32 +56,8 @@ public static class StreamConfigValidator
         }
         else if (config.Protocol == OutputProtocol.Whip)
         {
-            // Bearer token is optional for open WHIP endpoints; whitespace-only is still invalid.
-            if (config.StreamKey.Length > 0 && config.StreamKey != config.StreamKey.Trim())
-            {
-                error = "WHIP token must not include leading or trailing whitespace.";
-                return false;
-            }
-
-            if (config.StreamKey.Length > MaxWhipTokenLength)
-            {
-                error = $"WHIP token must be at most {MaxWhipTokenLength} characters.";
-                return false;
-            }
-
-            if (config.StreamKey.Any(char.IsControl))
-            {
-                error = "WHIP token must not contain control characters.";
-                return false;
-            }
-
-            if (config.StreamKey.Length > 0 &&
-                Uri.TryCreate(config.ServerUrl, UriKind.Absolute, out var whipUri) &&
-                string.Equals(whipUri.Scheme, "http", StringComparison.OrdinalIgnoreCase))
-            {
-                error = "WHIP token cannot be sent over plain http://.";
-                return false;
-            }
+            error = ValidateWhipToken(config.StreamKey, config.ServerUrl);
+            if (error is not null) return false;
         }
 
         error = ValidateEncoder(config.Encoder);
@@ -87,8 +66,55 @@ public static class StreamConfigValidator
         error = ValidateBitrate(config.BitrateKbps);
         if (error is not null) return false;
 
+        error = ValidateAlsoSendTo(config);
+        if (error is not null) return false;
+
         error = ValidateRecording(config);
         return error is null;
+    }
+
+    /// <summary>Milestone 5.2: Also send to uses the same destination rules as primary when enabled.</summary>
+    public static string? ValidateAlsoSendTo(StreamConfig config)
+    {
+        if (!config.HasAlsoSendTo)
+        {
+            return null;
+        }
+
+        if (OutputDestination.IsRecordOnly(config.AlsoSendTo))
+        {
+            return "Also send to does not support Record to this PC yet — pick a publish destination.";
+        }
+
+        var protocol = OutputDestination.ResolveProtocol(config.AlsoSendTo);
+        var urlError = ValidateUrl(config.AlsoServerUrl, protocol);
+        if (urlError is not null)
+        {
+            return "Also send to: " + urlError;
+        }
+
+        if (protocol is OutputProtocol.Rtmp or OutputProtocol.Srt)
+        {
+            if (string.IsNullOrWhiteSpace(config.AlsoStreamKey))
+            {
+                return "Also send to: Stream Key is required.";
+            }
+
+            if (config.AlsoStreamKey != config.AlsoStreamKey.Trim())
+            {
+                return "Also send to: Stream Key must not include leading or trailing whitespace.";
+            }
+        }
+        else if (protocol == OutputProtocol.Whip)
+        {
+            var tokenError = ValidateWhipToken(config.AlsoStreamKey, config.AlsoServerUrl);
+            if (tokenError is not null)
+            {
+                return "Also send to: " + tokenError;
+            }
+        }
+
+        return null;
     }
 
     public static string? ValidateRecording(StreamConfig config)
@@ -207,6 +233,39 @@ public static class StreamConfigValidator
         if (uri.Port is < 1 or > 65535)
         {
             return DestinationPortMessage(protocol);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// WHIP Bearer token rules shared by the primary and Also send to lanes.
+    /// Empty is allowed for open endpoints. Errors never echo the token.
+    /// </summary>
+    public static string? ValidateWhipToken(string? token, string? serverUrl)
+    {
+        token ??= string.Empty;
+        // Bearer token is optional for open WHIP endpoints; whitespace-only is still invalid.
+        if (token.Length > 0 && token != token.Trim())
+        {
+            return "WHIP token must not include leading or trailing whitespace.";
+        }
+
+        if (token.Length > MaxWhipTokenLength)
+        {
+            return $"WHIP token must be at most {MaxWhipTokenLength} characters.";
+        }
+
+        if (token.Any(char.IsControl))
+        {
+            return "WHIP token must not contain control characters.";
+        }
+
+        if (token.Length > 0 &&
+            Uri.TryCreate(serverUrl, UriKind.Absolute, out var whipUri) &&
+            string.Equals(whipUri.Scheme, "http", StringComparison.OrdinalIgnoreCase))
+        {
+            return "WHIP token cannot be sent over plain http://.";
         }
 
         return null;

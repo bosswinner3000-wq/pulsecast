@@ -35,11 +35,12 @@ public static class FfmpegCommandBuilder
         }
         else
         {
+            var size = ResolveSyntheticSize(config);
             args.Add("-re");
             args.Add("-f");
             args.Add("lavfi");
             args.Add("-i");
-            args.Add("testsrc2=size=1280x720:rate=30");
+            args.Add($"testsrc2=size={size}:rate=30");
             args.Add("-f");
             args.Add("lavfi");
             args.Add("-i");
@@ -288,7 +289,7 @@ public static class FfmpegCommandBuilder
         if (!string.IsNullOrWhiteSpace(config.TlsCaFilePath))
         {
             options.Append(":ca_file=");
-            options.Append(EscapeTeeOptionValue(config.TlsCaFilePath.Trim()));
+            options.Append(EscapeTeeOptionValue(config.TlsCaFilePath.Trim().Replace('\\', '/')));
         }
 
         if (!string.IsNullOrWhiteSpace(host))
@@ -337,18 +338,62 @@ public static class FfmpegCommandBuilder
         return builder.ToString();
     }
 
-    private static string EscapeTeeOptionValue(string value)
+    /// <summary>
+    /// Synthetic (lavfi) size: vertical also-send-to lanes use portrait; primary stays 1280x720.
+    /// </summary>
+    internal static string ResolveSyntheticSize(StreamConfig config)
     {
-        var normalized = value.Replace('\\', '/');
-        var builder = new StringBuilder(normalized.Length);
-        foreach (var c in normalized)
+        if (config.PublishCanvas == OutputCanvas.Vertical)
         {
-            if (c is ':' or '|' or ']' or '\\')
+            var width = config.CaptureWidth > 0 ? BgraScaler.EvenFloor(config.CaptureWidth) : 1080;
+            var height = config.CaptureHeight > 0 ? BgraScaler.EvenFloor(config.CaptureHeight) : 1920;
+            if (width >= height)
             {
-                builder.Append('\\');
+                width = 1080;
+                height = 1920;
             }
 
-            builder.Append(c);
+            return $"{width}x{height}";
+        }
+
+        return "1280x720";
+    }
+
+    /// <summary>
+    /// Tee slave option values: <c>:</c> / <c>]</c> / <c>\</c> need two escape
+    /// levels (<c>\\:</c>, <c>\\]</c>, <c>\\\\</c>) because <c>av_get_token</c>
+    /// strips one backslash before slave-option parsing. <c>|</c> is only a
+    /// slave separator at the first level, so it is escaped once as <c>\|</c>.
+    /// Double-escaping <c>|</c> as <c>\\|</c> makes FFmpeg 8+ treat the leftover
+    /// backslash as literal and split the slave on <c>|</c>.
+    /// </summary>
+    internal static string EscapeTeeOptionValue(string value)
+    {
+        var builder = new StringBuilder(value.Length * 2);
+        foreach (var c in value)
+        {
+            if (c is '\\')
+            {
+                builder.Append('\\');
+                builder.Append('\\');
+                builder.Append('\\');
+                builder.Append('\\');
+            }
+            else if (c is ':' or ']')
+            {
+                builder.Append('\\');
+                builder.Append('\\');
+                builder.Append(c);
+            }
+            else if (c is '|')
+            {
+                builder.Append('\\');
+                builder.Append(c);
+            }
+            else
+            {
+                builder.Append(c);
+            }
         }
 
         return builder.ToString();
@@ -417,29 +462,36 @@ public static class FfmpegCommandBuilder
 
     internal static string?[] SecretsFor(StreamConfig config)
     {
-        var secrets = new List<string?> { config.StreamKey };
-        if (Uri.TryCreate(config.ServerUrl, UriKind.Absolute, out var uri) &&
-            !string.IsNullOrEmpty(uri.Query))
-        {
-            foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var eq = pair.IndexOf('=');
-                if (eq <= 0)
-                {
-                    continue;
-                }
+        var secrets = new List<string?> { config.StreamKey, config.AlsoStreamKey };
+        AddQuerySecrets(secrets, config.ServerUrl);
+        AddQuerySecrets(secrets, config.AlsoServerUrl);
+        return secrets.ToArray();
+    }
 
-                var name = Uri.UnescapeDataString(pair[..eq]);
-                if (name.Equals("passphrase", StringComparison.OrdinalIgnoreCase) ||
-                    name.Equals("token", StringComparison.OrdinalIgnoreCase) ||
-                    name.Equals("password", StringComparison.OrdinalIgnoreCase))
-                {
-                    secrets.Add(Uri.UnescapeDataString(pair[(eq + 1)..]));
-                }
-            }
+    private static void AddQuerySecrets(List<string?> secrets, string? serverUrl)
+    {
+        if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var uri) ||
+            string.IsNullOrEmpty(uri.Query))
+        {
+            return;
         }
 
-        return secrets.ToArray();
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            if (eq <= 0)
+            {
+                continue;
+            }
+
+            var name = Uri.UnescapeDataString(pair[..eq]);
+            if (name.Equals("passphrase", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("token", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("password", StringComparison.OrdinalIgnoreCase))
+            {
+                secrets.Add(Uri.UnescapeDataString(pair[(eq + 1)..]));
+            }
+        }
     }
 
     private static string QuoteIfNeeded(string token)

@@ -32,6 +32,29 @@ public class AudioMixerTests
     }
 
     [Fact]
+    public void PeakLevel_ConcurrentReadsDuringProcess_KeepLivePeak()
+    {
+        var mixer = new AudioMixer();
+        var pcm = ToneS16Stereo(amplitude: 12_000, frames: 16);
+        mixer.ProcessChannel(AudioMixerChannelId.Microphone, pcm);
+        Assert.True(mixer.Microphone.PeakLevel > 0);
+
+        var cleared = 0;
+        Parallel.For(0, 400, _ =>
+        {
+            var copy = ToneS16Stereo(amplitude: 12_000, frames: 16);
+            mixer.ProcessChannel(AudioMixerChannelId.Microphone, copy);
+            if (mixer.Microphone.PeakLevel <= 0f)
+            {
+                Interlocked.Increment(ref cleared);
+            }
+        });
+
+        Assert.Equal(0, cleared);
+        Assert.True(mixer.Microphone.PeakLevel > 0);
+    }
+
+    [Fact]
     public void PeakLevel_StartsAtZero_AndDropsToZeroAfterChunksStop()
     {
         var mixer = new AudioMixer();
@@ -301,7 +324,9 @@ public class AudioMixerTests
         await WaitForToneChunksAsync(mic, loop);
         var mixed = await DequeueMixedAsync(session, firstSample: 2000);
         Assert.InRange(BitConverter.ToInt16(mixed, 0), 1990, 2010);
-        Assert.True(mixer.Desktop.PeakLevel > 0);
+        // Mix can pad a late desktop quantum with silence and briefly zero the meter.
+        // Wait for the next live desktop chunk instead of sampling that gap.
+        await WaitForPeakAsync(() => mixer.Desktop.PeakLevel > 0);
         Assert.Equal(0f, mixer.Microphone.PeakLevel);
 
         session.PrivacyOff();
@@ -390,6 +415,22 @@ public class AudioMixerTests
         Assert.True(mixer.Desktop.MonitoringEnabled);
         Assert.Equal(0f, mixer.Microphone.PeakLevel);
         Assert.Equal(0f, mixer.Desktop.PeakLevel);
+    }
+
+    private static async Task WaitForPeakAsync(Func<bool> ready)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (ready())
+            {
+                return;
+            }
+
+            await Task.Delay(10);
+        }
+
+        Assert.True(ready(), "Desktop peak meter stayed at zero after mixed audio arrived.");
     }
 
     private static async Task WaitForToneChunksAsync(params ToneAudioSource[] sources)

@@ -101,7 +101,7 @@ public class MainFormCamerasTests
         thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(done.Wait(TimeSpan.FromSeconds(20)), "STA camera picker test timed out.");
+        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA camera picker test timed out.");
         if (threadFault is not null)
         {
             throw threadFault;

@@ -56,6 +56,15 @@ public class MainForm : Form
     private readonly Label _healthStatus = new();
     private TextBox _urlBox = null!;
     private TextBox _keyBox = null!;
+    private Label _alsoSendToLabel = null!;
+    private ComboBox _alsoSendToBox = null!;
+    private Label _alsoHonestyLabel = null!;
+    private Label _alsoUrlLabel = null!;
+    private TextBox _alsoUrlBox = null!;
+    private Label _alsoKeyLabel = null!;
+    private TextBox _alsoKeyBox = null!;
+    private Label _primaryLaneStatusLabel = null!;
+    private Label _alsoLaneStatusLabel = null!;
     private ComboBox _encoderBox = null!;
     private NumericUpDown _bitrateBox = null!;
     private ComboBox _inputKindBox = null!;
@@ -98,6 +107,7 @@ public class MainForm : Form
     private bool _startRequested;
     private int _uiGeneration;
     private bool _suppressPlatformUrlWrite;
+    private bool _suppressAlsoSendToUi;
 
     /// <summary>When true, skips the first-run modal (unit layout tests / automation).</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -777,12 +787,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 28,
+            RowCount = 37,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 28; row++)
+        for (var row = 0; row < 37; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -867,12 +877,108 @@ public class MainForm : Form
         layout.Controls.Add(_keyBox, 0, 7);
         layout.SetColumnSpan(_keyBox, 2);
 
+        _alsoSendToLabel = CreateLabel("ALSO SEND TO", "muted", 8F, bold: true);
+        _alsoSendToLabel.Name = "alsoSendToLabel";
+        _alsoSendToLabel.Margin = new Padding(0, 8, 0, 3);
+        _alsoSendToLabel.AutoSize = true;
+        layout.Controls.Add(_alsoSendToLabel, 0, 8);
+        layout.SetColumnSpan(_alsoSendToLabel, 2);
+
+        _alsoSendToBox = new ComboBox
+        {
+            Name = "alsoSendToComboBox",
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0, 0, 0, 3),
+            Tag = "input",
+            AccessibleName = DualOutput.AlsoSendToLabel,
+            AccessibleDescription =
+                "Optional second destination. Landscape stays on the primary destination; vertical goes here."
+        };
+        _alsoSendToBox.Items.AddRange(DualOutput.AlsoSendToChoices.Cast<object>().ToArray());
+        _alsoSendToBox.SelectedItem = DualOutput.Off;
+        _alsoSendToBox.SelectedIndexChanged += (_, _) => OnAlsoSendToChanged();
+        layout.Controls.Add(_alsoSendToBox, 0, 9);
+        layout.SetColumnSpan(_alsoSendToBox, 2);
+
+        _alsoHonestyLabel = CreateLabel(DualOutput.ReceiverProofHonesty, "muted", 8F, bold: false);
+        _alsoHonestyLabel.Name = "alsoSendToHonestyLabel";
+        _alsoHonestyLabel.Margin = new Padding(0, 0, 0, 5);
+        _alsoHonestyLabel.MaximumSize = new Size(420, 0);
+        _alsoHonestyLabel.AutoSize = true;
+        _alsoHonestyLabel.Visible = false;
+        layout.Controls.Add(_alsoHonestyLabel, 0, 10);
+        layout.SetColumnSpan(_alsoHonestyLabel, 2);
+
+        _alsoUrlLabel = CreateLabel("ALSO SERVER URL", "muted", 8F, bold: true);
+        _alsoUrlLabel.Name = "alsoServerUrlLabel";
+        _alsoUrlLabel.Margin = new Padding(0, 2, 0, 3);
+        _alsoUrlLabel.AutoSize = true;
+        _alsoUrlLabel.Visible = false;
+        layout.Controls.Add(_alsoUrlLabel, 0, 11);
+        layout.SetColumnSpan(_alsoUrlLabel, 2);
+
+        _alsoUrlBox = new TextBox
+        {
+            Name = "alsoServerUrlTextBox",
+            Dock = DockStyle.Fill,
+            Height = 30,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "input",
+            AccessibleName = "Also send to server URL",
+            AccessibleDescription = "Protocol URL for the Also send to destination. Stream keys stay ephemeral."
+        };
+        layout.Controls.Add(_alsoUrlBox, 0, 12);
+        layout.SetColumnSpan(_alsoUrlBox, 2);
+
+        _alsoKeyLabel = CreateLabel("ALSO STREAM KEY (NOT SAVED)", "muted", 8F, bold: true);
+        _alsoKeyLabel.Name = "alsoStreamKeyLabel";
+        _alsoKeyLabel.Margin = new Padding(0, 2, 0, 3);
+        _alsoKeyLabel.AutoSize = true;
+        _alsoKeyLabel.Visible = false;
+        layout.Controls.Add(_alsoKeyLabel, 0, 13);
+        layout.SetColumnSpan(_alsoKeyLabel, 2);
+
+        _alsoKeyBox = new TextBox
+        {
+            Name = "alsoStreamKeyTextBox",
+            UseSystemPasswordChar = true,
+            Dock = DockStyle.Fill,
+            Height = 30,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "input",
+            AccessibleName = "Also send to stream key, masked",
+            AccessibleDescription = "Also-send-to stream key remains masked and is never persisted."
+        };
+        layout.Controls.Add(_alsoKeyBox, 0, 14);
+        layout.SetColumnSpan(_alsoKeyBox, 2);
+
+        _primaryLaneStatusLabel = CreateLabel("Primary (Landscape): Stopped", "muted", 8F, bold: false);
+        _primaryLaneStatusLabel.Name = "primaryLaneStatusLabel";
+        _primaryLaneStatusLabel.Margin = new Padding(0, 2, 0, 2);
+        _primaryLaneStatusLabel.AutoSize = true;
+        _primaryLaneStatusLabel.MaximumSize = new Size(420, 0);
+        layout.Controls.Add(_primaryLaneStatusLabel, 0, 15);
+        layout.SetColumnSpan(_primaryLaneStatusLabel, 2);
+
+        _alsoLaneStatusLabel = CreateLabel("Also send to (Vertical): Off", "muted", 8F, bold: false);
+        _alsoLaneStatusLabel.Name = "alsoLaneStatusLabel";
+        _alsoLaneStatusLabel.Margin = new Padding(0, 0, 0, 5);
+        _alsoLaneStatusLabel.AutoSize = true;
+        _alsoLaneStatusLabel.MaximumSize = new Size(420, 0);
+        _alsoLaneStatusLabel.Visible = false;
+        layout.Controls.Add(_alsoLaneStatusLabel, 0, 16);
+        layout.SetColumnSpan(_alsoLaneStatusLabel, 2);
+
         _encoderLabel = CreateLabel("ENCODER (ADVANCED)", "muted", 8F, bold: true);
         _encoderLabel.Margin = new Padding(0, 2, 8, 3);
         var bitrateLabel = CreateLabel("VIDEO QUALITY (KBPS)", "muted", 8F, bold: true);
         bitrateLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_encoderLabel, 0, 8);
-        layout.Controls.Add(bitrateLabel, 1, 8);
+        layout.Controls.Add(_encoderLabel, 0, 17);
+        layout.Controls.Add(bitrateLabel, 1, 17);
 
         _encoderBox = new ComboBox
         {
@@ -905,12 +1011,12 @@ public class MainForm : Form
             AccessibleName = "Video quality bitrate in kilobits per second",
             AccessibleDescription = "Choose a bitrate from 500 through 50,000 kilobits per second."
         };
-        layout.Controls.Add(_encoderBox, 0, 9);
-        layout.Controls.Add(_bitrateBox, 1, 9);
+        layout.Controls.Add(_encoderBox, 0, 18);
+        layout.Controls.Add(_bitrateBox, 1, 18);
 
         _inputLabel = CreateLabel("INPUT (ADVANCED)", "muted", 8F, bold: true);
         _inputLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(_inputLabel, 0, 10);
+        layout.Controls.Add(_inputLabel, 0, 19);
         layout.SetColumnSpan(_inputLabel, 2);
 
         _inputKindBox = new ComboBox
@@ -927,12 +1033,12 @@ public class MainForm : Form
         _inputKindBox.Items.AddRange(new object[] { "Synthetic (lavfi)", "Your screen (Windows Capture)" });
         _inputKindBox.SelectedIndex = 1;
         _inputKindBox.SelectedIndexChanged += (_, _) => RefreshValidation();
-        layout.Controls.Add(_inputKindBox, 0, 11);
+        layout.Controls.Add(_inputKindBox, 0, 20);
         layout.SetColumnSpan(_inputKindBox, 2);
 
         _captureSourceLabel = CreateLabel("Your screen: (none)", "muted", 8F, bold: false);
         _captureSourceLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_captureSourceLabel, 0, 12);
+        layout.Controls.Add(_captureSourceLabel, 0, 21);
         layout.SetColumnSpan(_captureSourceLabel, 2);
 
         _pickSourceButton = new Button
@@ -947,7 +1053,7 @@ public class MainForm : Form
             AccessibleDescription = "Opens the Windows Graphics Capture picker. Cancel and deny are handled explicitly."
         };
         _pickSourceButton.Click += async (_, _) => await PickCaptureSourceAsync();
-        layout.Controls.Add(_pickSourceButton, 0, 13);
+        layout.Controls.Add(_pickSourceButton, 0, 22);
 
         _privacyOffButton = new Button
         {
@@ -968,14 +1074,14 @@ public class MainForm : Form
                     ? string.Empty
                     : " " + _streamService.LastCaptureBridgeSummary);
         };
-        layout.Controls.Add(_privacyOffButton, 1, 13);
+        layout.Controls.Add(_privacyOffButton, 1, 22);
 
         var micLabel = CreateLabel("YOUR MIC", "muted", 8F, bold: true);
         micLabel.Margin = new Padding(0, 2, 8, 3);
         var loopLabel = CreateLabel("DESKTOP AUDIO", "muted", 8F, bold: true);
         loopLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(micLabel, 0, 14);
-        layout.Controls.Add(loopLabel, 1, 14);
+        layout.Controls.Add(micLabel, 0, 23);
+        layout.Controls.Add(loopLabel, 1, 23);
 
         _micBox = new ComboBox
         {
@@ -998,23 +1104,23 @@ public class MainForm : Form
             AccessibleName = "Desktop audio loopback"
         };
         PopulateAudioEndpoints();
-        layout.Controls.Add(_micBox, 0, 15);
-        layout.Controls.Add(_loopbackBox, 1, 15);
+        layout.Controls.Add(_micBox, 0, 24);
+        layout.Controls.Add(_loopbackBox, 1, 24);
 
         _audioMixerStrip = new AudioMixerStripPanel(_streamService.Mixer)
         {
             Dock = DockStyle.Top,
             Margin = new Padding(0, 4, 0, 4)
         };
-        layout.Controls.Add(_audioMixerStrip, 0, 16);
+        layout.Controls.Add(_audioMixerStrip, 0, 25);
         layout.SetColumnSpan(_audioMixerStrip, 2);
 
         var cameraLabel = CreateLabel("CAMERA", "muted", 8F, bold: true);
         cameraLabel.Margin = new Padding(0, 8, 8, 3);
         var modeLabel = CreateLabel("CAMERA MODE", "muted", 8F, bold: true);
         modeLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(cameraLabel, 0, 17);
-        layout.Controls.Add(modeLabel, 1, 17);
+        layout.Controls.Add(cameraLabel, 0, 26);
+        layout.Controls.Add(modeLabel, 1, 26);
 
         _cameraBox = new ComboBox
         {
@@ -1050,9 +1156,9 @@ public class MainForm : Form
         _cameraModeBox.SelectedIndexChanged += OnCameraModeChanged;
         PopulateCameraDevices();
         _streamService.Cameras.Changed += OnCameraHubChanged;
-        layout.Controls.Add(_cameraBox, 0, 18);
-        layout.Controls.Add(_cameraModeBox, 1, 18);
-        layout.Controls.Add(_cameraHonestyLabel, 0, 19);
+        layout.Controls.Add(_cameraBox, 0, 27);
+        layout.Controls.Add(_cameraModeBox, 1, 27);
+        layout.Controls.Add(_cameraHonestyLabel, 0, 28);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
         _useMyPhoneButton = new Button
@@ -1068,7 +1174,7 @@ public class MainForm : Form
                 "Select a plugged-in or Windows-connected phone. Wi-Fi browser pairing is not wired yet."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
-        layout.Controls.Add(_useMyPhoneButton, 0, 20);
+        layout.Controls.Add(_useMyPhoneButton, 0, 29);
 
         _phonePairingLabel = CreateLabel(
             SourceCatalog.PhoneWaitingHonesty,
@@ -1078,7 +1184,7 @@ public class MainForm : Form
         _phonePairingLabel.Name = "phonePairingLabel";
         _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
         _phonePairingLabel.MaximumSize = new Size(360, 0);
-        layout.Controls.Add(_phonePairingLabel, 1, 20);
+        layout.Controls.Add(_phonePairingLabel, 1, 29);
 
         _recordToggle = new CheckBox
         {
@@ -1100,12 +1206,12 @@ public class MainForm : Form
                 || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString());
             RefreshValidation();
         };
-        layout.Controls.Add(_recordToggle, 0, 21);
+        layout.Controls.Add(_recordToggle, 0, 30);
         layout.SetColumnSpan(_recordToggle, 2);
 
         _recordPathLabel = CreateLabel("RECORDING PATH (ADVANCED)", "muted", 8F, bold: true);
         _recordPathLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_recordPathLabel, 0, 22);
+        layout.Controls.Add(_recordPathLabel, 0, 31);
         layout.SetColumnSpan(_recordPathLabel, 2);
 
         _recordPathBox = new TextBox
@@ -1122,7 +1228,7 @@ public class MainForm : Form
                 "recording.mp4"),
             AccessibleName = "Local recording path"
         };
-        layout.Controls.Add(_recordPathBox, 0, 23);
+        layout.Controls.Add(_recordPathBox, 0, 32);
         layout.SetColumnSpan(_recordPathBox, 2);
 
         _tlsVerifyToggle = new CheckBox
@@ -1135,12 +1241,12 @@ public class MainForm : Form
             Tag = "surface",
             AccessibleName = "Verify RTMPS certificates"
         };
-        layout.Controls.Add(_tlsVerifyToggle, 0, 24);
+        layout.Controls.Add(_tlsVerifyToggle, 0, 33);
         layout.SetColumnSpan(_tlsVerifyToggle, 2);
 
         _tlsCaLabel = CreateLabel("TLS CA FILE (OPTIONAL)", "muted", 8F, bold: true);
         _tlsCaLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_tlsCaLabel, 0, 25);
+        layout.Controls.Add(_tlsCaLabel, 0, 34);
         layout.SetColumnSpan(_tlsCaLabel, 2);
 
         _tlsCaBox = new TextBox
@@ -1153,7 +1259,7 @@ public class MainForm : Form
             Tag = "input",
             AccessibleName = "TLS CA file path"
         };
-        layout.Controls.Add(_tlsCaBox, 0, 26);
+        layout.Controls.Add(_tlsCaBox, 0, 35);
         layout.SetColumnSpan(_tlsCaBox, 2);
 
         _advancedToggle = new CheckBox
@@ -1166,11 +1272,11 @@ public class MainForm : Form
             AccessibleName = "Show advanced settings"
         };
         _advancedToggle.CheckedChanged += (_, _) => ApplyAdvancedVisibility();
-        layout.Controls.Add(_advancedToggle, 0, 27);
+        layout.Controls.Add(_advancedToggle, 0, 36);
 
         _wgcStatusLabel = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         _wgcStatusLabel.Margin = new Padding(8, 10, 0, 0);
-        layout.Controls.Add(_wgcStatusLabel, 1, 27);
+        layout.Controls.Add(_wgcStatusLabel, 1, 36);
 
         card.Controls.Add(layout);
         return card;
@@ -1506,6 +1612,77 @@ public class MainForm : Form
             {
                 _saveACopyToggle.Checked = true;
             }
+        }
+
+        ApplyAlsoSendToUiState();
+    }
+
+    private void OnAlsoSendToChanged()
+    {
+        if (_suppressAlsoSendToUi)
+        {
+            return;
+        }
+
+        var also = _alsoSendToBox.SelectedItem?.ToString() ?? DualOutput.Off;
+        var suggested = OutputDestination.SuggestedServerUrl(also);
+        if (suggested is not null)
+        {
+            _alsoUrlBox.Text = suggested;
+        }
+
+        if (DualOutput.IsEnabled(also) && !_verticalToggle.Checked)
+        {
+            _verticalToggle.Checked = true;
+        }
+
+        ApplyAlsoSendToUiState();
+        RefreshValidation();
+    }
+
+    private void ApplyAlsoSendToUiState()
+    {
+        var also = _alsoSendToBox.SelectedItem?.ToString() ?? DualOutput.Off;
+        var enabled = DualOutput.IsEnabled(also);
+        var editing = _platformBox.Enabled;
+        _alsoHonestyLabel.Visible = enabled;
+        _alsoUrlLabel.Visible = enabled;
+        _alsoUrlBox.Visible = enabled;
+        _alsoKeyLabel.Visible = enabled;
+        _alsoKeyBox.Visible = enabled;
+        _alsoLaneStatusLabel.Visible = enabled;
+        _alsoUrlBox.Enabled = editing && enabled;
+        _alsoKeyBox.Enabled = editing && enabled;
+        if (enabled)
+        {
+            var protocol = OutputDestination.ProtocolLabel(also);
+            _alsoUrlLabel.Text = $"ALSO SERVER URL · {protocol}";
+            _alsoKeyLabel.Text = OutputDestination.ResolveProtocol(also) == OutputProtocol.Whip
+                ? "ALSO WHIP TOKEN (OPTIONAL, NOT SAVED)"
+                : "ALSO STREAM KEY (NOT SAVED)";
+        }
+
+        UpdateLaneStatusLabels();
+    }
+
+    private void UpdateLaneStatusLabels()
+    {
+        _primaryLaneStatusLabel.Text = _streamService.Lanes.Primary.StatusLine();
+        if (_streamService.Lanes.Also is { } also)
+        {
+            _alsoLaneStatusLabel.Text = also.StatusLine();
+            _alsoLaneStatusLabel.Visible = true;
+        }
+        else if (DualOutput.IsEnabled(_alsoSendToBox.SelectedItem?.ToString()))
+        {
+            var label = _alsoSendToBox.SelectedItem?.ToString() ?? DualOutput.AlsoSendToLabel;
+            _alsoLaneStatusLabel.Text = $"{label} (Vertical): Stopped";
+            _alsoLaneStatusLabel.Visible = true;
+        }
+        else
+        {
+            _alsoLaneStatusLabel.Text = "Also send to (Vertical): Off";
+            _alsoLaneStatusLabel.Visible = false;
         }
     }
 
@@ -1876,7 +2053,26 @@ public class MainForm : Form
             _recordPathBox.Text = preferences.LocalRecordingPath;
         }
 
+        var alsoSendTo = string.IsNullOrWhiteSpace(preferences.AlsoSendTo)
+            ? DualOutput.Off
+            : preferences.AlsoSendTo;
+        var alsoIndex = _alsoSendToBox.Items.IndexOf(alsoSendTo);
+        _suppressAlsoSendToUi = true;
+        try
+        {
+            _alsoSendToBox.SelectedIndex = alsoIndex >= 0 ? alsoIndex : 0;
+        }
+        finally
+        {
+            _suppressAlsoSendToUi = false;
+        }
+
+        _alsoUrlBox.Text = string.IsNullOrWhiteSpace(preferences.AlsoServerUrl)
+            ? OutputDestination.SuggestedServerUrl(alsoSendTo) ?? string.Empty
+            : preferences.AlsoServerUrl;
+
         ApplyDestinationUiState();
+        ApplyAlsoSendToUiState();
 
         _tlsVerifyToggle.Checked = preferences.TlsVerify;
         _tlsCaBox.Text = preferences.TlsCaFilePath ?? string.Empty;
@@ -1891,10 +2087,19 @@ public class MainForm : Form
     {
         _urlBox.TextChanged += (_, _) => RefreshValidation();
         _keyBox.TextChanged += (_, _) => RefreshValidation();
+        _alsoUrlBox.TextChanged += (_, _) => RefreshValidation();
+        _alsoKeyBox.TextChanged += (_, _) => RefreshValidation();
         _encoderBox.SelectedIndexChanged += (_, _) => RefreshValidation();
         _bitrateBox.ValueChanged += (_, _) => RefreshValidation();
         _recordPathBox.TextChanged += (_, _) => RefreshValidation();
         _recordToggle.CheckedChanged += (_, _) => RefreshValidation();
+        _streamService.Lanes.Changed += () =>
+        {
+            if (IsHandleCreated && !IsDisposed)
+            {
+                BeginInvoke(UpdateLaneStatusLabels);
+            }
+        };
     }
 
     private StreamConfig ReadConfigFromUi()
@@ -1921,13 +2126,18 @@ public class MainForm : Form
             // Keep the typed path when Save a copy is off so the next enable does not lose it.
             LocalRecordingPath = LocalRecordingPaths.PathToPersist(_recordPathBox.Text),
             TlsVerify = _tlsVerifyToggle.Checked,
-            TlsCaFilePath = string.IsNullOrWhiteSpace(_tlsCaBox.Text) ? null : _tlsCaBox.Text.Trim()
+            TlsCaFilePath = string.IsNullOrWhiteSpace(_tlsCaBox.Text) ? null : _tlsCaBox.Text.Trim(),
+            AlsoSendTo = _alsoSendToBox.SelectedItem?.ToString() ?? DualOutput.Off,
+            AlsoServerUrl = _alsoUrlBox.Text.Trim(),
+            AlsoStreamKey = _alsoKeyBox.Text
         };
     }
 
     private void RefreshValidation()
     {
-        if (_startRequested || _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting)
+        if (_startRequested
+            || _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting
+            || _streamService.Lanes.AnyBusy)
         {
             return;
         }
@@ -1960,7 +2170,10 @@ public class MainForm : Form
         _startButton.Enabled = true;
         if (_streamService.Status == StreamStatus.Failed && !string.IsNullOrWhiteSpace(_streamService.LastFailure))
         {
-            _sessionStatus.Text = DiagnosticRedactor.Redact(_streamService.LastFailure, config.StreamKey);
+            _sessionStatus.Text = DiagnosticRedactor.Redact(
+                _streamService.LastFailure,
+                config.StreamKey,
+                config.AlsoStreamKey);
         }
         else
         {
@@ -1978,7 +2191,9 @@ public class MainForm : Form
             return;
         }
 
-        if (_startRequested || _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting)
+        if (_startRequested
+            || _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting
+            || _streamService.Lanes.AnyBusy)
         {
             _sessionStatus.Text = "Stream is already starting or running.";
             return;
@@ -2005,7 +2220,7 @@ public class MainForm : Form
             }
             catch (Exception ex)
             {
-                _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, config.StreamKey);
+                _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, config.StreamKey, config.AlsoStreamKey);
                 return;
             }
         }
@@ -2044,7 +2259,7 @@ public class MainForm : Form
         catch (Exception ex)
         {
             if (generation != _uiGeneration) return;
-            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, config.StreamKey);
+            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, config.StreamKey, config.AlsoStreamKey);
             _activityLabel.Text = "Start failed.";
             SetEditingEnabled(true);
             _stopButton.Enabled = false;
@@ -2148,7 +2363,10 @@ public class MainForm : Form
 
     private void ApplyStatusToUi(StreamStatus status, string? streamKey)
     {
-        var failure = DiagnosticRedactor.Redact(_streamService.LastFailure, streamKey);
+        var failure = DiagnosticRedactor.Redact(
+            _streamService.LastFailure,
+            streamKey,
+            _alsoKeyBox?.Text);
         _sessionStatus.Text = status switch
         {
             StreamStatus.Starting => "Starting…",
@@ -2161,9 +2379,13 @@ public class MainForm : Form
             _ => "Stopped"
         };
 
-        var busy = status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
+        var busy = status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting
+                   || _streamService.Lanes.AnyBusy;
         SetEditingEnabled(!busy);
-        _stopButton.Enabled = busy || status == StreamStatus.Failed;
+        _stopButton.Enabled = busy || status == StreamStatus.Failed
+                              || _streamService.Lanes.Primary.Status == StreamStatus.Failed
+                              || _streamService.Lanes.Also?.Status == StreamStatus.Failed;
+        UpdateLaneStatusLabels();
         if (status is StreamStatus.Stopped or StreamStatus.Failed or StreamStatus.Starting)
         {
             if (status is StreamStatus.Stopped or StreamStatus.Failed)
@@ -2206,6 +2428,7 @@ public class MainForm : Form
         _loopbackBox.Enabled = enabled;
         _pickSourceButton.Enabled = enabled;
         _platformBox.Enabled = enabled;
+        _alsoSendToBox.Enabled = enabled;
         _advancedToggle.Enabled = enabled;
         _recordToggle.Enabled = enabled;
         _saveACopyToggle.Enabled = enabled;
@@ -2221,6 +2444,8 @@ public class MainForm : Form
         {
             _urlBox.Enabled = false;
             _keyBox.Enabled = false;
+            _alsoUrlBox.Enabled = false;
+            _alsoKeyBox.Enabled = false;
         }
     }
 

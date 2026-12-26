@@ -161,20 +161,21 @@ public sealed class AudioMixerChannel
     {
         get
         {
-            var peak = Volatile.Read(ref _peak);
-            if (peak <= 0f)
+            lock (_gate)
             {
-                return 0f;
-            }
+                if (_peak <= 0f || _lastPeakTickMs == 0)
+                {
+                    return 0f;
+                }
 
-            var last = Volatile.Read(ref _lastPeakTickMs);
-            if (last == 0 || Environment.TickCount64 - last > MeterIdleDropMs)
-            {
-                Volatile.Write(ref _peak, 0f);
-                return 0f;
-            }
+                if (Environment.TickCount64 - _lastPeakTickMs > MeterIdleDropMs)
+                {
+                    _peak = 0f;
+                    return 0f;
+                }
 
-            return peak;
+                return _peak;
+            }
         }
     }
 
@@ -232,8 +233,13 @@ public sealed class AudioMixerChannel
 
     private void PublishPeak(float peak)
     {
-        Volatile.Write(ref _peak, peak);
-        Volatile.Write(ref _lastPeakTickMs, peak > 0f ? Environment.TickCount64 : 0);
+        lock (_gate)
+        {
+            // Publish tick and peak together so a concurrent PeakLevel read cannot
+            // observe peak > 0 with last tick still 0 and then clear the live meter.
+            _lastPeakTickMs = peak > 0f ? Environment.TickCount64 : 0;
+            _peak = peak;
+        }
     }
 
     /// <summary>Applies mute, level, and enabled filters in-place on s16 interleaved stereo PCM.</summary>

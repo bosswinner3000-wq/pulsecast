@@ -15,13 +15,19 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private readonly PreviewFrameSlot? _verticalPreview;
     private readonly PreviewLayerGraph? _layers;
     private readonly VerticalCanvas? _verticalCanvas;
+    private readonly bool _publishVertical;
     private readonly string _pipeLeafVideo;
     private readonly string _pipeLeafAudio;
+    private readonly string? _pipeLeafVerticalVideo;
+    private readonly string? _pipeLeafVerticalAudio;
     private CancellationTokenSource? _cts;
     private Task? _videoTask;
     private Task? _audioTask;
     private NamedPipeServerStream? _videoPipe;
     private NamedPipeServerStream? _audioPipe;
+    private NamedPipeServerStream? _verticalVideoPipe;
+    private NamedPipeServerStream? _verticalAudioPipe;
+    private byte[]? _latestPortrait;
     private readonly CaptureFramePacer _pacer;
 
     public CapturePipeBridge(
@@ -33,7 +39,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         PreviewFrameSlot? preview = null,
         PreviewLayerGraph? layers = null,
         VerticalCanvas? verticalCanvas = null,
-        PreviewFrameSlot? verticalPreview = null)
+        PreviewFrameSlot? verticalPreview = null,
+        bool publishVertical = false)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         if (videoWidth <= 0 || videoHeight <= 0)
@@ -48,14 +55,25 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         _layers = layers;
         _verticalCanvas = verticalCanvas;
         _verticalPreview = verticalPreview;
+        _publishVertical = publishVertical && verticalCanvas is not null;
         _pacer = new CaptureFramePacer(frameRate);
         var suffix = Guid.NewGuid().ToString("N");
         _pipeLeafVideo = "pulsecast-v-" + suffix;
         _pipeLeafAudio = "pulsecast-a-" + suffix;
+        if (_publishVertical)
+        {
+            _pipeLeafVerticalVideo = "pulsecast-vv-" + suffix;
+            _pipeLeafVerticalAudio = "pulsecast-va-" + suffix;
+        }
     }
 
     public string VideoPipePath => @"\\.\pipe\" + _pipeLeafVideo;
     public string AudioPipePath => @"\\.\pipe\" + _pipeLeafAudio;
+    public string? VerticalVideoPipePath =>
+        _pipeLeafVerticalVideo is null ? null : @"\\.\pipe\" + _pipeLeafVerticalVideo;
+    public string? VerticalAudioPipePath =>
+        _pipeLeafVerticalAudio is null ? null : @"\\.\pipe\" + _pipeLeafVerticalAudio;
+    public bool PublishesVertical => _publishVertical;
     public int VideoWidth { get; }
     public int VideoHeight { get; }
     public D3D11FrameCompositor Compositor => _compositor;
@@ -77,17 +95,62 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous);
 
+        if (_publishVertical && _pipeLeafVerticalVideo is not null && _pipeLeafVerticalAudio is not null)
+        {
+            _verticalVideoPipe = new NamedPipeServerStream(
+                _pipeLeafVerticalVideo,
+                PipeDirection.Out,
+                1,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous);
+            _verticalAudioPipe = new NamedPipeServerStream(
+                _pipeLeafVerticalAudio,
+                PipeDirection.Out,
+                1,
+                PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous);
+        }
+
         var token = _cts.Token;
         // Start each pump as soon as its own pipe connects so FFmpeg can probe video
         // without waiting for the audio pipe handshake.
         _videoTask = Task.Run(async () =>
         {
-            await _videoPipe.WaitForConnectionAsync(token).ConfigureAwait(false);
+            var landscapeConnect = _videoPipe.WaitForConnectionAsync(token);
+            Task? verticalConnect = _verticalVideoPipe?.WaitForConnectionAsync(token);
+            await landscapeConnect.ConfigureAwait(false);
+            if (verticalConnect is not null)
+            {
+                // Vertical client may connect slightly later; do not block landscape forever.
+                try
+                {
+                    await verticalConnect.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    // Landscape can still pump; vertical writes no-op until connected.
+                }
+            }
+
             await PumpVideoAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
         _audioTask = Task.Run(async () =>
         {
-            await _audioPipe.WaitForConnectionAsync(token).ConfigureAwait(false);
+            var landscapeConnect = _audioPipe.WaitForConnectionAsync(token);
+            Task? verticalConnect = _verticalAudioPipe?.WaitForConnectionAsync(token);
+            await landscapeConnect.ConfigureAwait(false);
+            if (verticalConnect is not null)
+            {
+                try
+                {
+                    await verticalConnect.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    // Same as video: landscape audio proceeds.
+                }
+            }
+
             await PumpAudioAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
     }
@@ -151,16 +214,31 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         // client so the accept completes, then bound the pump wait and the dispose.
         var videoPipe = _videoPipe;
         var audioPipe = _audioPipe;
+        var verticalVideoPipe = _verticalVideoPipe;
+        var verticalAudioPipe = _verticalAudioPipe;
         UnblockAccept(videoPipe, _pipeLeafVideo);
         UnblockAccept(audioPipe, _pipeLeafAudio);
+        if (_pipeLeafVerticalVideo is not null)
+        {
+            UnblockAccept(verticalVideoPipe, _pipeLeafVerticalVideo);
+        }
+
+        if (_pipeLeafVerticalAudio is not null)
+        {
+            UnblockAccept(verticalAudioPipe, _pipeLeafVerticalAudio);
+        }
 
         await AwaitPumpsAsync(_videoTask, _audioTask).ConfigureAwait(false);
 
         DisposePipe(videoPipe);
         DisposePipe(audioPipe);
+        DisposePipe(verticalVideoPipe);
+        DisposePipe(verticalAudioPipe);
 
         _videoPipe = null;
         _audioPipe = null;
+        _verticalVideoPipe = null;
+        _verticalAudioPipe = null;
         try { _cts?.Dispose(); } catch { /* ignore */ }
         _cts = null;
         _videoTask = null;
@@ -319,7 +397,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             }
             catch (IOException)
             {
-                break;
+                // Landscape FFmpeg disconnected — keep pumping vertical if dual-publish is on.
+                if (!_publishVertical)
+                {
+                    break;
+                }
             }
             catch (ObjectDisposedException)
             {
@@ -329,6 +411,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 break;
             }
+
+            await TryWriteVerticalVideoAsync(token).ConfigureAwait(false);
         }
     }
 
@@ -352,9 +436,31 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
             try
             {
-                await pipe.WriteAsync(chunk.Pcm.ToArray(), token).ConfigureAwait(false);
-                _session.Copies.AddPipeWrite(chunk.ByteLength);
-                _session.Copies.AddPublishedAudio();
+                var pcm = chunk.Pcm.ToArray();
+                try
+                {
+                    await pipe.WriteAsync(pcm, token).ConfigureAwait(false);
+                    _session.Copies.AddPipeWrite(chunk.ByteLength);
+                    _session.Copies.AddPublishedAudio();
+                }
+                catch (IOException) when (_publishVertical)
+                {
+                    // Landscape audio client gone; still feed vertical lane.
+                }
+
+                var verticalAudio = _verticalAudioPipe;
+                if (verticalAudio is { IsConnected: true })
+                {
+                    try
+                    {
+                        await verticalAudio.WriteAsync(pcm, token).ConfigureAwait(false);
+                        _session.Copies.AddPipeWrite(chunk.ByteLength);
+                    }
+                    catch (IOException)
+                    {
+                        // Vertical audio client gone; landscape may still be alive.
+                    }
+                }
             }
             catch (OperationCanceledException)
             {
@@ -376,6 +482,30 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 chunk.Dispose();
             }
+        }
+    }
+
+    private async Task TryWriteVerticalVideoAsync(CancellationToken token)
+    {
+        var verticalPipe = _verticalVideoPipe;
+        var portrait = _latestPortrait;
+        if (!_publishVertical || verticalPipe is not { IsConnected: true } || portrait is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await verticalPipe.WriteAsync(portrait, token).ConfigureAwait(false);
+            _session.Copies.AddPipeWrite(portrait.Length);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (IOException)
+        {
+            // Vertical FFmpeg disconnected — landscape may still be publishing.
         }
     }
 
@@ -422,6 +552,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 return;
             }
 
+            _latestPortrait = portrait;
             _verticalPreview?.Publish(portrait, vertical.Width, vertical.Height);
         }
         catch (Exception)
