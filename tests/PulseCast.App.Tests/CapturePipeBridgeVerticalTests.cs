@@ -31,7 +31,7 @@ public class CapturePipeBridgeVerticalTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(8, 4, 1, 1, SyntheticFrames.Solid(8, 4, 5, 6, 7))));
         var frame = new byte[8 * 4 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
 
         await WaitForVerticalAsync(bridge, verticalPreview);
 
@@ -70,7 +70,7 @@ public class CapturePipeBridgeVerticalTests
         Assert.True(session.VideoQueue.TryEnqueue(
             new VideoFrameSample(32, 18, 1, 1, SyntheticFrames.Solid(32, 18, 4, 5, 6))));
         var pipe = new byte[32 * 18 * 4];
-        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, PipeTestIo.DefaultReadTimeout));
 
         Assert.True(preview.TryGetLatest(out var landscape, out var lw, out var lh));
         Assert.Equal(32, lw);
@@ -129,7 +129,7 @@ public class CapturePipeBridgeVerticalTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(8, 4, 1, 1, source)));
         var pipe = new byte[8 * 4 * 4];
-        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, PipeTestIo.DefaultReadTimeout));
 
         Assert.True(preview.TryGetLatest(out var landscape, out _, out _));
         Assert.Equal(pipe, landscape);
@@ -179,7 +179,7 @@ public class CapturePipeBridgeVerticalTests
         Assert.True(session.VideoQueue.TryEnqueue(
             new VideoFrameSample(4, 2, 1, 1, SyntheticFrames.Solid(4, 2, 10, 11, 12))));
         var pipe = new byte[4 * 4 * 4];
-        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(0, pipe[0]);
         Assert.Equal(10, SyntheticFrames.Pixel(pipe, 4, 0, 1).B);
 
@@ -213,7 +213,7 @@ public class CapturePipeBridgeVerticalTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(8, 4, 1, 1, SyntheticFrames.Solid(8, 4, 5, 6, 7))));
         var frame = new byte[8 * 4 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
         await Task.Delay(40);
 
         Assert.Equal(0, bridge.Compositor.Telemetry.VerticalCanvasFrames);
@@ -245,7 +245,7 @@ public class CapturePipeBridgeVerticalTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(8, 4, 1, 1, SyntheticFrames.Solid(8, 4, 5, 6, 7))));
         var frame = new byte[8 * 4 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
         await WaitForVerticalAsync(bridge, verticalPreview);
 
         session.Privacy.PrivacyOff(session.VideoQueue);
@@ -272,7 +272,7 @@ public class CapturePipeBridgeVerticalTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(8, 4, 1, 1, SyntheticFrames.Solid(8, 4, 5, 6, 7))));
         var frame = new byte[8 * 4 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
 
         var stop = bridge.StopAsync();
         var finished = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(5)));
@@ -358,7 +358,7 @@ public class CapturePipeBridgeVerticalTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(8, 4, 1, 1, SyntheticFrames.Solid(8, 4, 5, 6, 7))));
         var frame = new byte[8 * 4 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
         Assert.True(throws >= 1);
         Assert.Equal(5, frame[0]);
     }

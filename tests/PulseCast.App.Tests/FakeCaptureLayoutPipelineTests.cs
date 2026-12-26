@@ -31,7 +31,7 @@ public class FakeCaptureLayoutPipelineTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
 
         var frame = new byte[8 * 8 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(9, frame[0]);
         var pip = SyntheticFrames.LastPixelInsideLayer(8, 8, camera.X, camera.Y, camera.Width, camera.Height);
         Assert.Equal(50, frame[pip]);
@@ -64,7 +64,7 @@ public class FakeCaptureLayoutPipelineTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
 
         var first = new byte[8 * 8 * 4];
-        Assert.Equal(first.Length, await PipeTestIo.ReadExactAsync(client, first, TimeSpan.FromSeconds(3)));
+        Assert.Equal(first.Length, await PipeTestIo.ReadExactAsync(client, first, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(70, first[0]);
 
         layouts.Apply(NamedLayoutKind.Screen);
@@ -125,7 +125,7 @@ public class FakeCaptureLayoutPipelineTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
 
         var frame = new byte[8 * 8 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(11, frame[0]);
         var cardPixel = SyntheticFrames.PixelIndex(8, 7, 7);
         Assert.Equal(21, frame[cardPixel]);
@@ -160,7 +160,7 @@ public class FakeCaptureLayoutPipelineTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
 
         var first = new byte[16 * 8 * 4];
-        Assert.Equal(first.Length, await PipeTestIo.ReadExactAsync(client, first, TimeSpan.FromSeconds(3)));
+        Assert.Equal(first.Length, await PipeTestIo.ReadExactAsync(client, first, PipeTestIo.DefaultReadTimeout));
         await WaitUntilAsync(
             client,
             first.Length,
