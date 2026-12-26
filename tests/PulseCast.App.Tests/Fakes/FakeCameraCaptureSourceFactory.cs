@@ -24,12 +24,20 @@ internal sealed class FakeCameraCaptureSourceFactory : ICameraCaptureSourceFacto
 
     public bool FailOpen { get; set; }
 
+    /// <summary>Widen the open window so concurrent pump syncs can race in tests.</summary>
+    public int OpenDelayMs { get; set; }
+
     public List<SimulatedCameraCaptureSource> Opened { get; } = new();
 
     public IVideoCaptureSource? TryOpen(CameraDeviceInfo device, CameraCaptureMode mode)
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(mode);
+        if (OpenDelayMs > 0)
+        {
+            Thread.Sleep(OpenDelayMs);
+        }
+
         if (FailOpen)
         {
             return null;

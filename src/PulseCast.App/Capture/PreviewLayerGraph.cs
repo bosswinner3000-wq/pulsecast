@@ -198,6 +198,26 @@ public sealed class PreviewLayerGraph
         RaiseChanged();
     }
 
+    /// <summary>
+    /// Apply a preview drag/resize under the graph lock so compose snapshots
+    /// cannot observe a half-finished geometry write.
+    /// </summary>
+    public void ApplyDrag(string id, PreviewLayerHitTest.Handle handle, float dx, float dy)
+    {
+        lock (_gate)
+        {
+            var layer = _layers.Find(l => l.Id == id);
+            if (layer is null)
+            {
+                return;
+            }
+
+            PreviewLayerHitTest.ApplyDrag(layer, handle, dx, dy);
+        }
+
+        RaiseChanged();
+    }
+
     /// <summary>Write normalized geometry under the graph lock so the capture pump can snapshot a consistent rect.</summary>
     public void SetGeometry(string id, float x, float y, float width, float height)
     {

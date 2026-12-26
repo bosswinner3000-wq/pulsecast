@@ -85,6 +85,20 @@ public sealed class HonestPreviewSurface : Panel
 
     public string StatusText => _statusText;
 
+    /// <summary>
+    /// Idle-preview mapping used by paint and selection chrome. Portrait mode
+    /// uses the 9×16 contain transform and <see cref="VerticalCanvas"/> placement.
+    /// </summary>
+    internal Rectangle GetIdleLayerClientRect(PreviewLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        var dest = FitContain(_showVertical ? new Size(9, 16) : new Size(16, 9), ClientSize);
+        return MapLayerRect(layer, dest);
+    }
+
+    internal Rectangle GetIdleCanvasDest() =>
+        FitContain(_showVertical ? new Size(9, 16) : new Size(16, 9), ClientSize);
+
     public void SetShowVertical(bool showVertical)
     {
         if (_showVertical == showVertical)
@@ -225,8 +239,7 @@ public sealed class HonestPreviewSurface : Panel
         }
         else
         {
-            PreviewLayerHitTest.ApplyDrag(_dragLayer, _dragHandle, dx, dy);
-            _layers.NotifyMutated();
+            _layers.ApplyDrag(_dragLayer.Id, _dragHandle, dx, dy);
         }
 
         Invalidate();
