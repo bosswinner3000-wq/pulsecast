@@ -224,8 +224,25 @@ public sealed class PreviewLayer
             throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(bgra));
         }
 
-        var copy = new byte[checked(width * height * 4)];
-        Buffer.BlockCopy(bgra, 0, copy, 0, copy.Length);
+        SetSourceBgra(bgra.AsSpan(0, checked(width * height * 4)), width, height);
+    }
+
+    /// <summary>Copy a BGRA span onto this layer without an intermediate full-frame clone.</summary>
+    public void SetSourceBgra(ReadOnlySpan<byte> bgra, int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width));
+        }
+
+        var length = checked(width * height * 4);
+        if (bgra.Length < length)
+        {
+            throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(bgra));
+        }
+
+        var copy = new byte[length];
+        bgra.Slice(0, length).CopyTo(copy);
         lock (_sourceGate)
         {
             _sourceBgra = copy;

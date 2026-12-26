@@ -12,6 +12,7 @@ public sealed class LayoutSession
     private readonly CameraDeviceHub? _cameras;
     private readonly object _gate = new();
     private readonly Dictionary<NamedLayoutKind, CameraPlacement> _cameraPlacement = new();
+    private readonly Dictionary<string, string> _preferredModeByDevice = new(StringComparer.Ordinal);
     private readonly HashSet<string> _autoHiddenByScreen = new(StringComparer.Ordinal);
 
     public LayoutSession(PreviewLayerGraph graph, CameraDeviceHub? cameras = null)
@@ -70,6 +71,50 @@ public sealed class LayoutSession
                 _preferredWebcamId = value;
             }
         }
+    }
+
+    /// <summary>Remember the user's CAMERA MODE choice for this device across layout/hot-plug.</summary>
+    public void RememberCameraMode(string deviceId, string? modeLabel)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        lock (_gate)
+        {
+            if (string.IsNullOrWhiteSpace(modeLabel))
+            {
+                _preferredModeByDevice.Remove(deviceId);
+                return;
+            }
+
+            _preferredModeByDevice[deviceId] = modeLabel;
+        }
+    }
+
+    /// <summary>Preferred reported mode for <paramref name="device"/>, or AutoPick when unset/unavailable.</summary>
+    public CameraCaptureMode? ResolvePreferredMode(CameraDeviceInfo device)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        if (device.Modes.Count == 0)
+        {
+            return null;
+        }
+
+        string? remembered;
+        lock (_gate)
+        {
+            _preferredModeByDevice.TryGetValue(device.Id, out remembered);
+        }
+
+        if (!string.IsNullOrWhiteSpace(remembered))
+        {
+            var match = device.Modes.FirstOrDefault(m =>
+                string.Equals(m.DisplayLabel, remembered, StringComparison.Ordinal));
+            if (match is not null)
+            {
+                return match;
+            }
+        }
+
+        return CameraCaptureMode.AutoPick(device.Modes);
     }
 
     /// <summary>True when the CAMERA picker is explicitly (none); layouts must not auto-bind.</summary>
@@ -318,11 +363,19 @@ public sealed class LayoutSession
             CameraLayerBinder.BindListedDevice(
                 camera,
                 preferred,
-                preferred.Modes.Count == 0 ? null : CameraCaptureMode.AutoPick(preferred.Modes));
+                ResolvePreferredMode(preferred));
             return camera.IsBoundToDevice;
         }
 
-        return CameraLayerBinder.TryBindFromHub(camera, _cameras, CameraDeviceKind.Webcam);
+        var fallback = _cameras.OfKind(CameraDeviceKind.Webcam).FirstOrDefault();
+        if (fallback is null)
+        {
+            CameraLayerBinder.Unbind(camera);
+            return false;
+        }
+
+        CameraLayerBinder.BindListedDevice(camera, fallback, ResolvePreferredMode(fallback));
+        return camera.IsBoundToDevice;
     }
 
     private void RememberCameraPlacement(NamedLayoutKind layout)

@@ -11,6 +11,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
     private readonly CameraDeviceHub _hub;
     private readonly ICameraCaptureSourceFactory _factory;
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _sync = new(1, 1);
     private readonly Dictionary<string, OpenCamera> _open = new(StringComparer.Ordinal);
     private PrivacyGate _privacy = new();
     private CopyAccounting _copies = new();
@@ -52,29 +53,37 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
     public async Task StopAsync()
     {
-        List<OpenCamera> closing;
-        lock (_gate)
+        await _sync.WaitAsync().ConfigureAwait(false);
+        try
         {
-            if (!_running && _open.Count == 0)
+            List<OpenCamera> closing;
+            lock (_gate)
             {
-                return;
+                if (!_running && _open.Count == 0)
+                {
+                    return;
+                }
+
+                _running = false;
+                _layers.Changed -= OnGraphOrHubChanged;
+                _hub.Changed -= OnGraphOrHubChanged;
+                closing = _open.Values.ToList();
+                _open.Clear();
             }
 
-            _running = false;
-            _layers.Changed -= OnGraphOrHubChanged;
-            _hub.Changed -= OnGraphOrHubChanged;
-            closing = _open.Values.ToList();
-            _open.Clear();
-        }
+            try { _cts?.Cancel(); } catch { /* ignore */ }
+            foreach (var item in closing)
+            {
+                await CloseOpenAsync(item).ConfigureAwait(false);
+            }
 
-        try { _cts?.Cancel(); } catch { /* ignore */ }
-        foreach (var item in closing)
+            try { _cts?.Dispose(); } catch { /* ignore */ }
+            _cts = null;
+        }
+        finally
         {
-            await CloseOpenAsync(item).ConfigureAwait(false);
+            _sync.Release();
         }
-
-        try { _cts?.Dispose(); } catch { /* ignore */ }
-        _cts = null;
     }
 
     public async ValueTask DisposeAsync()
@@ -86,6 +95,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
         _disposed = true;
         await StopAsync().ConfigureAwait(false);
+        _sync.Dispose();
     }
 
     private void OnGraphOrHubChanged()
@@ -99,6 +109,19 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
     }
 
     private async Task SyncAsync()
+    {
+        await _sync.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await SyncCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _sync.Release();
+        }
+    }
+
+    private async Task SyncCoreAsync()
     {
         if (!_running)
         {
@@ -202,21 +225,41 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
         open.DrainTask = Task.Run(() => DrainAsync(open), CancellationToken.None);
 
+        OpenCamera? replaced = null;
+        var keep = false;
         lock (_gate)
         {
-            if (!_running)
+            if (_running)
             {
-                _ = CloseOpenAsync(open);
-                return;
-            }
+                if (_open.TryGetValue(layer.Id, out var existing) && !ReferenceEquals(existing, open))
+                {
+                    replaced = existing;
+                }
 
-            _open[layer.Id] = open;
+                _open[layer.Id] = open;
+                keep = true;
+            }
+        }
+
+        if (replaced is not null)
+        {
+            await CloseOpenAsync(replaced).ConfigureAwait(false);
+        }
+
+        if (!keep)
+        {
+            await CloseOpenAsync(open).ConfigureAwait(false);
         }
     }
 
     private void OnSourceClosed(OpenCamera open)
     {
         open.Layer.ClearSource();
+        if (!_running)
+        {
+            return;
+        }
+
         _ = SyncAsync();
     }
 
@@ -231,8 +274,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                 {
                     if (_privacy.TryAdmit())
                     {
-                        var bgra = sample.Bgra.ToArray();
-                        open.Layer.SetSourceBgra(bgra, sample.Width, sample.Height);
+                        open.Layer.SetSourceBgra(sample.Bgra, sample.Width, sample.Height);
                     }
                 }
                 finally

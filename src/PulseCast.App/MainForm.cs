@@ -39,7 +39,7 @@ public class MainForm : Form
         Preview: Color.FromArgb(232, 239, 241));
 
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
-    private readonly StreamService _streamService = new();
+    private readonly StreamService _streamService;
 
     internal StreamService SessionService => _streamService;
     private readonly TableLayoutPanel _root = new();
@@ -97,7 +97,13 @@ public class MainForm : Form
     public bool SuppressFirstRunGuide { get; set; }
 
     public MainForm()
+        : this(new StreamService())
     {
+    }
+
+    internal MainForm(StreamService streamService)
+    {
+        _streamService = streamService ?? throw new ArgumentNullException(nameof(streamService));
         Text = "PulseCast";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(880, 640);
@@ -1125,9 +1131,12 @@ public class MainForm : Form
         _suppressCameraUi = true;
         try
         {
-            var previousId = (_cameraBox.SelectedItem as CameraDeviceItem)?.Id;
+            var previousItem = _cameraBox.SelectedItem as CameraDeviceItem;
+            var previousWasNone = previousItem is not null && string.IsNullOrEmpty(previousItem.Id);
+            var previousId = previousItem?.Id;
             _cameraBox.Items.Clear();
             _cameraBox.Items.Add(new CameraDeviceItem(null, "(none — plug in a UVC device)"));
+            var deviceIds = new List<string>();
             foreach (var device in _streamService.Cameras.Devices)
             {
                 var suffix = device.Kind switch
@@ -1137,27 +1146,13 @@ public class MainForm : Form
                     _ => string.Empty
                 };
                 _cameraBox.Items.Add(new CameraDeviceItem(device.Id, device.PlainName + suffix));
+                deviceIds.Add(device.Id);
             }
 
-            var select = 0;
-            if (!string.IsNullOrEmpty(previousId))
-            {
-                for (var i = 0; i < _cameraBox.Items.Count; i++)
-                {
-                    if (_cameraBox.Items[i] is CameraDeviceItem item
-                        && string.Equals(item.Id, previousId, StringComparison.Ordinal))
-                    {
-                        select = i;
-                        break;
-                    }
-                }
-            }
-            else if (_cameraBox.Items.Count > 1)
-            {
-                select = 1;
-            }
-
-            _cameraBox.SelectedIndex = select;
+            _cameraBox.SelectedIndex = CameraPickerSelection.DeviceIndexAfterRefresh(
+                previousWasNone,
+                previousId,
+                deviceIds);
             PopulateCameraModes();
             RefreshCameraHonesty();
         }
@@ -1183,22 +1178,8 @@ public class MainForm : Form
             _cameraModeBox.Items.Add(new CameraModeItem(mode, mode.DisplayLabel));
         }
 
-        var auto = CameraCaptureMode.AutoPick(device.Modes);
-        var index = 0;
-        for (var i = 0; i < _cameraModeBox.Items.Count; i++)
-        {
-            if (_cameraModeBox.Items[i] is CameraModeItem item
-                && item.Mode is not null
-                && item.Mode.Width == auto.Width
-                && item.Mode.Height == auto.Height
-                && item.Mode.FramesPerSecond == auto.FramesPerSecond)
-            {
-                index = i;
-                break;
-            }
-        }
-
-        _cameraModeBox.SelectedIndex = index;
+        var remembered = _streamService.Layouts.ResolvePreferredMode(device)?.DisplayLabel;
+        _cameraModeBox.SelectedIndex = CameraPickerSelection.ModeIndexAfterRefresh(device.Modes, remembered);
     }
 
     private void OnCameraDeviceChanged(object? sender, EventArgs e)
@@ -1242,6 +1223,11 @@ public class MainForm : Form
         _streamService.Layouts.PreferredWebcamId =
             device?.Kind == CameraDeviceKind.Webcam ? device.Id : null;
 
+        if (device is not null && modeItem?.Mode is not null)
+        {
+            _streamService.Layouts.RememberCameraMode(device.Id, modeItem.Mode.DisplayLabel);
+        }
+
         CameraLayerBinder.ApplyPickerSelection(
             _streamService.Layers,
             device,
@@ -1250,7 +1236,7 @@ public class MainForm : Form
         if (_streamService.Layouts.Current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera)
         {
             _streamService.Layouts.Apply(_streamService.Layouts.Current);
-            // Re-apply preferred device/mode after layout bind (layout AutoPicks).
+            // Re-apply preferred device/mode after layout bind.
             if (device is not null)
             {
                 CameraLayerBinder.ApplyPickerSelection(

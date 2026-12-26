@@ -482,8 +482,22 @@ public sealed class LayerInspectorPanel : Panel
         _cropRight.Enabled = cropEnabled;
         _cropBottom.Enabled = cropEnabled;
         _removeButton.Enabled = enabled;
-        _moveUpButton.Enabled = enabled;
-        _moveDownButton.Enabled = enabled;
+        var selectedIndex = -1;
+        if (layer is not null)
+        {
+            var layers = _graph.Layers;
+            for (var i = 0; i < layers.Count; i++)
+            {
+                if (layers[i].Id == layer.Id)
+                {
+                    selectedIndex = i;
+                    break;
+                }
+            }
+        }
+
+        _moveUpButton.Enabled = selectedIndex > 0;
+        _moveDownButton.Enabled = selectedIndex >= 0 && selectedIndex < _graph.Layers.Count - 1;
         _textBox.Enabled = layer?.Kind == PreviewLayerKind.Text;
 
         if (_editVertical && _vertical is not null)

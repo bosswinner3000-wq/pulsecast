@@ -152,7 +152,7 @@ public static class LayerOverlayCompositor
             case PreviewLayerKind.VirtualCameraStub:
             case PreviewLayerKind.Image:
                 if (layer.Kind != PreviewLayerKind.Image
-                    && !layer.TryCopySource(out _, out _, out _))
+                    && !layer.HasLiveCapture)
                 {
                     BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, layer.StubB, layer.StubG, layer.StubR, opacity);
                     break;
