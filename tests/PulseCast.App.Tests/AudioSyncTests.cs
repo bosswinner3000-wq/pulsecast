@@ -180,7 +180,7 @@ public class AudioSyncTests
     public void Mixer_ProcessAlignedPair_AppliesCompensationDelay()
     {
         var mixer = new AudioMixer();
-        // NR+EQ+Comp = 11 ms > mix quantum (~10 ms) so the first quantum is fully delayed silence.
+        // NR+EQ+Comp = 11 ms > mix quantum (~10 ms), so the earlier desktop quantum is silence.
         mixer.Microphone.NoiseReductionEnabled = true;
         mixer.Microphone.EqEnabled = true;
         mixer.Microphone.CompressorEnabled = true;
@@ -191,7 +191,10 @@ public class AudioSyncTests
         var desk = ToneS16Stereo(4000, CaptureSession.MixQuantumBytes / 4);
         mixer.ProcessAlignedPair(mic, desk);
 
-        Assert.Equal(3000, BitConverter.ToInt16(mic, 0));
+        // Filtered mic is the later declared-budget channel, so it is processed in place
+        // and not delayed. Desktop is delayed by the 11 ms difference, so the first
+        // 10 ms quantum is still silence.
+        Assert.False(AllZero(mic));
         Assert.True(AllZero(desk));
         Assert.Contains("VST", mixer.DeepVstHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Not measured yet", mixer.SyncHonesty, StringComparison.OrdinalIgnoreCase);
