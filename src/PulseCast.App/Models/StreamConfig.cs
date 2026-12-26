@@ -79,6 +79,26 @@ public sealed class StreamConfig
     /// <summary>Which canvas this config publishes (primary=landscape, also=vertical).</summary>
     public OutputCanvas PublishCanvas { get; set; } = OutputCanvas.Landscape;
 
+    /// <summary>Milestone 5.3 replay buffer — off until enabled.</summary>
+    public bool ReplayBufferEnabled { get; set; }
+
+    public int ReplayBufferSeconds { get; set; } = ReplayBuffer.DefaultSeconds;
+
+    /// <summary>Milestone 5.3 virtual camera output — off until enabled.</summary>
+    public bool VirtualCameraEnabled { get; set; }
+
+    /// <summary>Milestone 5.3 optional studio mode — not the default window.</summary>
+    public bool StudioModeEnabled { get; set; }
+
+    public StudioTransition StudioTransition { get; set; } = StudioTransition.Cut;
+
+    public string HotkeyGoLive { get; set; } = "F9";
+    public string HotkeyStop { get; set; } = "F10";
+    public string HotkeyMute { get; set; } = "F8";
+    public string HotkeyLayoutSwitch { get; set; } = "F7";
+    public string HotkeySaveReplay { get; set; } = "F11";
+    public string HotkeyTake { get; set; } = "F6";
+
     public bool HasAlsoSendTo => DualOutput.IsEnabled(AlsoSendTo);
 
     /// <summary>Plain platform label for Basic settings (Twitch, YouTube, Custom, …).</summary>
@@ -100,7 +120,18 @@ public sealed class StreamConfig
         AlsoSendTo = string.IsNullOrWhiteSpace(AlsoSendTo) ? DualOutput.Off : AlsoSendTo.Trim(),
         AlsoServerUrl = AlsoServerUrl,
         TlsVerify = TlsVerify,
-        TlsCaFilePath = TlsCaFilePath
+        TlsCaFilePath = TlsCaFilePath,
+        ReplayBufferEnabled = ReplayBufferEnabled,
+        ReplayBufferSeconds = ReplayBuffer.ClampSeconds(ReplayBufferSeconds),
+        VirtualCameraEnabled = VirtualCameraEnabled,
+        StudioModeEnabled = StudioModeEnabled,
+        StudioTransition = StudioMode.DisplayName(StudioTransition),
+        HotkeyGoLive = string.IsNullOrWhiteSpace(HotkeyGoLive) ? "F9" : HotkeyGoLive.Trim(),
+        HotkeyStop = string.IsNullOrWhiteSpace(HotkeyStop) ? "F10" : HotkeyStop.Trim(),
+        HotkeyMute = string.IsNullOrWhiteSpace(HotkeyMute) ? "F8" : HotkeyMute.Trim(),
+        HotkeyLayoutSwitch = string.IsNullOrWhiteSpace(HotkeyLayoutSwitch) ? "F7" : HotkeyLayoutSwitch.Trim(),
+        HotkeySaveReplay = string.IsNullOrWhiteSpace(HotkeySaveReplay) ? "F11" : HotkeySaveReplay.Trim(),
+        HotkeyTake = string.IsNullOrWhiteSpace(HotkeyTake) ? "F6" : HotkeyTake.Trim()
     };
 
     public static StreamConfig FromPreferences(StreamPreferences preferences) => new()
@@ -123,6 +154,22 @@ public sealed class StreamConfig
         TlsVerify = preferences.TlsVerify,
         TlsCaFilePath = preferences.TlsCaFilePath,
         StreamKey = string.Empty,
-        AlsoStreamKey = string.Empty
+        AlsoStreamKey = string.Empty,
+        ReplayBufferEnabled = preferences.ReplayBufferEnabled,
+        ReplayBufferSeconds = ReplayBuffer.ClampSeconds(
+            preferences.ReplayBufferSeconds <= 0 ? ReplayBuffer.DefaultSeconds : preferences.ReplayBufferSeconds),
+        VirtualCameraEnabled = preferences.VirtualCameraEnabled,
+        StudioModeEnabled = preferences.StudioModeEnabled,
+        StudioTransition = StudioMode.ParseTransition(preferences.StudioTransition),
+        HotkeyGoLive = string.IsNullOrWhiteSpace(preferences.HotkeyGoLive) ? "F9" : preferences.HotkeyGoLive.Trim(),
+        HotkeyStop = string.IsNullOrWhiteSpace(preferences.HotkeyStop) ? "F10" : preferences.HotkeyStop.Trim(),
+        HotkeyMute = string.IsNullOrWhiteSpace(preferences.HotkeyMute) ? "F8" : preferences.HotkeyMute.Trim(),
+        HotkeyLayoutSwitch = string.IsNullOrWhiteSpace(preferences.HotkeyLayoutSwitch)
+            ? "F7"
+            : preferences.HotkeyLayoutSwitch.Trim(),
+        HotkeySaveReplay = string.IsNullOrWhiteSpace(preferences.HotkeySaveReplay)
+            ? "F11"
+            : preferences.HotkeySaveReplay.Trim(),
+        HotkeyTake = string.IsNullOrWhiteSpace(preferences.HotkeyTake) ? "F6" : preferences.HotkeyTake.Trim()
     };
 }

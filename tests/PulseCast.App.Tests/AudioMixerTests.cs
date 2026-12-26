@@ -381,7 +381,17 @@ public class AudioMixerTests
             mixer: mixer);
 
         await session.StartAsync();
-        await Task.Delay(40);
+        // Desktop audio is delayed 80ms. A fixed 40ms sleep can overshoot on a
+        // loaded CI runner and see the first real desktop chunk. Poll only while
+        // the delayed source has not emitted yet.
+        var silenceDeadline = DateTime.UtcNow.AddMilliseconds(60);
+        while (DateTime.UtcNow < silenceDeadline && loop.ChunksEmitted == 0)
+        {
+            Assert.Equal(0, session.MixedAudioQueue.Count);
+            await Task.Delay(5);
+        }
+
+        Assert.Equal(0, loop.ChunksEmitted);
         Assert.Equal(0, session.MixedAudioQueue.Count);
 
         await WaitForToneChunksAsync(loop);

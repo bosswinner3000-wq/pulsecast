@@ -78,6 +78,15 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Milestone 5.2 per-destination status (primary + optional Also send to).</summary>
     public DestinationLaneSet Lanes { get; } = new();
 
+    /// <summary>Milestone 5.3 replay buffer — off until enabled.</summary>
+    public ReplayBuffer Replay { get; } = new();
+
+    /// <summary>Milestone 5.3 virtual camera output — off until enabled.</summary>
+    public VirtualCameraOutput VirtualCamera { get; } = new();
+
+    /// <summary>Milestone 5.3 optional studio mode — not the default window.</summary>
+    public StudioMode Studio { get; } = new();
+
     public StreamService()
         : this(info => new Process { StartInfo = info, EnableRaisingEvents = true })
     {
@@ -319,6 +328,8 @@ public sealed class StreamService : IAsyncDisposable
             _sessionStreamKey = config.StreamKey;
             _alsoStreamKey = config.HasAlsoSendTo ? config.AlsoStreamKey : null;
             _activeConfig = CloneConfig(config);
+            ApplyReplayStudioOutputs(config);
+            AttachPreviewOutputs();
             _alsoConfig = null;
             _resolvedFfmpegPath = resolvedFfmpeg;
             _rtmpRetryCount = 0;
@@ -441,6 +452,8 @@ public sealed class StreamService : IAsyncDisposable
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
+                VirtualCamera.Stop();
+                DetachPreviewOutputs();
                 ClearSessionLaunchState();
                 if (Volatile.Read(ref _generation) == generation && Status != StreamStatus.Stopped)
                 {
@@ -460,6 +473,8 @@ public sealed class StreamService : IAsyncDisposable
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
+                VirtualCamera.Stop();
+                DetachPreviewOutputs();
                 ClearSessionLaunchState();
                 if (Volatile.Read(ref _generation) == generation && Status != StreamStatus.Stopped)
                 {
@@ -501,6 +516,8 @@ public sealed class StreamService : IAsyncDisposable
             await CleanupCaptureAsync().ConfigureAwait(false);
             await CleanupAlsoProcessAsync(_alsoProcess, _alsoStreamKey).ConfigureAwait(false);
             _alsoProcess = null;
+            VirtualCamera.Stop();
+            DetachPreviewOutputs();
             ClearSessionLaunchState();
             if (Status != StreamStatus.Stopped)
             {
@@ -529,6 +546,9 @@ public sealed class StreamService : IAsyncDisposable
         // Preview cover first so the UI never shows a stale composite after the click.
         Preview.ShowPrivacyCover();
         VerticalPreview.ShowPrivacyCover();
+        Studio.SetPrivacyCover(true);
+        VirtualCamera.ClearFrame();
+        Replay.Flush();
         _captureSession?.PrivacyOff();
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
     }
@@ -560,6 +580,8 @@ public sealed class StreamService : IAsyncDisposable
             try { _sessionCts?.Cancel(); } catch { /* ignore */ }
 
             Lanes.ResetAllStopped();
+            VirtualCamera.Stop();
+            DetachPreviewOutputs();
             if (Status != StreamStatus.Stopped)
             {
                 SetStatus(StreamStatus.Stopped);
@@ -590,6 +612,8 @@ public sealed class StreamService : IAsyncDisposable
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
         Preview.ClearPrivacyCover();
         VerticalPreview.ClearPrivacyCover();
+        Studio.SetPrivacyCover(false);
+        AttachPreviewOutputs();
         var bridge = new CapturePipeBridge(
             captureSession,
             width,
@@ -714,6 +738,10 @@ public sealed class StreamService : IAsyncDisposable
         Layouts.DetachCameras();
         Cameras.Dispose();
         Lanes.Dispose();
+        DetachPreviewOutputs();
+        Replay.Dispose();
+        VirtualCamera.Dispose();
+        Studio.Dispose();
         _gate.Dispose();
     }
 
@@ -1303,6 +1331,8 @@ public sealed class StreamService : IAsyncDisposable
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
         Preview.ClearPrivacyCover();
         VerticalPreview.ClearPrivacyCover();
+        Studio.SetPrivacyCover(false);
+        AttachPreviewOutputs();
         var bridge = new CapturePipeBridge(
             session,
             width,
@@ -1899,8 +1929,91 @@ public sealed class StreamService : IAsyncDisposable
         AlsoSendTo = config.AlsoSendTo,
         AlsoServerUrl = config.AlsoServerUrl,
         AlsoStreamKey = config.AlsoStreamKey,
-        PublishCanvas = config.PublishCanvas
+        PublishCanvas = config.PublishCanvas,
+        ReplayBufferEnabled = config.ReplayBufferEnabled,
+        ReplayBufferSeconds = config.ReplayBufferSeconds,
+        VirtualCameraEnabled = config.VirtualCameraEnabled,
+        StudioModeEnabled = config.StudioModeEnabled,
+        StudioTransition = config.StudioTransition,
+        HotkeyGoLive = config.HotkeyGoLive,
+        HotkeyStop = config.HotkeyStop,
+        HotkeyMute = config.HotkeyMute,
+        HotkeyLayoutSwitch = config.HotkeyLayoutSwitch,
+        HotkeySaveReplay = config.HotkeySaveReplay,
+        HotkeyTake = config.HotkeyTake
     };
+
+    private bool _previewOutputsAttached;
+
+    private void ApplyReplayStudioOutputs(StreamConfig config)
+    {
+        if (config.ReplayBufferEnabled)
+        {
+            Replay.Enable(config.ReplayBufferSeconds);
+        }
+        else
+        {
+            Replay.Disable();
+        }
+
+        if (config.VirtualCameraEnabled)
+        {
+            VirtualCamera.Enable();
+            _ = VirtualCamera.TryStart(out _);
+        }
+        else
+        {
+            VirtualCamera.Disable();
+        }
+
+        Studio.Transition = config.StudioTransition;
+        if (config.StudioModeEnabled)
+        {
+            Studio.Enable();
+        }
+        else
+        {
+            Studio.Disable();
+        }
+    }
+
+    private void AttachPreviewOutputs()
+    {
+        if (_previewOutputsAttached)
+        {
+            return;
+        }
+
+        Preview.Changed += OnPreviewFrameForOutputs;
+        _previewOutputsAttached = true;
+    }
+
+    private void DetachPreviewOutputs()
+    {
+        if (!_previewOutputsAttached)
+        {
+            return;
+        }
+
+        Preview.Changed -= OnPreviewFrameForOutputs;
+        _previewOutputsAttached = false;
+    }
+
+    private void OnPreviewFrameForOutputs()
+    {
+        if (!Preview.TryGetLatest(out var bgra, out var width, out var height) || bgra.Length == 0)
+        {
+            return;
+        }
+
+        var fps = _activeConfig?.CaptureFrameRate > 0 ? _activeConfig.CaptureFrameRate : 30.0;
+        Replay.AdmitFrame(bgra, width, height, TimeSpan.FromSeconds(1.0 / fps));
+        VirtualCamera.PushFrame(bgra);
+        if (Studio.IsEnabled)
+        {
+            Studio.StagePreviewFrame(bgra, width, height);
+        }
+    }
 
     private async Task DrainStdoutAsync(Process process)
     {

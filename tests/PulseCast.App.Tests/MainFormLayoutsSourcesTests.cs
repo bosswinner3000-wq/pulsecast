@@ -31,7 +31,9 @@ public class MainFormLayoutsSourcesTests
             Assert.Contains("Screen", honesty!.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Equal("Layout honesty", honesty.AccessibleName);
 
-            Assert.Null(form.Controls.Find("studioModeToggle", true).FirstOrDefault());
+            var studio = form.Controls.Find("studioModeToggle", true).FirstOrDefault() as CheckBox;
+            Assert.NotNull(studio);
+            Assert.False(studio!.Checked);
             Assert.NotNull(form.Controls.Find("verticalCanvasToggle", true).FirstOrDefault());
             Assert.NotNull(form.Controls.Find("startStreamButton", true).FirstOrDefault());
         });
