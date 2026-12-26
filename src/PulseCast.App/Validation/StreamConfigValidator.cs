@@ -65,6 +65,20 @@ public static class StreamConfigValidator
                 error = $"WHIP token must be at most {MaxWhipTokenLength} characters.";
                 return false;
             }
+
+            if (config.StreamKey.Any(char.IsControl))
+            {
+                error = "WHIP token must not contain control characters.";
+                return false;
+            }
+
+            if (config.StreamKey.Length > 0 &&
+                Uri.TryCreate(config.ServerUrl, UriKind.Absolute, out var whipUri) &&
+                string.Equals(whipUri.Scheme, "http", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "WHIP token cannot be sent over plain http://.";
+                return false;
+            }
         }
 
         error = ValidateEncoder(config.Encoder);
@@ -142,6 +156,13 @@ public static class StreamConfigValidator
         if (!IsAllowedScheme(uri.Scheme, protocol))
         {
             return DestinationSchemeMessage(protocol);
+        }
+
+        if (protocol == OutputProtocol.Whip &&
+            string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase) &&
+            !IsLocalWhipHost(uri.Host))
+        {
+            return "WHIP http:// URLs are allowed only for localhost.";
         }
 
         if (string.IsNullOrWhiteSpace(uri.Host))
@@ -236,7 +257,7 @@ public static class StreamConfigValidator
         if (protocol == OutputProtocol.Srt)
         {
             var builder = new UriBuilder(uri) { Fragment = string.Empty };
-            if (!string.IsNullOrWhiteSpace(streamKey))
+            if (!string.IsNullOrWhiteSpace(streamKey) && !QueryHasKey(builder.Query, "streamid"))
             {
                 var escaped = Uri.EscapeDataString(streamKey.Trim());
                 var query = string.IsNullOrEmpty(builder.Query)
@@ -288,12 +309,36 @@ public static class StreamConfigValidator
 
     private static string TrimQuery(string query) => query.StartsWith('?') ? query[1..] : query;
 
+    private static bool QueryHasKey(string? query, string key)
+    {
+        if (string.IsNullOrEmpty(query))
+        {
+            return false;
+        }
+
+        foreach (var pair in TrimQuery(query).Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var name = eq >= 0 ? pair[..eq] : pair;
+            if (string.Equals(Uri.UnescapeDataString(name), key, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsLocalWhipHost(string host) =>
+        string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsAllowedScheme(string scheme, OutputProtocol protocol) =>
         protocol switch
         {
             OutputProtocol.Srt => string.Equals(scheme, "srt", StringComparison.OrdinalIgnoreCase),
             OutputProtocol.Whip =>
-                string.Equals(scheme, "whip", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(scheme, "https", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(scheme, "http", StringComparison.OrdinalIgnoreCase),
             _ => string.Equals(scheme, "rtmp", StringComparison.OrdinalIgnoreCase) ||
@@ -331,7 +376,7 @@ public static class StreamConfigValidator
     private static string DestinationSchemeMessage(OutputProtocol protocol) => protocol switch
     {
         OutputProtocol.Srt => "SRT URL must use the srt:// scheme.",
-        OutputProtocol.Whip => "WHIP URL must use the https://, http://, or whip:// scheme.",
+        OutputProtocol.Whip => "WHIP URL must use the https:// scheme, or http:// on localhost.",
         _ => "RTMP / RTMPS URL must use the rtmp:// or rtmps:// scheme."
     };
 

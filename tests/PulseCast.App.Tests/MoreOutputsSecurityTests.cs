@@ -88,18 +88,44 @@ public class MoreOutputsSecurityTests
         };
         var whipSummary = FfmpegCommandBuilder.BuildDiagnosticSummary(whip);
         Assert.DoesNotContain("whip-bearer-token", whipSummary, StringComparison.Ordinal);
-        Assert.DoesNotContain("Authorization: Bearer whip-bearer-token", whipSummary, StringComparison.Ordinal);
+        Assert.DoesNotContain("-authorization whip-bearer-token", whipSummary, StringComparison.Ordinal);
         Assert.DoesNotContain("https://example.com/whip", whipSummary, StringComparison.OrdinalIgnoreCase);
+
+        whip.RecordLocally = true;
+        whip.LocalRecordingPath = @"C:\Videos\PulseCast\whip-copy.mp4";
+        var teeSummary = FfmpegCommandBuilder.BuildDiagnosticSummary(whip);
+        Assert.DoesNotContain("whip-bearer-token", teeSummary, StringComparison.Ordinal);
+        Assert.DoesNotContain("authorization=whip-bearer-token", teeSummary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TryValidate_Whip_RejectsControlCharactersInTokenWithoutEchoingIt()
+    {
+        const string token = "bad\r\ntoken";
+        var config = new StreamConfig
+        {
+            Destination = OutputDestination.CustomWhip,
+            ServerUrl = "https://example.com/whip",
+            StreamKey = token,
+            Encoder = "x264",
+            BitrateKbps = 2500
+        };
+
+        Assert.False(StreamConfigValidator.TryValidate(config, out var error));
+        Assert.Contains("control", error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(token, error, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Redact_MasksPassphraseQueryAndBearerHeaderEvenWithoutKnownSecretList()
     {
         var redacted = DiagnosticRedactor.Redact(
-            "srt://host:9000?passphrase=plain-secret Authorization: Bearer tok_live_123");
+            "srt://host:9000?passphrase=plain-secret Authorization: Bearer tok_live_123 -authorization whip-secret authorization=tee-secret");
 
         Assert.DoesNotContain("plain-secret", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("tok_live_123", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("whip-secret", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("tee-secret", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("srt://", redacted, StringComparison.OrdinalIgnoreCase);
     }
 

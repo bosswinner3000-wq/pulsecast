@@ -29,14 +29,6 @@ public static class FfmpegCommandBuilder
             "-progress", "pipe:1"
         };
 
-        if (protocol == OutputProtocol.Whip &&
-            !recordOnly &&
-            !string.IsNullOrWhiteSpace(config.StreamKey))
-        {
-            args.Add("-headers");
-            args.Add("Authorization: Bearer " + config.StreamKey.Trim() + "\r\n");
-        }
-
         if (config.InputKind == CaptureInputKind.WindowsCapture)
         {
             AppendCaptureInputs(args, config);
@@ -65,6 +57,13 @@ public static class FfmpegCommandBuilder
         {
             args.Add("-preset");
             args.Add(preset);
+        }
+
+        if (protocol == OutputProtocol.Whip)
+        {
+            // WHIP/WebRTC rejects H.264 B-frames (FFmpeg: "Unsupported B frames by RTC").
+            args.Add("-bf");
+            args.Add("0");
         }
 
         args.Add("-pix_fmt");
@@ -113,6 +112,7 @@ public static class FfmpegCommandBuilder
                 AppendTlsVerifyFlags(args, config, destination);
             }
 
+            AppendWhipAuthorization(args, config);
             AppendPublishOutput(args, protocol, destination);
             return args;
         }
@@ -123,6 +123,13 @@ public static class FfmpegCommandBuilder
         }
 
         // One encode, two muxers. Codec options stay on the parent so both slaves share packets.
+        // tee cannot auto-detect muxer needs such as global headers.
+        if (protocol == OutputProtocol.Whip)
+        {
+            args.Add("-flags");
+            args.Add("+global_header");
+        }
+
         args.Add("-f");
         args.Add("tee");
         args.Add(BuildRecordingTeeSpec(config, destination, protocol));
@@ -151,7 +158,14 @@ public static class FfmpegCommandBuilder
         }
         else if (protocol == OutputProtocol.Whip)
         {
-            publishSlave = "[f=whip:onfail=abort]" + NormalizeTeeTarget(destination);
+            var whipOptions = new StringBuilder("f=whip:onfail=abort");
+            if (TryGetWhipAuthorization(config, destination, out var token))
+            {
+                whipOptions.Append(":authorization=");
+                whipOptions.Append(EscapeTeeOptionValue(token));
+            }
+
+            publishSlave = "[" + whipOptions + "]" + NormalizeTeeTarget(destination);
         }
         else
         {
@@ -198,6 +212,40 @@ public static class FfmpegCommandBuilder
             _ => "flv"
         });
         args.Add(destination);
+    }
+
+    /// <summary>
+    /// WHIP muxer Bearer token. Must be an output option after the inputs;
+    /// <c>-headers</c> before lavfi/rawvideo fails with "Option headers not found".
+    /// Never attach a token to a plain <c>http://</c> URL.
+    /// </summary>
+    private static void AppendWhipAuthorization(List<string> args, StreamConfig config)
+    {
+        if (!TryGetWhipAuthorization(config, config.ServerUrl, out var token))
+        {
+            return;
+        }
+
+        args.Add("-authorization");
+        args.Add(token);
+    }
+
+    private static bool TryGetWhipAuthorization(StreamConfig config, string destination, out string token)
+    {
+        token = string.Empty;
+        if (config.Protocol != OutputProtocol.Whip || string.IsNullOrWhiteSpace(config.StreamKey))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(destination, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        token = config.StreamKey.Trim();
+        return token.Length > 0;
     }
 
     /// <summary>

@@ -26,7 +26,7 @@ public static class OutputDestination
     ];
 
     public const string NonRtmpReceiverHonesty =
-        "SRT and WHIP destinations are wired in the publisher path; live receiver proof is PulseCast Dev soak evidence — not claimed green here.";
+        "SRT and WHIP publishing is wired. A live receiver check is still needed before treating those destinations as proven.";
 
     public static string? SuggestedServerUrl(string? destination) =>
         destination?.Trim() switch
