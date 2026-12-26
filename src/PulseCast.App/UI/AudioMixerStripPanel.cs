@@ -32,7 +32,8 @@ public sealed class AudioMixerStripPanel : Panel
         _micRow = new ChannelRow(_mixer.Microphone, "mic");
         _desktopRow = new ChannelRow(_mixer.Desktop, "desktop");
         BuildUi();
-        StartMeterTimer();
+        HandleCreated += (_, _) => StartMeterTimer();
+        HandleDestroyed += (_, _) => StopMeterTimer();
     }
 
     public void ApplyTheme(Color surface, Color elevated, Color foreground, Color muted, Color input, Color border)
@@ -53,9 +54,7 @@ public sealed class AudioMixerStripPanel : Panel
     {
         if (disposing)
         {
-            _meterTimer?.Stop();
-            _meterTimer?.Dispose();
-            _meterTimer = null;
+            StopMeterTimer();
         }
 
         base.Dispose(disposing);
@@ -88,11 +87,14 @@ public sealed class AudioMixerStripPanel : Panel
 
         _honestyLabel.Name = "audioMixerHonestyLabel";
         _honestyLabel.AutoSize = true;
+        _honestyLabel.MaximumSize = new Size(360, 0);
         _honestyLabel.Tag = "muted";
         _honestyLabel.Margin = new Padding(0, 4, 0, 0);
         _honestyLabel.Text = _mixer.MultiSourceRoutingHonesty
             + " " + _mixer.MonitoringHonesty
-            + " " + _mixer.DeepVstHonesty;
+            + " " + _mixer.MeterHonesty
+            + " " + _mixer.DeepVstHonesty
+            + " " + _mixer.SyncHonesty;
 
         _advancedBox.Name = "audioMixerAdvancedCheckBox";
         _advancedBox.Text = "Advanced";
@@ -140,6 +142,11 @@ public sealed class AudioMixerStripPanel : Panel
 
     private void StartMeterTimer()
     {
+        if (_meterTimer is not null)
+        {
+            return;
+        }
+
         _meterTimer = new System.Windows.Forms.Timer { Interval = 100 };
         _meterTimer.Tick += (_, _) =>
         {
@@ -149,6 +156,13 @@ public sealed class AudioMixerStripPanel : Panel
             _desktopRow.RefreshSyncStatus();
         };
         _meterTimer.Start();
+    }
+
+    private void StopMeterTimer()
+    {
+        _meterTimer?.Stop();
+        _meterTimer?.Dispose();
+        _meterTimer = null;
     }
 
     private sealed class ChannelRow
@@ -200,7 +214,7 @@ public sealed class AudioMixerStripPanel : Panel
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108F));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64F));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148F));
 
             _nameLabel.Text = channel.PlainName;
             _nameLabel.Name = namePrefix + "MixerNameLabel";
@@ -215,7 +229,7 @@ public sealed class AudioMixerStripPanel : Panel
             _levelBar.TickStyle = TickStyle.None;
             _levelBar.Value = (int)Math.Round(channel.Level * 100);
             _levelBar.AccessibleName = channel.PlainName + " level";
-            _levelBar.AccessibleDescription = "Volume level for " + channel.PlainName;
+            _levelBar.AccessibleDescription = "Volume level for " + channel.PlainName + " from 0 to 100 percent.";
             _levelBar.ValueChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -234,11 +248,16 @@ public sealed class AudioMixerStripPanel : Panel
             };
 
             _monitorBox.Name = namePrefix + "MixerMonitorCheckBox";
-            _monitorBox.Text = "Monitor";
+            _monitorBox.Text = "Monitor (mark only)";
             _monitorBox.AutoSize = true;
             _monitorBox.Dock = DockStyle.Fill;
             _monitorBox.AccessibleName = "Monitor " + channel.PlainName;
-            _monitorBox.AccessibleDescription = "Optional local listen — off until asked.";
+            _monitorBox.AccessibleDescription =
+                "Marks " + channel.PlainName + " for local listen. Headphone and speaker playback is not wired yet.";
+            var monitorTip = new ToolTip();
+            monitorTip.SetToolTip(
+                _monitorBox,
+                "Mark only — headphone and speaker playback is not wired yet.");
             _monitorBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -252,9 +271,12 @@ public sealed class AudioMixerStripPanel : Panel
 
             _syncStatusLabel.Name = namePrefix + "MixerSyncStatusLabel";
             _syncStatusLabel.AutoSize = true;
+            _syncStatusLabel.MaximumSize = new Size(360, 0);
             _syncStatusLabel.Tag = "muted";
             _syncStatusLabel.Margin = new Padding(0, 2, 0, 0);
             _syncStatusLabel.AccessibleName = channel.PlainName + " sync status";
+            _syncStatusLabel.AccessibleDescription =
+                channel.PlainName + " sync status. Stays at Not measured yet until a measured skew value is supplied; live A/V drift is not wired into this strip.";
             _syncStatusLabel.Text = channel.SyncStatusPlain;
 
             _meter.Name = namePrefix + "MixerMeter";
@@ -264,6 +286,8 @@ public sealed class AudioMixerStripPanel : Panel
             _meter.Maximum = 100;
             _meter.Style = ProgressBarStyle.Continuous;
             _meter.AccessibleName = channel.PlainName + " level meter";
+            _meter.AccessibleDescription =
+                channel.PlainName + " peak meter. Stays at zero until capture is processing audio, and drops back to zero when chunks stop.";
 
             var filters = new FlowLayoutPanel
             {
@@ -280,6 +304,8 @@ public sealed class AudioMixerStripPanel : Panel
             _noiseBox.Text = "Reduce noise";
             _noiseBox.AutoSize = true;
             _noiseBox.AccessibleName = "Reduce noise on " + channel.PlainName;
+            _noiseBox.AccessibleDescription =
+                "Built-in soft gate on the mix path for " + channel.PlainName + ". Off until asked.";
             _noiseBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -290,6 +316,8 @@ public sealed class AudioMixerStripPanel : Panel
             _eqBox.Text = "EQ";
             _eqBox.AutoSize = true;
             _eqBox.AccessibleName = "EQ on " + channel.PlainName;
+            _eqBox.AccessibleDescription =
+                "Built-in presence EQ on the mix path for " + channel.PlainName + ". Off until asked.";
             _eqBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -300,6 +328,8 @@ public sealed class AudioMixerStripPanel : Panel
             _compBox.Text = "Compressor";
             _compBox.AutoSize = true;
             _compBox.AccessibleName = "Compressor on " + channel.PlainName;
+            _compBox.AccessibleDescription =
+                "Built-in peak compressor on the mix path for " + channel.PlainName + ". Off until asked.";
             _compBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -329,9 +359,10 @@ public sealed class AudioMixerStripPanel : Panel
             AdvancedRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             AdvancedRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100F));
 
-            _offsetLabel.Text = channel.PlainName + " sync offset (ms)";
+            _offsetLabel.Text = channel.PlainName + " sync offset (ms, delay only)";
             _offsetLabel.Name = namePrefix + "MixerSyncOffsetLabel";
             _offsetLabel.AutoSize = true;
+            _offsetLabel.MaximumSize = new Size(360, 0);
             _offsetLabel.Dock = DockStyle.Fill;
             _offsetLabel.TextAlign = ContentAlignment.MiddleLeft;
             _offsetLabel.Tag = "muted";
@@ -344,7 +375,8 @@ public sealed class AudioMixerStripPanel : Panel
             _offsetBox.Dock = DockStyle.Fill;
             _offsetBox.Tag = "input";
             _offsetBox.AccessibleName = channel.PlainName + " manual sync offset";
-            _offsetBox.AccessibleDescription = "Manual sync offset in milliseconds. Positive makes this source later.";
+            _offsetBox.AccessibleDescription =
+                "Manual sync offset in milliseconds. Positive delays this source. Negative can only pull earlier when compensation delay is already applied. This is not hardware clock sync.";
             _offsetBox.ValueChanged += (_, _) =>
             {
                 if (_suppress) return;

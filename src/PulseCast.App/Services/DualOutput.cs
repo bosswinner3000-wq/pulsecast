@@ -56,12 +56,16 @@ public static class DualOutput
             CaptureVideoPipePath = primary.CaptureVideoPipePath,
             CaptureAudioPipePath = primary.CaptureAudioPipePath,
             Destination = string.IsNullOrWhiteSpace(primary.AlsoSendTo) ? Off : primary.AlsoSendTo.Trim(),
+            Platform = OutputDestination.ToPlatform(
+                string.IsNullOrWhiteSpace(primary.AlsoSendTo) ? Off : primary.AlsoSendTo.Trim()),
             RecordLocally = false,
             LocalRecordingPath = null,
             AlsoSendTo = Off,
             AlsoServerUrl = string.Empty,
             AlsoStreamKey = string.Empty,
-            PublishCanvas = OutputCanvas.Vertical
+            PublishCanvas = OutputCanvas.Vertical,
+            TlsVerify = primary.TlsVerify,
+            TlsCaFilePath = primary.TlsCaFilePath
         };
     }
 }

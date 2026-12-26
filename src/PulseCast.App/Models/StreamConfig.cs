@@ -10,17 +10,17 @@ public sealed class StreamConfig
 {
     public string ServerUrl { get; set; } = "rtmp://localhost/live";
     public string StreamKey { get; set; } = string.Empty;
-    /// <summary>User request: Auto, NVENC, QSV, AMF, or x264.</summary>
-    public string Encoder { get; set; } = "x264";
+    /// <summary>User request: Auto, NVENC, QSV, AMF, or x264. Fresh sessions default to Auto.</summary>
+    public string Encoder { get; set; } = "Auto";
 
     /// <summary>
-    /// Resolved FFmpeg encoder id after capability selection (e.g. h264_nvenc / libx264).
+    /// Optional pre-resolved FFmpeg codec id (e.g. libx264). When set, Start skips the encoder probe
+    /// — used by unit tests and callers that already selected a concrete encoder.
     /// When null, <see cref="FfmpegCommandBuilder"/> maps <see cref="Encoder"/> labels directly.
     /// </summary>
     public string? ResolvedFfmpegEncoder { get; set; }
 
     public CompositionMode CompositionMode { get; set; } = CompositionMode.Letterbox;
-
     public int BitrateKbps { get; set; } = 6000;
 
     /// <summary>Synthetic lavfi (1.2) or Windows capture pipes (1.3).</summary>
@@ -49,6 +49,15 @@ public sealed class StreamConfig
 
     public double CaptureFrameRate { get; set; } = 30.0;
 
+    /// <summary>
+    /// When true (default), <c>rtmps://</c> destinations get FFmpeg TLS verify flags.
+    /// Matches the 1.2 operator proof; product gap closed in 1.5.
+    /// </summary>
+    public bool TlsVerify { get; set; } = true;
+
+    /// <summary>Optional CA bundle for <c>-ca_file</c> when verifying RTMPS.</summary>
+    public string? TlsCaFilePath { get; set; }
+
     /// <summary>Platform-first destination label (Twitch, Record to this PC, Custom SRT, …).</summary>
     public string Destination { get; set; } = OutputDestination.LocalTest;
 
@@ -72,6 +81,9 @@ public sealed class StreamConfig
 
     public bool HasAlsoSendTo => DualOutput.IsEnabled(AlsoSendTo);
 
+    /// <summary>Plain platform label for Basic settings (Twitch, YouTube, Custom, …).</summary>
+    public string Platform { get; set; } = StreamingPlatform.LocalTest;
+
     public bool IsRecordOnly => OutputDestination.IsRecordOnly(Destination);
 
     public OutputProtocol Protocol => OutputDestination.ResolveProtocol(Destination);
@@ -82,10 +94,13 @@ public sealed class StreamConfig
         Encoder = Encoder,
         BitrateKbps = BitrateKbps,
         Destination = Destination,
+        Platform = OutputDestination.ToPlatform(Destination),
         RecordLocally = RecordLocally,
         LocalRecordingPath = LocalRecordingPath,
         AlsoSendTo = string.IsNullOrWhiteSpace(AlsoSendTo) ? DualOutput.Off : AlsoSendTo.Trim(),
-        AlsoServerUrl = AlsoServerUrl
+        AlsoServerUrl = AlsoServerUrl,
+        TlsVerify = TlsVerify,
+        TlsCaFilePath = TlsCaFilePath
     };
 
     public static StreamConfig FromPreferences(StreamPreferences preferences) => new()
@@ -94,14 +109,19 @@ public sealed class StreamConfig
         Encoder = preferences.Encoder,
         BitrateKbps = preferences.BitrateKbps,
         Destination = string.IsNullOrWhiteSpace(preferences.Destination)
-            ? OutputDestination.InferFromServerUrl(preferences.ServerUrl)
+            ? OutputDestination.FromPlatform(preferences.Platform, preferences.ServerUrl)
             : preferences.Destination,
+        Platform = string.IsNullOrWhiteSpace(preferences.Platform)
+            ? StreamingPlatform.InferFromServerUrl(preferences.ServerUrl)
+            : preferences.Platform,
         RecordLocally = preferences.RecordLocally,
         LocalRecordingPath = preferences.LocalRecordingPath,
         AlsoSendTo = string.IsNullOrWhiteSpace(preferences.AlsoSendTo)
             ? DualOutput.Off
             : preferences.AlsoSendTo.Trim(),
         AlsoServerUrl = preferences.AlsoServerUrl ?? string.Empty,
+        TlsVerify = preferences.TlsVerify,
+        TlsCaFilePath = preferences.TlsCaFilePath,
         StreamKey = string.Empty,
         AlsoStreamKey = string.Empty
     };

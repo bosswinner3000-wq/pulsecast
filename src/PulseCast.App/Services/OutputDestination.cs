@@ -26,7 +26,7 @@ public static class OutputDestination
     ];
 
     public const string NonRtmpReceiverHonesty =
-        "SRT and WHIP destinations are wired in the publisher path; live receiver proof is PulseCast Dev soak evidence — not claimed green here.";
+        "SRT and WHIP publishing is wired. A live receiver check is still needed before treating those destinations as proven.";
 
     public static string? SuggestedServerUrl(string? destination) =>
         destination?.Trim() switch
@@ -101,6 +101,37 @@ public static class OutputDestination
 
     public static bool IsRecordOnly(string? destination) =>
         string.Equals(destination?.Trim(), RecordToThisPc, StringComparison.Ordinal);
+
+    public static string ToPlatform(string? destination) =>
+        destination?.Trim() switch
+        {
+            Twitch => StreamingPlatform.Twitch,
+            YouTube => StreamingPlatform.YouTube,
+            LocalTest => StreamingPlatform.LocalTest,
+            _ => StreamingPlatform.Custom
+        };
+
+    public static string FromPlatform(string? platform, string? serverUrl)
+    {
+        var inferred = InferFromServerUrl(serverUrl);
+        if (inferred is CustomSrt or CustomWhip)
+        {
+            return inferred;
+        }
+
+        if (string.IsNullOrWhiteSpace(platform))
+        {
+            return inferred;
+        }
+
+        return platform.Trim() switch
+        {
+            StreamingPlatform.Twitch => Twitch,
+            StreamingPlatform.YouTube => YouTube,
+            StreamingPlatform.LocalTest => LocalTest,
+            _ => CustomRtmp
+        };
+    }
 }
 
 public enum OutputProtocol

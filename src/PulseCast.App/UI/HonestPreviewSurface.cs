@@ -17,12 +17,13 @@ public sealed class HonestPreviewSurface : Panel
     public const string IdleStatusText =
         "Large honest preview — composed output plus short overlay list.\r\n"
         + "Cameras and UVC capture cards appear by plain name; modes are what the device reports.\r\n"
+        + "Your phone stays a placeholder until phone-as-a-source (3.3).\r\n"
         + "Drag layers on the preview; crop/opacity live in the light inspector.";
 
     public const string IdleVerticalStatusText =
         "Portrait canvas — same sources, own crop and layout.\r\n"
         + "Not sent to a second platform yet (Milestone 5.2).\r\n"
-        + "Save a copy records landscape; a separate vertical file waits on Milestone 5.2.";
+        + "Save a copy still records the landscape canvas; vertical recording is not wired yet.";
 
     public const string PrivacyCoverText = "Privacy off — preview cleared.";
 
@@ -61,7 +62,7 @@ public sealed class HonestPreviewSurface : Panel
         AccessibleDescription =
             "Shows the same letterboxed composition sent to the encoder, including overlays. "
             + "Vertical toggles the portrait canvas. Privacy off clears it immediately. "
-            + "Cameras bind by plain name. Not Studio Mode.";
+            + "Cameras and capture cards bind by plain name. Your phone stays a placeholder. Not Studio Mode.";
         ResizeRedraw = true;
         _slot.Changed += OnSlotChanged;
         _verticalSlot.Changed += OnSlotChanged;
@@ -84,6 +85,20 @@ public sealed class HonestPreviewSurface : Panel
 
     public string StatusText => _statusText;
 
+    /// <summary>
+    /// Idle-preview mapping used by paint and selection chrome. Portrait mode
+    /// uses the 9×16 contain transform and <see cref="VerticalCanvas"/> placement.
+    /// </summary>
+    internal Rectangle GetIdleLayerClientRect(PreviewLayer layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+        var dest = FitContain(_showVertical ? new Size(9, 16) : new Size(16, 9), ClientSize);
+        return MapLayerRect(layer, dest);
+    }
+
+    internal Rectangle GetIdleCanvasDest() =>
+        FitContain(_showVertical ? new Size(9, 16) : new Size(16, 9), ClientSize);
+
     public void SetShowVertical(bool showVertical)
     {
         if (_showVertical == showVertical)
@@ -96,6 +111,17 @@ public sealed class HonestPreviewSurface : Panel
         _dragging = false;
         _dragLayer = null;
         _dragPlacement = null;
+        // Drop any previous portrait frame so toggling Vertical cannot flash a stale canvas.
+        // Keep the privacy cover if Privacy off is already active.
+        if (_slot.IsPrivacyCoverVisible || _verticalSlot.IsPrivacyCoverVisible)
+        {
+            _verticalSlot.ShowPrivacyCover();
+        }
+        else
+        {
+            _verticalSlot.ClearStoredFrame();
+        }
+
         RefreshFromSlot();
     }
 
@@ -213,8 +239,7 @@ public sealed class HonestPreviewSurface : Panel
         }
         else
         {
-            PreviewLayerHitTest.ApplyDrag(_dragLayer, _dragHandle, dx, dy);
-            _layers.NotifyMutated();
+            _layers.ApplyDrag(_dragLayer.Id, _dragHandle, dx, dy);
         }
 
         Invalidate();

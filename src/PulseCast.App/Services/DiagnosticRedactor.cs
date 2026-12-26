@@ -17,6 +17,18 @@ public static class DiagnosticRedactor
         @"(?:rtmps?|srt|whip|https?)://[^\s""']+",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex SecretQueryPattern = new(
+        @"(?i)\b(?:passphrase|password|token|streamid|authorization|auth)=([^&\s""'|:\]]+)",
+        RegexOptions.Compiled);
+
+    private static readonly Regex BearerPattern = new(
+        @"(?i)(Authorization:\s*Bearer\s+)(\S+)",
+        RegexOptions.Compiled);
+
+    private static readonly Regex AuthorizationOptionPattern = new(
+        @"(?i)(-authorization\s+)(\S+)",
+        RegexOptions.Compiled);
+
     public static string Redact(string? value, params string?[] secrets)
     {
         try
@@ -37,6 +49,14 @@ public static class DiagnosticRedactor
                 }
             }
 
+            result = BearerPattern.Replace(result, "$1" + Mask);
+            result = AuthorizationOptionPattern.Replace(result, "$1" + Mask);
+            result = SecretQueryPattern.Replace(result, match =>
+            {
+                var raw = match.Value;
+                var eq = raw.IndexOf('=');
+                return eq >= 0 ? raw[..(eq + 1)] + Mask : Mask;
+            });
             result = DestinationUriPattern.Replace(result, DestinationMask);
             return result;
         }

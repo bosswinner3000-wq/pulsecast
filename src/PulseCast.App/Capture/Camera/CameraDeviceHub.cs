@@ -37,10 +37,19 @@ public sealed class CameraDeviceHub : IDisposable
 
     public void Refresh()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_disposed)
+        {
+            return;
+        }
+
         var snapshot = _enumerator.Enumerate() ?? Array.Empty<CameraDeviceInfo>();
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             _devices = snapshot;
         }
 
@@ -55,16 +64,35 @@ public sealed class CameraDeviceHub : IDisposable
 
     public void Dispose()
     {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+        }
+
+        try { _watcher.DevicesChanged -= OnDevicesChanged; } catch { /* ignore */ }
+        try { _watcher.Dispose(); } catch { /* ignore */ }
+        Changed = null;
+    }
+
+    private void OnDevicesChanged()
+    {
         if (_disposed)
         {
             return;
         }
 
-        _disposed = true;
-        _watcher.DevicesChanged -= OnDevicesChanged;
-        _watcher.Dispose();
-        Changed = null;
+        try
+        {
+            Refresh();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Hot-plug can race hub dispose; ignore the late refresh.
+        }
     }
-
-    private void OnDevicesChanged() => Refresh();
 }

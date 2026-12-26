@@ -1,31 +1,34 @@
 # Milestone 5.2 — Second destination and dual output
 
-Roadmap §5.2. Build-only branch for PulseCast Dev handoff (no PR opened by this Project).
+Roadmap §5.2. GitHub pull request into `main` on `bosswinner3000-wq/pulsecast`.
 
 ## Goal
 Add a second destination as **Also send to** (not a protocol class), route landscape → primary and vertical (2.3) → also, with per-destination status and reconnect so one failure does not end the other.
 
 ## Base
 - Branch: `feat/m52-dual-output`
-- Stacked on: `feat/m51-more-outputs` @ `e079906`
+- Merged with: `main` (`ecb28ce5c9e130defd976dba77dd5656c93312e6`, Milestone 5.1 via PR #14)
 - GitHub SoT: `bosswinner3000-wq/pulsecast`
 
 ## Scope delivered
 - `DualOutput` + `AlsoSendToChoices` (Off + same catalog as primary) — not a new protocol family
 - `DestinationLaneSet` / `DestinationLaneState` — per-destination status lines (Landscape / Vertical)
 - StreamService dual publisher: independent primary + also FFmpeg processes; one fail/reconnect leaves the peer running
-- Also-send-to config on `StreamConfig` / preferences (URL persisted; also stream key ephemeral)
+- Also-send-to config on `StreamConfig` / preferences (URL persisted after query/userinfo strip; also stream key ephemeral)
 - CapturePipeBridge optional vertical publish pipes for WindowsCapture dual
 - FFmpeg synthetic vertical size (`1080x1920`) for the also lane
-- MainForm: **Also send to** picker, also URL/key, honesty, primary/also lane status
-- Vertical honesty updated for Also send to; dual receiver proof deferred to Dev
+- MainForm: **Also send to** picker, also URL/key, honesty, primary/also lane status, wrapping labels
+- Both lanes keep Milestone 5.1 FFmpeg 8+ rules: WHIP `-authorization` after inputs, `-bf 0`, `https://` (or localhost `http://` with no Bearer token), tee `authorization=` + `-flags +global_header` when Save a copy is on the primary lane
+- `EscapeTeeOptionValue` double-escapes `:`, `]`, `|`, and `\` so tee slave option values survive the muxer's first unescape pass
+- Also-send-to validation reuses primary WHIP/SRT/RTMP rules, including SRT passphrase 10–79, WHIP CR/LF/control rejection, no Bearer token over plain `http://`, and rejection of `whip://` / `whips://`
+- Docs: this file; ARCHITECTURE notes dual destination
 
 ## Explicit honesty / deferrals
-- **Live dual receiver proof** — publisher path unit-tested; both destinations receiver-proven is PulseCast Dev soak evidence
+- **Live dual receiver proof** — publisher path unit-tested; both destinations receiver-proven is still outstanding soak evidence
 - **WindowsCapture dual reconnect** — shared capture bridge is not torn down when the peer lane is still active; landscape pipe recreate while also is live is limited (synthetic dual reconnect is covered)
 - **Also send to + Record to this PC** — rejected in validation for now (publish destinations only)
-- Live Dell soak — **NOT RUN** (Dev ownership)
-- No GitHub PR from this Project (push-only)
+- **Separate vertical recording file** — not wired; Save a copy stays on the landscape/primary lane
+- Live dual-destination ingest, live SRT/WHIP servers, and Dell hardware — **NOT RUN** (deferred to the post-5.5 hardware/network pass)
 
 ## Acceptance matrix
 
@@ -36,8 +39,11 @@ Add a second destination as **Also send to** (not a protocol class), route lands
 | Per-destination status | **PASS** (unit) | `DestinationLaneSet`, MainForm lane labels |
 | One fail does not kill the other | **PASS** (unit) | `StreamServiceDualOutputTests`, lane set tests |
 | Independent reconnect | **PASS** (unit) | `StreamServiceDualOutputTests` also-lane republish |
-| Receiver-proven dual | **PARTIAL** | honesty note; Dev soak |
-| Live soak / Dell | **NOT RUN** | Dev ownership |
+| Dual-lane WHIP/SRT/RTMP FFmpeg 8+ args | **PASS** (unit) | `DualOutputFfmpegAndSecurityTests` |
+| Tee option double-escape | **PASS** (unit) | `EscapeTeeOptionValue_DoublesEscapesForColonBracketPipeAndBackslash` |
+| Second-destination secret redaction | **PASS** (unit) | `DualOutputFfmpegAndSecurityTests` |
+| Receiver-proven dual | **PARTIAL** | honesty note; live soak still required |
+| Live dual ingest / SRT / WHIP / Dell | **NOT RUN** | deferred to post-5.5 pass |
 
 ## How to run unit tests
 ```powershell

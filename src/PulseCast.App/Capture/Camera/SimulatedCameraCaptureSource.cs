@@ -55,6 +55,17 @@ public sealed class SimulatedCameraCaptureSource : IVideoCaptureSource
         return Task.CompletedTask;
     }
 
+    public void CloseSource()
+    {
+        if (Interlocked.Exchange(ref _closed, 1) != 0)
+        {
+            return;
+        }
+
+        try { _loopCts?.Cancel(); } catch { /* ignore */ }
+        SourceClosed?.Invoke();
+    }
+
     public async Task StopAsync()
     {
         _loopCts?.Cancel();

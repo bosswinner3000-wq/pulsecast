@@ -80,5 +80,6 @@ public class OutputDestinationTests
         Assert.Contains("receiver", OutputDestination.NonRtmpReceiverHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("SRT", OutputDestination.NonRtmpReceiverHonesty, StringComparison.Ordinal);
         Assert.Contains("WHIP", OutputDestination.NonRtmpReceiverHonesty, StringComparison.Ordinal);
+        Assert.DoesNotContain("PulseCast Dev soak evidence", OutputDestination.NonRtmpReceiverHonesty, StringComparison.Ordinal);
     }
 }

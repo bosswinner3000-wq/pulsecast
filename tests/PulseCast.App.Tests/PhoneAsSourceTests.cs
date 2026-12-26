@@ -31,8 +31,10 @@ public class PhoneAsSourceTests
         Assert.False(entry.IsStub);
         Assert.Contains("Use my phone", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("USB", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Wi-Fi", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("browser", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Phone Link", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not wired", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("scan QR", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("8787", entry.HonestyNote, StringComparison.Ordinal);
         Assert.DoesNotContain("deferred", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("5.4", entry.HonestyNote, StringComparison.Ordinal);
         Assert.Contains("not guaranteed", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
@@ -65,8 +67,12 @@ public class PhoneAsSourceTests
 
         Assert.Equal("Pixel 8 Android Webcam", layer.DisplayName);
         Assert.Equal("1080p · 30 fps", layer.BoundModeLabel);
-        Assert.False(layer.IsDeviceStub);
+        Assert.True(layer.IsBoundToDevice);
+        Assert.False(layer.HasLiveCapture);
+        Assert.True(layer.IsDeviceStub);
         Assert.Contains("Pixel 8", layer.HonestyNote, StringComparison.Ordinal);
+        Assert.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("placeholder", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("deferred", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -119,8 +125,10 @@ public class PhoneAsSourceTests
         Assert.Equal("iPhone Safari", session.ConnectedPhoneLabel);
         Assert.Equal("Your phone", session.SourceDisplayName);
         Assert.Contains("Phone ·", session.QualityLabel, StringComparison.Ordinal);
+        Assert.Contains("placeholder", session.StatusLine, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ready", session.StatusLine, StringComparison.OrdinalIgnoreCase);
         Assert.False(session.WebRtcIngestLive);
-        Assert.Contains("partial", session.IngestHonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not wired", session.IngestHonestyNote, StringComparison.OrdinalIgnoreCase);
 
         session.MarkWifiDropped();
         Assert.Equal(PhonePairingState.Reconnecting, session.State);
@@ -144,6 +152,8 @@ public class PhoneAsSourceTests
         Assert.Contains("720p", html, StringComparison.Ordinal);
         Assert.Contains("1080p", html, StringComparison.Ordinal);
         Assert.Contains("Reconnecting", html, StringComparison.Ordinal);
+        Assert.Contains("placeholder", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("live on the PC", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("tipping", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("live chat", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("App Store", html, StringComparison.OrdinalIgnoreCase);
@@ -162,6 +172,30 @@ public class PhoneAsSourceTests
         var layer = PreviewLayer.CreateDefault(PreviewLayerKind.PhoneStub);
         Assert.True(layer.IsDeviceStub);
         Assert.Contains("Use my phone", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not wired", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("scan QR", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("8787", layer.HonestyNote, StringComparison.Ordinal);
         Assert.DoesNotContain("deferred", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void BoundPhoneWithoutFrames_StaysPlaceholder_UntilCaptureCopiesAFrame()
+    {
+        var layer = PreviewLayer.CreateDefault(PreviewLayerKind.PhoneStub);
+        var phone = SimulatedCameraDeviceEnumerator.CreateDemo()
+            .Enumerate()
+            .Single(d => d.Kind == CameraDeviceKind.Phone);
+
+        CameraLayerBinder.BindListedDevice(layer, phone);
+
+        Assert.True(layer.IsBoundToDevice);
+        Assert.False(layer.HasLiveCapture);
+        Assert.True(layer.IsDeviceStub);
+        Assert.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+
+        layer.SetSolidSource(8, 8, 11, 22, 33);
+        Assert.True(layer.HasLiveCapture);
+        Assert.False(layer.IsDeviceStub);
+        Assert.DoesNotContain("placeholder", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 }

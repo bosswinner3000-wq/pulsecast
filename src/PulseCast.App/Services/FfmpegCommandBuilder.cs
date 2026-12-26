@@ -29,14 +29,6 @@ public static class FfmpegCommandBuilder
             "-progress", "pipe:1"
         };
 
-        if (protocol == OutputProtocol.Whip &&
-            !recordOnly &&
-            !string.IsNullOrWhiteSpace(config.StreamKey))
-        {
-            args.Add("-headers");
-            args.Add("Authorization: Bearer " + config.StreamKey.Trim() + "\r\n");
-        }
-
         if (config.InputKind == CaptureInputKind.WindowsCapture)
         {
             AppendCaptureInputs(args, config);
@@ -66,6 +58,13 @@ public static class FfmpegCommandBuilder
         {
             args.Add("-preset");
             args.Add(preset);
+        }
+
+        if (protocol == OutputProtocol.Whip)
+        {
+            // WHIP/WebRTC rejects H.264 B-frames (FFmpeg: "Unsupported B frames by RTC").
+            args.Add("-bf");
+            args.Add("0");
         }
 
         args.Add("-pix_fmt");
@@ -109,6 +108,12 @@ public static class FfmpegCommandBuilder
 
         if (!recordWithPublish)
         {
+            if (protocol == OutputProtocol.Rtmp)
+            {
+                AppendTlsVerifyFlags(args, config, destination);
+            }
+
+            AppendWhipAuthorization(args, config);
             AppendPublishOutput(args, protocol, destination);
             return args;
         }
@@ -119,6 +124,13 @@ public static class FfmpegCommandBuilder
         }
 
         // One encode, two muxers. Codec options stay on the parent so both slaves share packets.
+        // tee cannot auto-detect muxer needs such as global headers.
+        if (protocol == OutputProtocol.Whip)
+        {
+            args.Add("-flags");
+            args.Add("+global_header");
+        }
+
         args.Add("-f");
         args.Add("tee");
         args.Add(BuildRecordingTeeSpec(config, destination, protocol));
@@ -127,7 +139,7 @@ public static class FfmpegCommandBuilder
 
     /// <summary>
     /// Tee slave list: publish muxer plus a local MP4. <c>onfail=abort</c> keeps publish and
-    /// the local copy coupled (one failure stops both).
+    /// the local copy coupled (one failure stops both). RTMPS TLS options stay on the FLV slave.
     /// </summary>
     internal static string BuildRecordingTeeSpec(
         StreamConfig config,
@@ -140,15 +152,36 @@ public static class FfmpegCommandBuilder
             throw new InvalidOperationException("RecordLocally requires LocalRecordingPath.");
         }
 
-        var publishSlave = protocol switch
+        string publishSlave;
+        if (protocol == OutputProtocol.Srt)
         {
-            OutputProtocol.Srt => "[f=mpegts:onfail=abort]" + NormalizeTeeTarget(destination),
-            OutputProtocol.Whip => "[f=whip:onfail=abort]" + NormalizeTeeTarget(destination),
-            _ => "[f=flv:onfail=abort]" + NormalizeTeeTarget(destination)
-        };
+            publishSlave = "[f=mpegts:onfail=abort]" + NormalizeTeeTarget(destination);
+        }
+        else if (protocol == OutputProtocol.Whip)
+        {
+            var whipOptions = new StringBuilder("f=whip:onfail=abort");
+            if (TryGetWhipAuthorization(config, destination, out var token))
+            {
+                whipOptions.Append(":authorization=");
+                whipOptions.Append(EscapeTeeOptionValue(token));
+            }
+
+            publishSlave = "[" + whipOptions + "]" + NormalizeTeeTarget(destination);
+        }
+        else
+        {
+            var flvOptions = new StringBuilder("f=flv:onfail=abort");
+            AppendTeeTlsOptions(flvOptions, config, destination);
+            publishSlave = "[" + flvOptions + "]" + NormalizeTeeTarget(destination);
+        }
+
         var mp4Slave = "[f=mp4:movflags=+faststart:onfail=abort]" + NormalizeTeeTarget(config.LocalRecordingPath);
         return publishSlave + "|" + mp4Slave;
     }
+
+    /// <summary>RTMP/RTMPS tee helper used by existing 1.5 tests.</summary>
+    internal static string BuildRecordingTeeSpec(StreamConfig config, string destination)
+        => BuildRecordingTeeSpec(config, destination, OutputProtocol.Rtmp);
 
     internal static (string EncoderId, string? Preset) ResolveEncoder(StreamConfig config)
     {
@@ -180,6 +213,108 @@ public static class FfmpegCommandBuilder
             _ => "flv"
         });
         args.Add(destination);
+    }
+
+    /// <summary>
+    /// WHIP muxer Bearer token. Must be an output option after the inputs;
+    /// <c>-headers</c> before lavfi/rawvideo fails with "Option headers not found".
+    /// Never attach a token to a plain <c>http://</c> URL.
+    /// </summary>
+    private static void AppendWhipAuthorization(List<string> args, StreamConfig config)
+    {
+        if (!TryGetWhipAuthorization(config, config.ServerUrl, out var token))
+        {
+            return;
+        }
+
+        args.Add("-authorization");
+        args.Add(token);
+    }
+
+    private static bool TryGetWhipAuthorization(StreamConfig config, string destination, out string token)
+    {
+        token = string.Empty;
+        if (config.Protocol != OutputProtocol.Whip || string.IsNullOrWhiteSpace(config.StreamKey))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(destination, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        token = config.StreamKey.Trim();
+        return token.Length > 0;
+    }
+
+    /// <summary>
+    /// Wire the 1.2 operator RTMPS proof into the product for <c>rtmps://</c> destinations:
+    /// <c>-tls_verify 1</c>, optional <c>-ca_file</c>, and <c>-verifyhost</c> from the URL host.
+    /// Used for the single FLV output. The tee path puts the same options on the FLV slave,
+    /// because options before <c>-f tee</c> do not reach the RTMPS protocol.
+    /// </summary>
+    private static void AppendTlsVerifyFlags(List<string> args, StreamConfig config, string destination)
+    {
+        if (!TryGetRtmpsTls(config, destination, out var host))
+        {
+            return;
+        }
+
+        args.Add("-tls_verify");
+        args.Add("1");
+
+        if (!string.IsNullOrWhiteSpace(config.TlsCaFilePath))
+        {
+            args.Add("-ca_file");
+            args.Add(config.TlsCaFilePath.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(host))
+        {
+            args.Add("-verifyhost");
+            args.Add(host);
+        }
+    }
+
+    private static void AppendTeeTlsOptions(StringBuilder options, StreamConfig config, string destination)
+    {
+        if (!TryGetRtmpsTls(config, destination, out var host))
+        {
+            return;
+        }
+
+        options.Append(":tls_verify=1");
+        if (!string.IsNullOrWhiteSpace(config.TlsCaFilePath))
+        {
+            options.Append(":ca_file=");
+            options.Append(EscapeTeeOptionValue(config.TlsCaFilePath.Trim().Replace('\\', '/')));
+        }
+
+        if (!string.IsNullOrWhiteSpace(host))
+        {
+            options.Append(":verifyhost=");
+            options.Append(EscapeTeeOptionValue(host));
+        }
+    }
+
+    private static bool TryGetRtmpsTls(StreamConfig config, string destination, out string host)
+    {
+        host = string.Empty;
+        if (!config.TlsVerify)
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(destination, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, "rtmps", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        host = uri.Host;
+        return true;
     }
 
     /// <summary>
@@ -222,6 +357,39 @@ public static class FfmpegCommandBuilder
         }
 
         return "1280x720";
+    }
+
+    /// <summary>
+    /// Tee slave option values need two escape levels: <c>av_get_token</c> strips one
+    /// backslash when splitting slaves, then <c>av_opt_get_key_value</c> parses
+    /// <c>:</c> / <c>]</c>. A WHIP token colon therefore becomes <c>\\:</c> in the
+    /// tee spec. Backslash itself becomes <c>\\\\</c>.
+    /// </summary>
+    internal static string EscapeTeeOptionValue(string value)
+    {
+        var builder = new StringBuilder(value.Length * 2);
+        foreach (var c in value)
+        {
+            if (c is '\\')
+            {
+                builder.Append('\\');
+                builder.Append('\\');
+                builder.Append('\\');
+                builder.Append('\\');
+            }
+            else if (c is ':' or '|' or ']')
+            {
+                builder.Append('\\');
+                builder.Append('\\');
+                builder.Append(c);
+            }
+            else
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
     }
 
     private static void AppendCaptureInputs(List<string> args, StreamConfig config)
@@ -282,7 +450,41 @@ public static class FfmpegCommandBuilder
     {
         var args = BuildArgumentList(config);
         var joined = string.Join(' ', args.Select(QuoteIfNeeded));
-        return DiagnosticRedactor.Redact(joined, config.StreamKey);
+        return DiagnosticRedactor.Redact(joined, SecretsFor(config));
+    }
+
+    internal static string?[] SecretsFor(StreamConfig config)
+    {
+        var secrets = new List<string?> { config.StreamKey, config.AlsoStreamKey };
+        AddQuerySecrets(secrets, config.ServerUrl);
+        AddQuerySecrets(secrets, config.AlsoServerUrl);
+        return secrets.ToArray();
+    }
+
+    private static void AddQuerySecrets(List<string?> secrets, string? serverUrl)
+    {
+        if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var uri) ||
+            string.IsNullOrEmpty(uri.Query))
+        {
+            return;
+        }
+
+        foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            if (eq <= 0)
+            {
+                continue;
+            }
+
+            var name = Uri.UnescapeDataString(pair[..eq]);
+            if (name.Equals("passphrase", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("token", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("password", StringComparison.OrdinalIgnoreCase))
+            {
+                secrets.Add(Uri.UnescapeDataString(pair[(eq + 1)..]));
+            }
+        }
     }
 
     private static string QuoteIfNeeded(string token)
