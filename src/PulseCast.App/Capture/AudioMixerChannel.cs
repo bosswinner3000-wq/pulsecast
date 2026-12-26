@@ -3,9 +3,15 @@ namespace PulseCast.App.Capture;
 /// <summary>
 /// One plain mixer strip channel: level, mute, optional monitoring, and filters off until asked.
 /// Control flags are written from the UI thread and read on the mix thread.
+/// Milestone 4.2 adds filter delay reporting, measured sync status, and a manual offset.
 /// </summary>
 public sealed class AudioMixerChannel
 {
+    public const double MinManualSyncOffsetMs = -250;
+    public const double MaxManualSyncOffsetMs = 250;
+    /// <summary>Absolute measured skew at or below this is shown as "In sync".</summary>
+    public const double InSyncAbsMs = 10.0;
+
     private readonly object _gate = new();
     private float _level = 1f;
     private float _peak;
@@ -19,6 +25,8 @@ public sealed class AudioMixerChannel
     private float _eqHighState;
     private float _compEnvelope;
     private long _lastPeakTickMs;
+    private double _manualSyncOffsetMs;
+    private double? _measuredSkewMs;
 
     /// <summary>Drop a held peak to zero after this idle gap with no processed chunks.</summary>
     internal const int MeterIdleDropMs = 300;
@@ -90,6 +98,62 @@ public sealed class AudioMixerChannel
     }
 
     /// <summary>
+    /// Manual sync offset (ms) behind Advanced. Positive = later; negative = earlier.
+    /// Clamped to <see cref="MinManualSyncOffsetMs"/>..<see cref="MaxManualSyncOffsetMs"/>.
+    /// Non-finite values clamp to 0.
+    /// </summary>
+    public double ManualSyncOffsetMs
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _manualSyncOffsetMs;
+            }
+        }
+        set
+        {
+            var clamped = double.IsFinite(value)
+                ? Math.Clamp(value, MinManualSyncOffsetMs, MaxManualSyncOffsetMs)
+                : 0.0;
+            lock (_gate)
+            {
+                _manualSyncOffsetMs = clamped;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sum of declared delays for enabled filters. Zero when all filters are off.
+    /// </summary>
+    public double ReportedFilterDelayMs
+    {
+        get
+        {
+            var total = 0.0;
+            if (NoiseReductionEnabled) total += AudioFilterLatency.NoiseReductionMs;
+            if (EqEnabled) total += AudioFilterLatency.EqMs;
+            if (CompressorEnabled) total += AudioFilterLatency.CompressorMs;
+            return total;
+        }
+    }
+
+    /// <summary>Last measured A/V (or source) skew in ms; null until measured. Positive = late.</summary>
+    public double? MeasuredSkewMs
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _measuredSkewMs;
+            }
+        }
+    }
+
+    /// <summary>Plain sync status from measured values only — never invented from filter delay.</summary>
+    public string SyncStatusPlain => FormatSyncStatus(PlainName, MeasuredSkewMs);
+
+    /// <summary>
     /// Recent peak meter 0..1 (post-process). Drops to 0 when no chunk has been
     /// processed for <see cref="MeterIdleDropMs"/>; never invents a simulated level.
     /// </summary>
@@ -112,6 +176,45 @@ public sealed class AudioMixerChannel
 
             return peak;
         }
+    }
+
+    /// <summary>
+    /// Record a measured skew (ms). Null or non-finite values clear back to "Not measured yet".
+    /// </summary>
+    public void SetMeasuredSkewMs(double? skewMs)
+    {
+        lock (_gate)
+        {
+            _measuredSkewMs = skewMs is double value && double.IsFinite(value) ? value : null;
+        }
+    }
+
+    /// <summary>
+    /// Plain-English sync line. Examples: "In sync", "Mic about 40 ms late".
+    /// </summary>
+    public static string FormatSyncStatus(string plainName, double? measuredSkewMs, double inSyncAbsMs = InSyncAbsMs)
+    {
+        if (measuredSkewMs is null || !double.IsFinite(measuredSkewMs.Value))
+        {
+            return "Not measured yet";
+        }
+
+        var skew = measuredSkewMs.Value;
+        if (Math.Abs(skew) <= inSyncAbsMs)
+        {
+            return "In sync";
+        }
+
+        var label = plainName switch
+        {
+            "Microphone" => "Mic",
+            "Desktop audio" => "Desktop",
+            _ => plainName
+        };
+        var ms = (int)Math.Round(Math.Abs(skew));
+        return skew > 0
+            ? $"{label} about {ms} ms late"
+            : $"{label} about {ms} ms early";
     }
 
     internal void ResetMeter()

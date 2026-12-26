@@ -190,6 +190,9 @@ public sealed class CaptureSession : IAsyncDisposable
                 MixedAudioQueue.Flush();
                 micCarry = Array.Empty<byte>();
                 loopCarry = Array.Empty<byte>();
+                // PrivacyOff resets meters, but an in-flight mix quantum can republish a
+                // peak after that reset. Keep meters at zero for the rest of privacy-off.
+                Mixer.ResetMeters();
                 WaitForMixTick(token, 10);
                 continue;
             }
@@ -218,20 +221,19 @@ public sealed class CaptureSession : IAsyncDisposable
                 {
                     var micSlice = TakeQuantum(ref micCarry);
                     var loopSlice = TakeQuantum(ref loopCarry);
-                    Mixer.ProcessChannel(AudioMixerChannelId.Microphone, micSlice);
-                    Mixer.ProcessChannel(AudioMixerChannelId.Desktop, loopSlice);
+                    Mixer.ProcessAlignedPair(micSlice, loopSlice);
                     quantum = AudioFormatConverter.MixS16Stereo(micSlice, loopSlice);
                     Copies.AddCpuFormatConversion(quantum.Length);
                 }
                 else if (haveMic)
                 {
                     quantum = TakeQuantum(ref micCarry);
-                    Mixer.ProcessChannel(AudioMixerChannelId.Microphone, quantum);
+                    Mixer.ProcessAlignedSolo(AudioMixerChannelId.Microphone, quantum);
                 }
                 else if (haveLoop)
                 {
                     quantum = TakeQuantum(ref loopCarry);
-                    Mixer.ProcessChannel(AudioMixerChannelId.Desktop, quantum);
+                    Mixer.ProcessAlignedSolo(AudioMixerChannelId.Desktop, quantum);
                 }
                 else
                 {
@@ -246,6 +248,13 @@ public sealed class CaptureSession : IAsyncDisposable
                     generation,
                     quantum,
                     quantum.Length);
+
+                if (Privacy.IsPrivacyOff)
+                {
+                    chunk.Dispose();
+                    Mixer.ResetMeters();
+                    break;
+                }
 
                 var before = MixedAudioQueue.DroppedCount;
                 MixedAudioQueue.TryEnqueue(chunk);

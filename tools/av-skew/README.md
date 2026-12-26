@@ -1,4 +1,4 @@
-# A/V skew tooling (Milestone 1.3 / #5)
+# A/V skew tooling (Milestone 1.3 / #5 + 4.2 filter probe)
 
 Smallest honest measurement for the predeclared sync bound:
 
@@ -10,6 +10,7 @@ Smallest honest measurement for the predeclared sync bound:
 | Tool | Role |
 | --- | --- |
 | `PulseCast.AvSkew` | Peak detect + pair + evaluate |
+| `FilterSyncCompare` | Milestone 4.2: compare filters-off vs filters-on reports with the same targets |
 | `PulseCast.AvSkew.FlashBeep` | WinForms white flash + 1 kHz beep marker source |
 | `PulseCast.AvSkew.Analyzer` | CLI: ffmpeg extract → skew report JSON |
 | `Invoke-AvSkewSoak.ps1` | Build + operator run order |
@@ -24,5 +25,16 @@ dotnet run --project .\tools\av-skew\PulseCast.AvSkew.Analyzer -c Release -- ana
 ```
 
 Detection: flash = rolling-baseline luma jump (not absolute 0.75); beep = 1 kHz Goertzel energy relative to surrounding windows (not absolute 0.35 RMS). Use `--fullscreen` when the capture crop would otherwise dilute a windowed flash.
+
+## Milestone 4.2 — filters on / off
+
+Reuse the same flash/beep path; do not invent skew from filter delay tables.
+
+1. Capture a short (or soak) receiver recording with **Reduce noise / EQ / Compressor off**.
+2. Capture again with the built-in filters **on** (no manual Advanced offset).
+3. Analyze each recording with `PulseCast.AvSkew.Analyzer`.
+4. Compare with `FilterSyncCompare.Compare(filtersOffSamples, filtersOnSamples)` — both legs must stay within the 1.3 abs/Δ bounds for a PASS summary.
+
+Hardware soak / Dell evidence is operator-owned (PulseCast Dev). Unit tests cover the compare helper only.
 
 CI runs the unit tests automatically (Test.Sdk discovery). Hardware soak is operator/Dell-only.

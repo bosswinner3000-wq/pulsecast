@@ -28,7 +28,7 @@ A slim mixer on the 1.3 WASAPI mic + desktop path: plain names, level, mute, opt
 - **Multi-source routing** — mic + desktop only; per-layout / per-source buses wait for later (3.x-richer graphs)
 - **Monitoring playback** — the checkbox reads **Monitor (mark only)** and stores a per-source mark. Headphone and speaker playback is **not wired** in this build, so checking it does not play audio locally. Live soak remains PulseCast Dev evidence after a playback path exists
 - **Level meters** — show processed capture peaks; they start at zero, stay at zero when no session is running, and drop back to zero when chunks stop arriving. They are not a simulated hardware loopback
-- **Deep VST / filter latency compensation** — Milestone 4.2
+- **Deep VST / filter latency compensation** — Milestone 4.2 (`feat/m42-audio-sync`)
 - Live Dell soak, real microphone, real WASAPI desktop loopback, and real headphone monitoring — **NOT RUN** (Dev ownership)
 
 ## Acceptance matrix
