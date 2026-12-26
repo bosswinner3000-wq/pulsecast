@@ -37,7 +37,9 @@ public sealed class SimulatedCameraDeviceEnumerator : ICameraDeviceEnumerator
         }
     }
 
-    /// <summary>Demo UVC webcam + UVC capture card + virtual cam + one vendor non-UVC card.</summary>
+    /// <summary>
+    /// Demo UVC webcam + phone USB webcam + UVC capture card + virtual cam + vendor non-UVC card.
+    /// </summary>
     public static SimulatedCameraDeviceEnumerator CreateDemo()
     {
         var enumerator = new SimulatedCameraDeviceEnumerator();
@@ -52,6 +54,19 @@ public sealed class SimulatedCameraDeviceEnumerator : ICameraDeviceEnumerator
                     new CameraCaptureMode(1920, 1080, 30, "MJPG"),
                     new CameraCaptureMode(1280, 720, 30, "MJPG"),
                     new CameraCaptureMode(640, 480, 30, "YUY2")
+                },
+                VendorHonestyNote: string.Empty));
+
+        enumerator.Add(
+            new CameraDeviceInfo(
+                "sim-phone-pixel-uvc",
+                "Pixel 8 Android Webcam",
+                CameraDeviceKind.Phone,
+                IsUvcClassCompliant: true,
+                Modes: new[]
+                {
+                    new CameraCaptureMode(1920, 1080, 30, "MJPG"),
+                    new CameraCaptureMode(1280, 720, 30, "MJPG")
                 },
                 VendorHonestyNote: string.Empty));
 

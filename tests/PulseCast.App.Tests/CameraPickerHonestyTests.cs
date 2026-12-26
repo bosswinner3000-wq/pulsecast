@@ -89,6 +89,43 @@ public class CameraPickerHonestyTests
     }
 
     [Fact]
+    public void PickerNone_UnbindsExistingPhoneLayers()
+    {
+        var graph = new PreviewLayerGraph();
+        var phone = graph.AddFromCatalog(PreviewLayerKind.PhoneStub);
+        CameraLayerBinder.BindListedDevice(
+            phone,
+            EmptyModeDevice("phone-a", "Pixel 8 Android Webcam", CameraDeviceKind.Phone));
+        phone.SetSolidSource(4, 4, 1, 2, 3);
+
+        CameraLayerBinder.ApplyPickerSelection(graph, device: null);
+
+        Assert.False(phone.IsBoundToDevice);
+        Assert.False(phone.HasLiveCapture);
+        Assert.Equal("Your phone", phone.DisplayName);
+        Assert.True(phone.IsDeviceStub);
+    }
+
+    [Fact]
+    public void PhoneSwitch_PreservesChosenId_WhenModeListsAreEmpty()
+    {
+        var graph = new PreviewLayerGraph();
+        var layer = graph.AddFromCatalog(PreviewLayerKind.PhoneStub);
+        var first = EmptyModeDevice("phone-a", "Pixel 8 Android Webcam", CameraDeviceKind.Phone);
+        var second = EmptyModeDevice("phone-b", "Galaxy Phone Link Camera", CameraDeviceKind.Phone);
+
+        CameraLayerBinder.ApplyPickerSelection(graph, first);
+        Assert.Equal("phone-a", layer.BoundDeviceId);
+        Assert.Equal("Pixel 8 Android Webcam", layer.DisplayName);
+
+        CameraLayerBinder.ApplyPickerSelection(graph, second);
+        Assert.Equal("phone-b", layer.BoundDeviceId);
+        Assert.Equal("Galaxy Phone Link Camera", layer.DisplayName);
+        Assert.True(layer.IsDeviceStub);
+        Assert.Contains("placeholder", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Layout_ExplicitNone_DoesNotRebindFirstWebcam()
     {
         var graph = new PreviewLayerGraph();

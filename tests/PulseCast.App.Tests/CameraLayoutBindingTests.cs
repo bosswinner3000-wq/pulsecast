@@ -67,13 +67,14 @@ public class CameraLayoutBindingTests
     }
 
     [Fact]
-    public void SourceCatalog_CameraCardVirtual_AreLiveDevicePaths_PhoneStillStub()
+    public void SourceCatalog_CameraCardVirtualPhone_AreLiveDevicePaths()
     {
         Assert.False(SourceCatalog.Get(SourceKind.YourCamera).IsStub);
         Assert.False(SourceCatalog.Get(SourceKind.CaptureCard).IsStub);
         Assert.False(SourceCatalog.Get(SourceKind.VirtualCamera).IsStub);
-        Assert.True(SourceCatalog.Get(SourceKind.YourPhone).IsStub);
-        Assert.Contains("3.3", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.Ordinal);
+        Assert.False(SourceCatalog.Get(SourceKind.YourPhone).IsStub);
+        Assert.Contains("Use my phone", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("placeholder", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("UVC", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("placeholder", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("vendor", SourceCatalog.Get(SourceKind.CaptureCard).HonestyNote, StringComparison.OrdinalIgnoreCase);

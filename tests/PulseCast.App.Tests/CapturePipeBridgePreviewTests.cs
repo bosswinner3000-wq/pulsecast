@@ -54,11 +54,21 @@ public class CapturePipeBridgePreviewTests
         session.Privacy.EnableCapture();
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 2, 1, Solid(4, 2, 4, 5, 6))));
         var second = new byte[expectedLength];
-        var secondRead = await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(3));
-        Assert.Equal(expectedLength, secondRead);
-        Assert.Equal(4, second[0]);
-        Assert.Equal(5, second[1]);
-        Assert.Equal(6, second[2]);
+        var resumeDeadline = DateTime.UtcNow.AddSeconds(5);
+        var sawResumed = false;
+        while (DateTime.UtcNow < resumeDeadline)
+        {
+            // Drain leftover privacy-cover frames, then accept the resumed sample.
+            var remaining = resumeDeadline - DateTime.UtcNow;
+            var secondRead = await PipeTestIo.ReadExactAsync(client, second, remaining);
+            if (secondRead == expectedLength && second[0] == 4 && second[1] == 5 && second[2] == 6)
+            {
+                sawResumed = true;
+                break;
+            }
+        }
+
+        Assert.True(sawResumed, "Capture pump should publish the resumed frame after privacy-off.");
     }
 
     private static byte[] Solid(int w, int h, byte b, byte g, byte r, byte a = 255)

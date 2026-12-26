@@ -105,10 +105,13 @@ public class FakeCaptureVerticalPipelineTests
 
         session.PrivacyOff();
         preview.ShowPrivacyCover();
-        deadline = DateTime.UtcNow.AddSeconds(2);
+        deadline = DateTime.UtcNow.AddSeconds(5);
+        var drain = new byte[first.Length];
         while (DateTime.UtcNow < deadline && !verticalPreview.IsPrivacyCoverVisible)
         {
-            await Task.Delay(20);
+            // Keep the landscape pipe drained so the pump can observe privacy-off
+            // and cover the portrait preview instead of blocking on WriteAsync.
+            await PipeTestIo.ReadExactAsync(client, drain, TimeSpan.FromMilliseconds(40));
         }
 
         Assert.True(preview.IsPrivacyCoverVisible);

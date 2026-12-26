@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using PulseCast.App.Capture;
 using PulseCast.App.Capture.Camera;
+using PulseCast.App.Capture.Phone;
 using PulseCast.App.Capture.Wasapi;
 using PulseCast.App.Capture.Wgc;
 using PulseCast.App.Models;
@@ -39,7 +40,8 @@ public class MainForm : Form
         Preview: Color.FromArgb(232, 239, 241));
 
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
-    private readonly StreamService _streamService = new();
+    private readonly StreamService _streamService;
+    private bool _phoneLayersExplicitlyUnbound;
 
     internal StreamService SessionService => _streamService;
     private readonly TableLayoutPanel _root = new();
@@ -62,6 +64,8 @@ public class MainForm : Form
     private ComboBox _cameraBox = null!;
     private ComboBox _cameraModeBox = null!;
     private Label _cameraHonestyLabel = null!;
+    private Button _useMyPhoneButton = null!;
+    private Label _phonePairingLabel = null!;
     private ComboBox _platformBox = null!;
     private CheckBox _advancedToggle = null!;
     private CheckBox _recordToggle = null!;
@@ -97,7 +101,13 @@ public class MainForm : Form
     public bool SuppressFirstRunGuide { get; set; }
 
     public MainForm()
+        : this(new StreamService())
     {
+    }
+
+    internal MainForm(StreamService streamService)
+    {
+        _streamService = streamService ?? throw new ArgumentNullException(nameof(streamService));
         Text = "PulseCast";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(880, 640);
@@ -756,12 +766,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 25,
+            RowCount = 26,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 25; row++)
+        for (var row = 0; row < 26; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -984,7 +994,7 @@ public class MainForm : Form
             Margin = new Padding(0, 0, 8, 0),
             Tag = "input",
             AccessibleName = "Camera",
-            AccessibleDescription = "Pick a UVC webcam, capture card, or virtual camera by plain name."
+            AccessibleDescription = "Pick a UVC webcam, phone, capture card, or virtual camera by plain name."
         };
         _cameraModeBox = new ComboBox
         {
@@ -1014,6 +1024,31 @@ public class MainForm : Form
         layout.Controls.Add(_cameraHonestyLabel, 0, 17);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
+        _useMyPhoneButton = new Button
+        {
+            Text = "Use my phone",
+            Name = "useMyPhoneButton",
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(140, 32),
+            Margin = new Padding(0, 8, 8, 4),
+            AccessibleName = "Use my phone",
+            AccessibleDescription =
+                "Select a plugged-in or Windows-connected phone. Wi-Fi browser pairing is not wired yet."
+        };
+        _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
+        layout.Controls.Add(_useMyPhoneButton, 0, 18);
+
+        _phonePairingLabel = CreateLabel(
+            SourceCatalog.PhoneWaitingHonesty,
+            "muted",
+            8F,
+            bold: false);
+        _phonePairingLabel.Name = "phonePairingLabel";
+        _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
+        _phonePairingLabel.MaximumSize = new Size(360, 0);
+        layout.Controls.Add(_phonePairingLabel, 1, 18);
+
         _recordToggle = new CheckBox
         {
             Name = "recordLocallyCheckBox",
@@ -1028,12 +1063,12 @@ public class MainForm : Form
             _recordPathBox.Enabled = _recordToggle.Checked;
             RefreshValidation();
         };
-        layout.Controls.Add(_recordToggle, 0, 18);
+        layout.Controls.Add(_recordToggle, 0, 19);
         layout.SetColumnSpan(_recordToggle, 2);
 
         _recordPathLabel = CreateLabel("RECORDING PATH (ADVANCED)", "muted", 8F, bold: true);
         _recordPathLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_recordPathLabel, 0, 19);
+        layout.Controls.Add(_recordPathLabel, 0, 20);
         layout.SetColumnSpan(_recordPathLabel, 2);
 
         _recordPathBox = new TextBox
@@ -1050,7 +1085,7 @@ public class MainForm : Form
                 "recording.mp4"),
             AccessibleName = "Local recording path"
         };
-        layout.Controls.Add(_recordPathBox, 0, 20);
+        layout.Controls.Add(_recordPathBox, 0, 21);
         layout.SetColumnSpan(_recordPathBox, 2);
 
         _tlsVerifyToggle = new CheckBox
@@ -1063,12 +1098,12 @@ public class MainForm : Form
             Tag = "surface",
             AccessibleName = "Verify RTMPS certificates"
         };
-        layout.Controls.Add(_tlsVerifyToggle, 0, 21);
+        layout.Controls.Add(_tlsVerifyToggle, 0, 22);
         layout.SetColumnSpan(_tlsVerifyToggle, 2);
 
         _tlsCaLabel = CreateLabel("TLS CA FILE (OPTIONAL)", "muted", 8F, bold: true);
         _tlsCaLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_tlsCaLabel, 0, 22);
+        layout.Controls.Add(_tlsCaLabel, 0, 23);
         layout.SetColumnSpan(_tlsCaLabel, 2);
 
         _tlsCaBox = new TextBox
@@ -1081,7 +1116,7 @@ public class MainForm : Form
             Tag = "input",
             AccessibleName = "TLS CA file path"
         };
-        layout.Controls.Add(_tlsCaBox, 0, 23);
+        layout.Controls.Add(_tlsCaBox, 0, 24);
         layout.SetColumnSpan(_tlsCaBox, 2);
 
         _advancedToggle = new CheckBox
@@ -1094,11 +1129,11 @@ public class MainForm : Form
             AccessibleName = "Show advanced settings"
         };
         _advancedToggle.CheckedChanged += (_, _) => ApplyAdvancedVisibility();
-        layout.Controls.Add(_advancedToggle, 0, 24);
+        layout.Controls.Add(_advancedToggle, 0, 25);
 
         _wgcStatusLabel = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         _wgcStatusLabel.Margin = new Padding(8, 10, 0, 0);
-        layout.Controls.Add(_wgcStatusLabel, 1, 24);
+        layout.Controls.Add(_wgcStatusLabel, 1, 25);
 
         card.Controls.Add(layout);
         return card;
@@ -1113,11 +1148,18 @@ public class MainForm : Form
 
         if (IsHandleCreated && InvokeRequired)
         {
-            BeginInvoke(PopulateCameraDevices);
+            BeginInvoke(RefreshCameraAndPhoneUi);
             return;
         }
 
+        RefreshCameraAndPhoneUi();
+    }
+
+    private void RefreshCameraAndPhoneUi()
+    {
         PopulateCameraDevices();
+        RefreshPhoneLayerBindings();
+        RefreshPhonePairingHonesty();
     }
 
     private void PopulateCameraDevices()
@@ -1132,6 +1174,7 @@ public class MainForm : Form
             {
                 var suffix = device.Kind switch
                 {
+                    CameraDeviceKind.Phone => " · phone",
                     CameraDeviceKind.CaptureCard => " · capture card",
                     CameraDeviceKind.VirtualCamera => " · virtual",
                     _ => string.Empty
@@ -1239,6 +1282,15 @@ public class MainForm : Form
         var device = SelectedCameraDevice();
         var modeItem = _cameraModeBox.SelectedItem as CameraModeItem;
         _streamService.Layouts.CameraExplicitlyUnbound = device is null;
+        if (device is null)
+        {
+            _phoneLayersExplicitlyUnbound = true;
+        }
+        else if (device.Kind == CameraDeviceKind.Phone)
+        {
+            _phoneLayersExplicitlyUnbound = false;
+        }
+
         _streamService.Layouts.PreferredWebcamId =
             device?.Kind == CameraDeviceKind.Webcam ? device.Id : null;
 
@@ -1277,7 +1329,7 @@ public class MainForm : Form
         {
             _cameraHonestyLabel.Text =
                 _streamService.Cameras.BackendDescription
-                + " Plug in a UVC webcam or capture card — it appears by plain name. "
+                + " Plug in a UVC webcam, phone, or capture card — it appears by plain name. "
                 + CameraDeviceInfo.VendorNonUvcHonesty;
             return;
         }
@@ -1300,6 +1352,92 @@ public class MainForm : Form
 
         _cameraHonestyLabel.Text = $"{device.PlainName} — {mode.DisplayLabel}.{vendor}";
     }
+
+    private void OnUseMyPhoneClicked()
+    {
+        var result = PhoneUseMyPhoneFlow.Resolve(_streamService.Cameras, pairing: null);
+
+        if (result.Outcome == PhoneUseMyPhoneOutcome.SelectedExistingDevice && result.Device is not null)
+        {
+            _phoneLayersExplicitlyUnbound = false;
+            SelectCameraDevice(result.Device.Id);
+            EnsurePhoneLayerBound(result.Device);
+            var live = PhoneLayerHasLiveCapture(result.Device.Id);
+            _phonePairingLabel.Text = live
+                ? $"{result.Device.PlainName} selected — USB webcam or Windows connected camera. "
+                  + "Remote control is Milestone 5.4."
+                : $"{result.Device.PlainName} selected — listed by plain name; "
+                  + $"{PreviewLayer.PreviewCaptureInactiveHonesty} (placeholder). "
+                  + "Remote control is Milestone 5.4.";
+            _activityLabel.Text = live
+                ? $"Use my phone — {result.Device.PlainName}."
+                : $"Use my phone — {result.Device.PlainName} (placeholder; {PreviewLayer.PreviewCaptureInactiveHonesty}).";
+            return;
+        }
+
+        _phonePairingLabel.Text = SourceCatalog.PhoneBrowserPairingNotWiredHonesty;
+        _activityLabel.Text = SourceCatalog.PhoneBrowserPairingNotWiredHonesty;
+    }
+
+    private void SelectCameraDevice(string deviceId)
+    {
+        for (var i = 0; i < _cameraBox.Items.Count; i++)
+        {
+            if (_cameraBox.Items[i] is CameraDeviceItem item
+                && string.Equals(item.Id, deviceId, StringComparison.Ordinal))
+            {
+                _cameraBox.SelectedIndex = i;
+                return;
+            }
+        }
+    }
+
+    private void EnsurePhoneLayerBound(CameraDeviceInfo device)
+    {
+        var layer = _streamService.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub)
+                    ?? _streamService.Layers.AddFromSource(SourceKind.YourPhone);
+        CameraLayerBinder.BindListedDevice(
+            layer,
+            device,
+            device.Modes.Count == 0 ? null : CameraCaptureMode.AutoPick(device.Modes));
+
+        _streamService.Layers.SetVisible(layer.Id, true);
+        _streamService.Layers.Select(layer.Id);
+        _streamService.Layers.NotifyMutated();
+    }
+
+    private void RefreshPhoneLayerBindings()
+    {
+        PhoneLayerBinding.Refresh(
+            _streamService.Layers,
+            _streamService.Cameras,
+            _phoneLayersExplicitlyUnbound);
+    }
+
+    private void RefreshPhonePairingHonesty()
+    {
+        if (_phonePairingLabel is null)
+        {
+            return;
+        }
+
+        var phoneLayer = _streamService.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub);
+        if (phoneLayer is { IsBoundToDevice: true })
+        {
+            _phonePairingLabel.Text = phoneLayer.HasLiveCapture
+                ? phoneLayer.HonestyNote
+                : $"{phoneLayer.DisplayName} — listed by plain name; {PreviewLayer.PreviewCaptureInactiveHonesty} (placeholder).";
+            return;
+        }
+
+        _phonePairingLabel.Text = SourceCatalog.PhoneWaitingHonesty;
+    }
+
+    private bool PhoneLayerHasLiveCapture(string deviceId) =>
+        _streamService.Layers.Layers.Any(layer =>
+            layer.Kind == PreviewLayerKind.PhoneStub
+            && string.Equals(layer.BoundDeviceId, deviceId, StringComparison.Ordinal)
+            && layer.HasLiveCapture);
 
     private void OnPlatformChanged()
     {
