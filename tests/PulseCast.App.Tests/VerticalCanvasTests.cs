@@ -157,7 +157,8 @@ public class VerticalCanvasTests
     {
         Assert.Contains("Also send to", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("landscape stays on the primary", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("receiver proof", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("pending", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PulseCast Dev", VerticalCanvas.DualDestinationHonesty, StringComparison.Ordinal);
         Assert.DoesNotContain("not wired yet", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("preview only", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
 
