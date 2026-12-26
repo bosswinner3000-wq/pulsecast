@@ -13,9 +13,14 @@ on:
       - "cursor/**"
   workflow_dispatch:
 
+concurrency:
+  group: windows-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -26,9 +31,13 @@ jobs:
       - name: Build
         run: dotnet build src/PulseCast.App/PulseCast.App.csproj -c Release --no-restore
       - name: Test App
-        run: dotnet test tests/PulseCast.App.Tests/PulseCast.App.Tests.csproj -c Release
+        env:
+          # CI has no webcam. Simulated enumeration avoids Media Foundation /
+          # DeviceWatcher hangs under parallel StreamService construction.
+          PULSECAST_CAMERA_BACKEND: sim
+        run: dotnet test tests/PulseCast.App.Tests/PulseCast.App.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger "console;verbosity=normal"
       - name: Test AvSkew
-        run: dotnet test tests/PulseCast.AvSkew.Tests/PulseCast.AvSkew.Tests.csproj -c Release
+        run: dotnet test tests/PulseCast.AvSkew.Tests/PulseCast.AvSkew.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s
       - name: Publish
         run: dotnet publish src/PulseCast.App/PulseCast.App.csproj -c Release -r win-x64 --self-contained false -o artifacts/PulseCast
       - uses: actions/upload-artifact@v4

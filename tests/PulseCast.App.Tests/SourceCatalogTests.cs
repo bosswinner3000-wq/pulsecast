@@ -3,7 +3,7 @@ using Xunit;
 
 namespace PulseCast.App.Tests;
 
-/// <summary>Milestone 3.1–3.3: short plain source names; camera / card / phone live.</summary>
+/// <summary>Milestone 3.1/3.2/3.3: short plain source names; cameras and phone live with honesty.</summary>
 public class SourceCatalogTests
 {
     [Fact]
@@ -25,13 +25,15 @@ public class SourceCatalogTests
     }
 
     [Fact]
-    public void CameraCardVirtualPhone_AreLive_NotDeferredStubs()
+    public void CameraCardVirtualPhone_AreLiveDevicePaths_WithPlaceholderHonesty()
     {
         Assert.False(SourceCatalog.Get(SourceKind.YourCamera).IsStub);
         Assert.Contains("UVC", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("placeholder", SourceCatalog.Get(SourceKind.YourCamera).HonestyNote, StringComparison.OrdinalIgnoreCase);
 
         Assert.False(SourceCatalog.Get(SourceKind.YourPhone).IsStub);
         Assert.Contains("Use my phone", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("placeholder", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("deferred", SourceCatalog.Get(SourceKind.YourPhone).HonestyNote, StringComparison.OrdinalIgnoreCase);
 
         Assert.False(SourceCatalog.Get(SourceKind.CaptureCard).IsStub);
@@ -61,5 +63,23 @@ public class SourceCatalogTests
         Assert.Contains(SourceKind.Image, addable);
         Assert.Contains(SourceKind.Text, addable);
         Assert.True(addable.Length <= 8);
+    }
+
+    [Fact]
+    public void AddFromSource_MapsPlainNamesToStubLayers()
+    {
+        var graph = new PreviewLayerGraph();
+        var phone = graph.AddFromSource(SourceKind.YourPhone);
+        var card = graph.AddFromSource(SourceKind.CaptureCard);
+        var virt = graph.AddFromSource(SourceKind.VirtualCamera);
+
+        Assert.Equal("Your phone", phone.DisplayName);
+        Assert.Equal("Capture card", card.DisplayName);
+        Assert.Equal("Virtual camera", virt.DisplayName);
+        Assert.True(phone.IsDeviceStub);
+        Assert.Contains("Use my phone", phone.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("deferred", phone.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Throws<ArgumentOutOfRangeException>(() => graph.AddFromSource(SourceKind.YourScreen));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SourceCatalog.ToLayerKind(SourceKind.Window));
     }
 }

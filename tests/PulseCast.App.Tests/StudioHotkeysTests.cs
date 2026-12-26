@@ -16,6 +16,8 @@ public class StudioHotkeysTests
         Assert.Equal("F10", hotkeys.Stop);
         Assert.Equal("F8", hotkeys.Mute);
         Assert.Equal("F7", hotkeys.LayoutSwitch);
+        Assert.Equal("F11", hotkeys.SaveReplay);
+        Assert.Equal("F6", hotkeys.Take);
         Assert.True(StudioHotkeys.ConfiguredInAdvanced);
     }
 
@@ -32,6 +34,44 @@ public class StudioHotkeysTests
 
         Assert.False(StudioHotkeys.TryParse("not-a-key", out _));
         Assert.False(StudioHotkeys.TryParse("", out _));
+        Assert.False(StudioHotkeys.TryValidate("Alt+F4", out var reserved));
+        Assert.Contains("reserved", reserved, StringComparison.OrdinalIgnoreCase);
+        Assert.False(StudioHotkeys.TryValidate("Ctrl+C", out _));
+    }
+
+    [Fact]
+    public void Parse_MapsDigitKeysToD0ThroughD9_NotMouseButtons()
+    {
+        Assert.True(StudioHotkeys.TryParse("Ctrl+1", out var one));
+        Assert.Equal(Keys.D1, one.Key);
+        Assert.NotEqual(Keys.LButton, one.Key);
+        Assert.Equal(Keys.Control, one.Modifiers);
+
+        for (var digit = 0; digit <= 9; digit++)
+        {
+            Assert.True(StudioHotkeys.TryParse("Ctrl+" + digit, out var chord));
+            Assert.Equal(Keys.D0 + digit, chord.Key);
+            Assert.NotEqual((Keys)digit, chord.Key);
+        }
+    }
+
+    [Fact]
+    public void Dispatcher_IgnoresKeysAfterDispose()
+    {
+        var commands = new RecordingSessionCommands();
+        var dispatcher = new HotkeyDispatcher(StudioHotkeys.CreateDefaults(), commands);
+        dispatcher.Dispose();
+        Assert.False(dispatcher.TryHandle(Keys.F9, Keys.None));
+        Assert.Equal(0, commands.GoLiveCount);
+    }
+
+    [Fact]
+    public void ValidateSet_RejectsDuplicateBindings()
+    {
+        var hotkeys = StudioHotkeys.CreateDefaults();
+        hotkeys.Stop = "F9";
+        Assert.False(StudioHotkeys.TryValidateSet(hotkeys, out var error));
+        Assert.Contains("different", error, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -100,6 +140,11 @@ public class StudioHotkeysTests
         public void GoLive() => GoLiveCount++;
         public void Stop() => StopCount++;
         public void ToggleMute() => MuteToggleCount++;
+        public int SaveReplayCount { get; private set; }
+        public int TakeCount { get; private set; }
+
         public void SwitchLayout() => LayoutSwitchCount++;
+        public void SaveReplay() => SaveReplayCount++;
+        public void Take() => TakeCount++;
     }
 }

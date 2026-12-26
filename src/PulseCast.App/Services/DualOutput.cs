@@ -13,10 +13,10 @@ public static class DualOutput
     public const string AlsoSendToLabel = "Also send to";
 
     /// <summary>
-    /// Live dual-destination receiver proof stays with PulseCast Dev soaks — not claimed green here.
+    /// Publisher path is wired; live dual-destination receiver testing is still pending.
     /// </summary>
     public const string ReceiverProofHonesty =
-        "Dual output (landscape + vertical) is wired in the publisher path; live receiver proof for both destinations is PulseCast Dev soak evidence — not claimed green here.";
+        "Dual output (landscape + vertical) is wired in the publisher path. Live dual-destination receiver testing is still pending.";
 
     /// <summary>Off first, then the same platform/protocol catalog as the primary picker.</summary>
     public static readonly string[] AlsoSendToChoices =
@@ -56,12 +56,16 @@ public static class DualOutput
             CaptureVideoPipePath = primary.CaptureVideoPipePath,
             CaptureAudioPipePath = primary.CaptureAudioPipePath,
             Destination = string.IsNullOrWhiteSpace(primary.AlsoSendTo) ? Off : primary.AlsoSendTo.Trim(),
+            Platform = OutputDestination.ToPlatform(
+                string.IsNullOrWhiteSpace(primary.AlsoSendTo) ? Off : primary.AlsoSendTo.Trim()),
             RecordLocally = false,
             LocalRecordingPath = null,
             AlsoSendTo = Off,
             AlsoServerUrl = string.Empty,
             AlsoStreamKey = string.Empty,
-            PublishCanvas = OutputCanvas.Vertical
+            PublishCanvas = OutputCanvas.Vertical,
+            TlsVerify = primary.TlsVerify,
+            TlsCaFilePath = primary.TlsCaFilePath
         };
     }
 }

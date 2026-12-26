@@ -115,6 +115,58 @@ public class StreamServiceDualOutputTests
             Assert.Equal(StreamStatus.Running, service.Lanes.Primary.Status);
             Assert.Equal(StreamStatus.Running, service.Lanes.Also!.Status);
             Assert.True(launch >= 3);
+            Assert.Equal(1, CountOccurrences(service.LaunchArgumentsRedacted, " | also: "));
+
+            await service.StopAsync();
+            await start;
+        }
+        finally
+        {
+            DeleteQuietly(dir);
+        }
+    }
+
+    [Fact]
+    public async Task DualSynthetic_AlsoStderr_IsCapturedRedacted_AndDoesNotLeakAlsoKey()
+    {
+        var stub = CreateStubFfmpeg(out var dir);
+        var launch = 0;
+        try
+        {
+            await using var service = new StreamService(_ =>
+            {
+                var n = Interlocked.Increment(ref launch);
+                if (n == 1)
+                {
+                    return LongLivedProcess();
+                }
+
+                return StderrExitProcess("also-secret-also-key", 1);
+            })
+            {
+                FfmpegPath = stub,
+                AutoRepublishOnRtmpDisconnect = false,
+                GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
+                ForcedExitDeadline = TimeSpan.FromSeconds(2),
+                DrainDeadline = TimeSpan.FromSeconds(2)
+            };
+
+            var alsoFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            service.Lanes.Changed += () =>
+            {
+                if (service.Lanes.Also?.Status == StreamStatus.Failed)
+                {
+                    alsoFailed.TrySetResult();
+                }
+            };
+
+            var start = service.StartAsync(DualConfig());
+            await alsoFailed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await Task.Delay(200);
+
+            Assert.DoesNotContain("also-secret-also-key", service.LastAlsoStderrRedacted, StringComparison.Ordinal);
+            Assert.DoesNotContain("also-secret-also-key", service.LastStderrRedacted, StringComparison.Ordinal);
+            Assert.Contains("***", service.LastAlsoStderrRedacted, StringComparison.Ordinal);
 
             await service.StopAsync();
             await start;
@@ -177,6 +229,40 @@ public class StreamServiceDualOutputTests
         dying.StartInfo.ArgumentList.Add("-Command");
         dying.StartInfo.ArgumentList.Add("exit " + code);
         return dying;
+    }
+
+    private static Process StderrExitProcess(string stderr, int code)
+    {
+        var dying = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            },
+            EnableRaisingEvents = true
+        };
+        dying.StartInfo.ArgumentList.Add("-NoProfile");
+        dying.StartInfo.ArgumentList.Add("-Command");
+        dying.StartInfo.ArgumentList.Add("[Console]::Error.WriteLine('" + stderr.Replace("'", "''") + "'); exit " + code);
+        return dying;
+    }
+
+    private static int CountOccurrences(string haystack, string needle)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = haystack.IndexOf(needle, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += needle.Length;
+        }
+
+        return count;
     }
 
     private static string CreateStubFfmpeg(out string dir)

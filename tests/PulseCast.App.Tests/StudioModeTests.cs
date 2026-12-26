@@ -9,7 +9,7 @@ public class StudioModeTests
     [Fact]
     public void Defaults_Off_NotTheDefaultWindow()
     {
-        var studio = new StudioMode();
+        using var studio = new StudioMode();
         Assert.False(studio.IsEnabled);
         Assert.False(StudioMode.IsEnabledByDefault);
         Assert.False(StudioMode.IsDefaultWindow);
@@ -20,7 +20,7 @@ public class StudioModeTests
     [Fact]
     public void Enable_AllowsPreviewThenCutOrFadeToProgram()
     {
-        var studio = new StudioMode();
+        using var studio = new StudioMode();
         studio.Enable();
         Assert.True(studio.IsEnabled);
 
@@ -44,15 +44,69 @@ public class StudioModeTests
     }
 
     [Fact]
+    public void Take_MovesPreviewFrameToProgram_AndClearsPreview()
+    {
+        using var studio = new StudioMode();
+        studio.Enable();
+        var preview = new byte[2 * 2 * 4];
+        preview[0] = 11;
+        studio.StagePreviewFrame(preview, 2, 2);
+        Assert.True(studio.HasPreviewFrame);
+        Assert.False(studio.HasProgramFrame);
+
+        Assert.True(studio.Take(out _));
+        Assert.False(studio.HasPreviewFrame);
+        Assert.True(studio.HasProgramFrame);
+
+        var program = new byte[preview.Length];
+        Assert.True(studio.TryCopyProgramFrame(program, out var width, out var height));
+        Assert.Equal(2, width);
+        Assert.Equal(2, height);
+        Assert.Equal(11, program[0]);
+    }
+
+    [Fact]
+    public void PrivacyCover_HidesProgramFrame_AndBlocksNewPreview()
+    {
+        using var studio = new StudioMode();
+        studio.Enable();
+        studio.StagePreviewFrame(new byte[2 * 2 * 4], 2, 2);
+        Assert.True(studio.Take(out _));
+        Assert.True(studio.HasProgramFrame);
+
+        studio.SetPrivacyCover(true);
+        Assert.True(studio.IsPrivacyCoverVisible);
+        Assert.False(studio.HasProgramFrame);
+        Assert.False(studio.TryCopyProgramFrame(new byte[16], out _, out _));
+
+        studio.StagePreviewFrame(new byte[2 * 2 * 4], 2, 2);
+        Assert.False(studio.HasPreviewFrame);
+    }
+
+    [Fact]
     public void Disable_ClearsPending_AndBlocksTake()
     {
-        var studio = new StudioMode();
+        using var studio = new StudioMode();
         studio.Enable();
         studio.StagePreview("layout:Screen");
         studio.Disable();
 
         Assert.False(studio.IsEnabled);
         Assert.False(studio.HasPendingPreview);
+        Assert.False(studio.Take(out _));
+    }
+
+    [Fact]
+    public void Dispose_ReleasesPreviewAndProgramFrames()
+    {
+        var studio = new StudioMode();
+        studio.Enable();
+        studio.StagePreviewFrame(new byte[2 * 2 * 4], 2, 2);
+        Assert.True(studio.Take(out _));
+        studio.Dispose();
+
+        Assert.False(studio.HasPreviewFrame);
+        Assert.False(studio.HasProgramFrame);
         Assert.False(studio.Take(out _));
     }
 
@@ -69,5 +123,7 @@ public class StudioModeTests
     {
         Assert.Contains("not the default", StudioMode.DefaultWindowHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Advanced", StudioMode.DefaultWindowHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("deferred", StudioMode.FadeHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("cuts", StudioMode.FadeHonesty, StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -4,7 +4,14 @@ using PulseCast.App.Services;
 
 namespace PulseCast.App.Capture.Phone;
 
-public sealed record LocalLanRequest(string Method, string Path, string? Query, string? Body);
+public sealed record LocalLanRequest(
+    string Method,
+    string Path,
+    string? Query,
+    string? Body,
+    string? Host = null,
+    string? Origin = null,
+    int BodyByteCount = 0);
 
 public sealed record LocalLanResponse(int StatusCode, string ContentType, string BodyText);
 
@@ -14,36 +21,102 @@ public sealed record LocalLanResponse(int StatusCode, string ContentType, string
 /// </summary>
 public sealed class LocalLanControlRouter
 {
-    private readonly string _pairingCode;
+    public const int MaxBodyBytes = 8 * 1024;
+    public const int MaxPathChars = 256;
+
+    private readonly PhonePairingSession _pairing;
     private readonly ILocalControlSurface _surface;
     private readonly string _phonePageHtml;
     private readonly string _remotePageHtml;
+    private readonly PairingAttemptLimiter _limiter;
+    private readonly HashSet<string> _allowedHosts;
 
     public LocalLanControlRouter(
         string pairingCode,
         ILocalControlSurface surface,
         string phonePageHtml,
         string remotePageHtml)
+        : this(
+            PhonePairingSession.Start("127.0.0.1", 8787, () => pairingCode, lifetime: TimeSpan.FromDays(1)),
+            surface,
+            phonePageHtml,
+            remotePageHtml)
     {
-        if (string.IsNullOrWhiteSpace(pairingCode))
+    }
+
+    public LocalLanControlRouter(
+        PhonePairingSession pairing,
+        ILocalControlSurface surface,
+        string phonePageHtml,
+        string remotePageHtml,
+        PairingAttemptLimiter? limiter = null,
+        IEnumerable<string>? allowedHosts = null)
+    {
+        _pairing = pairing ?? throw new ArgumentNullException(nameof(pairing));
+        if (string.IsNullOrWhiteSpace(pairing.PairingCode))
         {
-            throw new ArgumentException("Pairing code is required.", nameof(pairingCode));
+            throw new ArgumentException("Pairing code is required.", nameof(pairing));
         }
 
-        _pairingCode = pairingCode.Trim();
         _surface = surface ?? throw new ArgumentNullException(nameof(surface));
         _phonePageHtml = phonePageHtml ?? throw new ArgumentNullException(nameof(phonePageHtml));
         _remotePageHtml = remotePageHtml ?? throw new ArgumentNullException(nameof(remotePageHtml));
+        _limiter = limiter ?? new PairingAttemptLimiter();
+        _allowedHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (allowedHosts is not null)
+        {
+            foreach (var host in allowedHosts)
+            {
+                if (!string.IsNullOrWhiteSpace(host))
+                {
+                    _allowedHosts.Add(host.Trim());
+                }
+            }
+        }
     }
 
     public LocalLanResponse Handle(LocalLanRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var path = NormalizePath(request.Path);
-        var code = ReadQueryValue(request.Query, "code");
-        if (!CodesMatch(code))
+
+        if (!HostAllowed(request.Host) || !OriginAllowed(request.Origin, request.Host))
         {
-            return new LocalLanResponse(403, "text/plain; charset=utf-8", "Pairing code required or incorrect.");
+            return Text(403, "Host or origin is not allowed.");
+        }
+
+        if (!TryNormalizePath(request.Path, out var path))
+        {
+            return Text(400, "Path is not allowed.");
+        }
+
+        if (string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase) && path == "/health")
+        {
+            return Json(200, """{"ok":true}""");
+        }
+
+        if (_limiter.IsLockedOut)
+        {
+            return Text(429, "Too many pairing attempts. Wait and try again.");
+        }
+
+        if (!_pairing.IsActive)
+        {
+            return Text(403, "Pairing expired or stopped. Start PulseCast Remote again.");
+        }
+
+        var code = ReadQueryValue(request.Query, "code");
+        if (!_pairing.Matches(code))
+        {
+            _limiter.RecordFailure();
+            return Text(403, "Pairing code required or incorrect.");
+        }
+
+        _limiter.RecordSuccess();
+
+        if (request.BodyByteCount > MaxBodyBytes
+            || (request.Body is not null && request.Body.Length > MaxBodyBytes))
+        {
+            return Text(413, "Request body is too large.");
         }
 
         if (string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase))
@@ -60,7 +133,7 @@ public sealed class LocalLanControlRouter
 
             if (path == "/api/remote/status")
             {
-                return Json(SerializeStatus(_surface.SnapshotStatus()));
+                return Json(200, SerializeStatus(_surface.SnapshotStatus()));
             }
         }
 
@@ -70,59 +143,133 @@ public sealed class LocalLanControlRouter
             return HandleCommand(request.Body);
         }
 
-        return new LocalLanResponse(404, "text/plain; charset=utf-8", "Not found.");
+        return Text(404, "Not found.");
     }
 
     private LocalLanResponse HandleCommand(string? body)
     {
         if (string.IsNullOrWhiteSpace(body))
         {
-            return new LocalLanResponse(400, "text/plain; charset=utf-8", "Command body required.");
+            return Text(400, "Command body required.");
         }
 
-        using var doc = JsonDocument.Parse(body);
-        var root = doc.RootElement;
-        if (!root.TryGetProperty("action", out var actionEl))
+        JsonDocument doc;
+        try
         {
-            return new LocalLanResponse(400, "text/plain; charset=utf-8", "action required.");
+            doc = JsonDocument.Parse(body);
         }
-
-        var action = actionEl.GetString()?.Trim().ToLowerInvariant();
-        switch (action)
+        catch (JsonException)
         {
-            case "go-live":
-                _surface.GoLive();
-                break;
-            case "stop":
-                _surface.Stop();
-                break;
-            case "switch-layout":
-                _surface.SwitchLayout();
-                break;
-            case "set-mic-muted":
-                _surface.SetMicrophoneMuted(ReadMuted(root));
-                break;
-            case "set-desktop-muted":
-                _surface.SetDesktopAudioMuted(ReadMuted(root));
-                break;
-            case "apply-layout":
-                if (!root.TryGetProperty("layout", out var layoutEl)
-                    || !TryParseLayout(layoutEl.GetString(), out var layout))
-                {
-                    return new LocalLanResponse(400, "text/plain; charset=utf-8", "layout required.");
-                }
-
-                _surface.ApplyLayout(layout);
-                break;
-            default:
-                return new LocalLanResponse(400, "text/plain; charset=utf-8", "Unknown action.");
+            return Text(400, "Command body must be JSON.");
         }
 
-        return Json(SerializeStatus(_surface.SnapshotStatus()));
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("action", out var actionEl)
+                || actionEl.ValueKind != JsonValueKind.String)
+            {
+                return Text(400, "action required.");
+            }
+
+            var action = actionEl.GetString()?.Trim().ToLowerInvariant();
+            switch (action)
+            {
+                case "go-live":
+                    _surface.GoLive();
+                    break;
+                case "stop":
+                    _surface.Stop();
+                    break;
+                case "switch-layout":
+                    _surface.SwitchLayout();
+                    break;
+                case "set-mic-muted":
+                    _surface.SetMicrophoneMuted(ReadMuted(root));
+                    break;
+                case "set-desktop-muted":
+                    _surface.SetDesktopAudioMuted(ReadMuted(root));
+                    break;
+                case "apply-layout":
+                    if (!root.TryGetProperty("layout", out var layoutEl)
+                        || layoutEl.ValueKind != JsonValueKind.String
+                        || !TryParseLayout(layoutEl.GetString(), out var layout))
+                    {
+                        return Text(400, "layout required.");
+                    }
+
+                    _surface.ApplyLayout(layout);
+                    break;
+                case "save-replay":
+                    _surface.SaveReplay();
+                    break;
+                case "take":
+                    _surface.Take();
+                    break;
+                case "set-privacy-off":
+                    _surface.SetPrivacyOff(ReadFlag(root, "privacyOff", defaultValue: true));
+                    break;
+                default:
+                    return Text(400, "Unknown action.");
+            }
+
+            return Json(200, SerializeStatus(_surface.SnapshotStatus()));
+        }
     }
 
-    private static bool ReadMuted(JsonElement root) =>
-        root.TryGetProperty("muted", out var mutedEl) && mutedEl.ValueKind == JsonValueKind.True;
+    private bool HostAllowed(string? host)
+    {
+        if (_allowedHosts.Count == 0 || string.IsNullOrWhiteSpace(host))
+        {
+            return true;
+        }
+
+        var trimmed = host.Trim();
+        var colon = trimmed.LastIndexOf(':');
+        var name = colon > 0 && trimmed.IndexOf(']') < 0 ? trimmed[..colon] : trimmed;
+        return _allowedHosts.Contains(trimmed) || _allowedHosts.Contains(name);
+    }
+
+    private static bool OriginAllowed(string? origin, string? host)
+    {
+        if (string.IsNullOrWhiteSpace(origin))
+        {
+            return true;
+        }
+
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (uri.Scheme is not ("http" or "https"))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return true;
+        }
+
+        var hostName = host.Trim();
+        var colon = hostName.LastIndexOf(':');
+        if (colon > 0 && hostName.IndexOf(']') < 0)
+        {
+            hostName = hostName[..colon];
+        }
+
+        return string.Equals(uri.Host, hostName, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(uri.Authority, host.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool ReadMuted(JsonElement root) => ReadFlag(root, "muted", defaultValue: false);
+
+    private static bool ReadFlag(JsonElement root, string name, bool defaultValue) =>
+        root.TryGetProperty(name, out var el)
+            ? el.ValueKind == JsonValueKind.True
+            : defaultValue;
 
     private static bool TryParseLayout(string? text, out NamedLayoutKind layout)
     {
@@ -158,23 +305,33 @@ public sealed class LocalLanControlRouter
             ["desktopSync"] = status.DesktopSyncPlain,
             ["layout"] = status.Layout.ToString(),
             ["micMuted"] = status.MicrophoneMuted,
-            ["desktopMuted"] = status.DesktopAudioMuted
+            ["desktopMuted"] = status.DesktopAudioMuted,
+            ["privacyOff"] = status.PrivacyOff,
+            ["replayEnabled"] = status.ReplayEnabled,
+            ["studioEnabled"] = status.StudioEnabled,
+            ["virtualCameraEnabled"] = status.VirtualCameraEnabled,
+            ["alsoSendTo"] = status.AlsoSendToPlain
         };
         return JsonSerializer.Serialize(payload);
     }
 
-    private bool CodesMatch(string? code) =>
-        !string.IsNullOrWhiteSpace(code)
-        && string.Equals(code.Trim(), _pairingCode, StringComparison.OrdinalIgnoreCase);
-
-    private static string NormalizePath(string? path)
+    private static bool TryNormalizePath(string? path, out string normalized)
     {
+        normalized = "/";
         if (string.IsNullOrWhiteSpace(path))
         {
-            return "/";
+            return true;
         }
 
         var trimmed = path.Trim();
+        if (trimmed.Length > MaxPathChars
+            || trimmed.Contains("..", StringComparison.Ordinal)
+            || trimmed.Contains('\\', StringComparison.Ordinal)
+            || trimmed.Contains('\0'))
+        {
+            return false;
+        }
+
         var q = trimmed.IndexOf('?', StringComparison.Ordinal);
         if (q >= 0)
         {
@@ -186,11 +343,12 @@ public sealed class LocalLanControlRouter
             trimmed = "/" + trimmed;
         }
 
-        return trimmed.TrimEnd('/').ToLowerInvariant() switch
+        normalized = trimmed.TrimEnd('/').ToLowerInvariant() switch
         {
             "" => "/",
             var p => p
         };
+        return true;
     }
 
     private static string? ReadQueryValue(string? query, string key)
@@ -209,9 +367,16 @@ public sealed class LocalLanControlRouter
                 continue;
             }
 
-            if (string.Equals(Uri.UnescapeDataString(pieces[0]), key, StringComparison.OrdinalIgnoreCase))
+            try
             {
-                return pieces.Length > 1 ? Uri.UnescapeDataString(pieces[1]) : string.Empty;
+                if (string.Equals(Uri.UnescapeDataString(pieces[0]), key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return pieces.Length > 1 ? Uri.UnescapeDataString(pieces[1]) : string.Empty;
+                }
+            }
+            catch (UriFormatException)
+            {
+                return null;
             }
         }
 
@@ -221,6 +386,9 @@ public sealed class LocalLanControlRouter
     private static LocalLanResponse Html(string body) =>
         new(200, "text/html; charset=utf-8", body);
 
-    private static LocalLanResponse Json(string body) =>
-        new(200, "application/json; charset=utf-8", body);
+    private static LocalLanResponse Json(int status, string body) =>
+        new(status, "application/json; charset=utf-8", body);
+
+    private static LocalLanResponse Text(int status, string body) =>
+        new(status, "text/plain; charset=utf-8", body);
 }

@@ -43,6 +43,11 @@ public class RemoteControlHostTests
         Assert.Contains("Stop", html, StringComparison.Ordinal);
         Assert.Contains("Mute mic", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Mute desktop", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Privacy off", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Save replay", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Take", html, StringComparison.Ordinal);
+        Assert.Contains("prefers-reduced-motion", html, StringComparison.Ordinal);
+        Assert.Contains("focus-visible", html, StringComparison.Ordinal);
         Assert.Contains("Screen", html, StringComparison.Ordinal);
         Assert.Contains("streaming", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("sync", html, StringComparison.OrdinalIgnoreCase);

@@ -125,7 +125,14 @@ public sealed class CaptureSession : IAsyncDisposable
 
         if (_mixTask is not null)
         {
-            try { await _mixTask.ConfigureAwait(false); } catch { /* ignore */ }
+            try
+            {
+                await Task.WhenAny(_mixTask, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Mix shutdown is bounded so testhost dispose cannot hang.
+            }
         }
 
         _mixCts?.Dispose();
@@ -183,7 +190,10 @@ public sealed class CaptureSession : IAsyncDisposable
                 MixedAudioQueue.Flush();
                 micCarry = Array.Empty<byte>();
                 loopCarry = Array.Empty<byte>();
-                token.WaitHandle.WaitOne(10);
+                // PrivacyOff resets meters, but an in-flight mix quantum can republish a
+                // peak after that reset. Keep meters at zero for the rest of privacy-off.
+                Mixer.ResetMeters();
+                WaitForMixTick(token, 10);
                 continue;
             }
 
@@ -195,11 +205,13 @@ public sealed class CaptureSession : IAsyncDisposable
 
             while (true)
             {
-                var micReady = !haveMic || micCarry.Length >= MixQuantumBytes;
-                var loopReady = !haveLoop || loopCarry.Length >= MixQuantumBytes;
-                // Emit when at least one active source has a quantum. TakeQuantum pads a
-                // quiet peer with silence so idle WASAPI loopback cannot stall mic audio.
-                if (!micReady && !loopReady)
+                var micHasQuantum = haveMic && micCarry.Length >= MixQuantumBytes;
+                var loopHasQuantum = haveLoop && loopCarry.Length >= MixQuantumBytes;
+                // Emit when at least one present source has a quantum. A missing mic or
+                // desktop device must not count as ready, or TakeQuantum would pad empty
+                // carry into a silence flood. When both sources exist, TakeQuantum still
+                // pads a quiet peer so idle WASAPI loopback cannot stall mic audio.
+                if (!micHasQuantum && !loopHasQuantum)
                 {
                     break;
                 }
@@ -237,6 +249,13 @@ public sealed class CaptureSession : IAsyncDisposable
                     quantum,
                     quantum.Length);
 
+                if (Privacy.IsPrivacyOff)
+                {
+                    chunk.Dispose();
+                    Mixer.ResetMeters();
+                    break;
+                }
+
                 var before = MixedAudioQueue.DroppedCount;
                 MixedAudioQueue.TryEnqueue(chunk);
                 if (MixedAudioQueue.DroppedCount > before)
@@ -245,7 +264,19 @@ public sealed class CaptureSession : IAsyncDisposable
                 }
             }
 
-            token.WaitHandle.WaitOne(2);
+            WaitForMixTick(token, 2);
+        }
+    }
+
+    private static void WaitForMixTick(CancellationToken token, int milliseconds)
+    {
+        try
+        {
+            token.WaitHandle.WaitOne(milliseconds);
+        }
+        catch (ObjectDisposedException)
+        {
+            // StopAsync may dispose the mix CTS after a bounded wait.
         }
     }
 

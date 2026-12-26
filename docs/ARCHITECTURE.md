@@ -3,5 +3,17 @@
 Capture -> Queue -> GPU Compositor -> Hardware Encoder -> Output (RTMP / RTMPS, SRT, WHIP, or local MP4)
 
 Milestone 5.1 wires SRT, WHIP, and Save a copy / Record to this PC in the publisher path.
+WHIP uses https:// endpoints, `-authorization` for an optional Bearer token, and `-bf 0`.
 Milestone 5.2 adds Also send to: landscape → primary destination, vertical canvas → second destination,
-with per-destination status/reconnect. Live dual receiver proof remains PulseCast Dev soak evidence.
+with per-destination status/reconnect. The same WHIP / SRT / RTMP / tee rules apply to both lanes.
+Live dual receiver proof remains outstanding soak evidence. Unit tests cover publisher args, validation,
+and secret redaction; live dual ingest is deferred.
+Milestone 5.3 adds an optional replay buffer, an in-process virtual camera slot, optional studio
+preview/program with Take, and Advanced window-focus hotkeys. Replay stores JPEG frames for the
+configured seconds or a 128 MiB cap, then muxes a playable MP4 through FFmpeg on Save Replay.
+Virtual camera Stop/Dispose clears the slot; studio privacy cover hides program frames and Privacy
+flushes the replay buffer. Take currently cuts; timed Fade blend is deferred. OS virtual-cam driver
+install, other-app pickup, OS-global hotkey contention, and live encoder soak are not claimed proven green.
+Milestone 5.4 adds an opt-in local PulseCast Remote page and listener. The server stays off until
+PulseCast Remote is started, pairing codes are random and time-limited, and control/state endpoints
+require the pairing code. Trusted local HTTPS soak and real-phone LAN proof stay deferred.
