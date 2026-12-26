@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 
 namespace PulseCast.App.Services;
@@ -72,7 +73,7 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardError = true,
-                RedirectStandardOutput = true
+                RedirectStandardOutput = false
             };
             foreach (var arg in args)
             {
@@ -87,13 +88,17 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
                 return false;
             }
 
+            var stderrTask = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(60_000))
             {
                 try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                try { stderrTask.GetAwaiter().GetResult(); } catch { /* ignore */ }
                 error = "FFmpeg timed out while writing the replay MP4.";
                 TryDelete(outputPath);
                 return false;
             }
+
+            try { stderrTask.GetAwaiter().GetResult(); } catch { /* stderr is diagnostic only */ }
 
             if (process.ExitCode != 0 || !File.Exists(outputPath) || new FileInfo(outputPath).Length < 32)
             {
@@ -112,7 +117,7 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
             error = null;
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception)
         {
             error = "Could not write the replay MP4.";
             TryDelete(outputPath);

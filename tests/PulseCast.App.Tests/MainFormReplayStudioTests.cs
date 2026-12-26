@@ -297,4 +297,62 @@ public class MainFormReplayStudioTests
             throw threadFault;
         }
     }
+
+    [Fact]
+    public void SaveReplayButton_StaysEnabledWhileLive_WhenReplayIsEnabled()
+    {
+        Exception? threadFault = null;
+        var done = new ManualResetEventSlim(false);
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Application.EnableVisualStyles();
+                using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new Point(-4000, -4000);
+                form.Show();
+                form.PerformLayout();
+                Application.DoEvents();
+
+                var advanced = form.Controls.Find("advancedSettingsCheckBox", true).OfType<CheckBox>().First();
+                advanced.Checked = true;
+                Application.DoEvents();
+
+                var replay = form.Controls.Find("replayBufferCheckBox", true).OfType<CheckBox>().First();
+                replay.Checked = true;
+                Application.DoEvents();
+
+                var save = form.Controls.Find("saveReplayButton", true).OfType<Button>().First();
+                Assert.True(save.Enabled);
+
+                form.SetEditingEnabledForTests(false);
+                Application.DoEvents();
+                Assert.True(save.Enabled);
+
+                replay.Checked = false;
+                Application.DoEvents();
+                Assert.False(save.Enabled);
+            }
+            catch (Exception ex)
+            {
+                threadFault = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "STA save-replay live enable test timed out.");
+        if (threadFault is not null)
+        {
+            throw threadFault;
+        }
+    }
 }

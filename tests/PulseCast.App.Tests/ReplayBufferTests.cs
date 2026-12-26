@@ -171,6 +171,31 @@ public class ReplayBufferTests
     }
 
     [Fact]
+    public async Task Flush_DiscardsInFlightEncodeFromBeforeFlush()
+    {
+        using var buffer = new ReplayBuffer();
+        buffer.Enable(10);
+        using var encodeStarted = new ManualResetEventSlim(false);
+        using var releaseEncode = new ManualResetEventSlim(false);
+        buffer.BeforeEncodeForTests = () =>
+        {
+            encodeStarted.Set();
+            Assert.True(releaseEncode.Wait(TimeSpan.FromSeconds(5)));
+        };
+
+        var frame = ReplayJpeg.SolidBgra(16, 16, 1, 2, 3);
+        var admit = Task.Run(() => buffer.AdmitFrame(frame, 16, 16, TimeSpan.FromSeconds(1.0 / 30.0)));
+        Assert.True(encodeStarted.Wait(TimeSpan.FromSeconds(5)));
+        buffer.Flush();
+        releaseEncode.Set();
+        await admit;
+
+        Assert.Equal(0, buffer.BufferedFrameCount);
+        Assert.Equal(0, buffer.BufferedBytes);
+        Assert.Equal(0, buffer.BufferedSeconds);
+    }
+
+    [Fact]
     public void Honesty_DocumentsSoakGapAndMemoryCap()
     {
         Assert.Contains("soak", ReplayBuffer.SoakHonesty, StringComparison.OrdinalIgnoreCase);

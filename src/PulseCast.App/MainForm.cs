@@ -425,6 +425,7 @@ public class MainForm : Form
 
     private bool _closeAfterStop;
     private bool _stopInProgress;
+    private bool _replaySaveInFlight;
 
     private async void OnFormClosingStopStream(object? sender, FormClosingEventArgs e)
     {
@@ -1508,7 +1509,18 @@ public class MainForm : Form
             return;
         }
 
-        _replaySecondsBox.Enabled = _replayBufferToggle.Checked;
+        _replaySecondsBox.Enabled = _replayBufferToggle.Checked && _replayBufferToggle.Enabled;
+        ApplySaveReplayButtonState();
+    }
+
+    private void ApplySaveReplayButtonState()
+    {
+        if (_saveReplayButton is null || _replayBufferToggle is null)
+        {
+            return;
+        }
+
+        _saveReplayButton.Enabled = _replayBufferToggle.Checked && !_replaySaveInFlight;
     }
 
     private void ApplyStudioModeUiState()
@@ -2632,20 +2644,53 @@ public class MainForm : Form
         }
     }
 
-    private void ExecuteSaveReplay()
+    private async void ExecuteSaveReplay()
     {
-        SyncReplayAndVirtualCameraServices();
-        if (_streamService.Replay.TrySaveReplay(out var path, out var error))
+        if (_replaySaveInFlight)
         {
-            _activityLabel.Text = "Saved replay: " + path;
-            _sessionStatus.Text = "Saved replay: " + path;
             return;
         }
 
-        var message = string.IsNullOrWhiteSpace(error) ? "Could not save replay." : error;
-        _activityLabel.Text = message;
-        _sessionStatus.Text = message;
+        SyncReplayAndVirtualCameraServices();
+        _replaySaveInFlight = true;
+        ApplySaveReplayButtonState();
+        _sessionStatus.Text = "Saving replay…";
+        try
+        {
+            var result = await Task.Run(() =>
+            {
+                var ok = _streamService.Replay.TrySaveReplay(out var savedPath, out var saveError);
+                return (ok, savedPath, saveError);
+            }).ConfigureAwait(true);
+
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            if (result.ok)
+            {
+                _activityLabel.Text = "Saved replay: " + result.savedPath;
+                _sessionStatus.Text = "Saved replay: " + result.savedPath;
+                return;
+            }
+
+            var message = string.IsNullOrWhiteSpace(result.saveError) ? "Could not save replay." : result.saveError;
+            _activityLabel.Text = message;
+            _sessionStatus.Text = message;
+        }
+        finally
+        {
+            _replaySaveInFlight = false;
+            if (!IsDisposed)
+            {
+                ApplySaveReplayButtonState();
+            }
+        }
     }
+
+    /// <summary>Test hook for live/busy editing state without starting FFmpeg.</summary>
+    internal void SetEditingEnabledForTests(bool enabled) => SetEditingEnabled(enabled);
 
     private void ExecuteStudioTake()
     {
@@ -2992,7 +3037,7 @@ public class MainForm : Form
         _hotkeyLayoutBox.Enabled = enabled;
         _hotkeySaveReplayBox.Enabled = enabled;
         _hotkeyTakeBox.Enabled = enabled;
-        _saveReplayButton.Enabled = enabled;
+        ApplySaveReplayButtonState();
         _encoderBox.Enabled = enabled;
         _bitrateBox.Enabled = enabled;
         _inputKindBox.Enabled = enabled;

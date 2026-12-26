@@ -452,6 +452,8 @@ public sealed class StreamService : IAsyncDisposable
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
+                VirtualCamera.Stop();
+                DetachPreviewOutputs();
                 ClearSessionLaunchState();
                 if (Volatile.Read(ref _generation) == generation && Status != StreamStatus.Stopped)
                 {
@@ -471,6 +473,8 @@ public sealed class StreamService : IAsyncDisposable
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
+                VirtualCamera.Stop();
+                DetachPreviewOutputs();
                 ClearSessionLaunchState();
                 if (Volatile.Read(ref _generation) == generation && Status != StreamStatus.Stopped)
                 {

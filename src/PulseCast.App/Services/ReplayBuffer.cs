@@ -36,9 +36,13 @@ public sealed class ReplayBuffer : IDisposable
     private double _bufferedSeconds;
     private int _bufferedBytes;
     private bool _disposed;
+    private int _epoch;
     private string? _saveDirectoryOverride;
     private IReplayMp4Muxer? _muxerOverride;
     private string? _lastSavedPath;
+
+    /// <summary>Test hook to hold JPEG encode so Flush can race an in-flight admit.</summary>
+    internal Action? BeforeEncodeForTests { get; set; }
 
     public bool IsEnabled { get; private set; }
     public int Seconds { get; private set; } = DefaultSeconds;
@@ -98,6 +102,7 @@ public sealed class ReplayBuffer : IDisposable
         lock (_gate)
         {
             IsEnabled = false;
+            _epoch++;
             ClearUnlocked();
         }
     }
@@ -126,6 +131,19 @@ public sealed class ReplayBuffer : IDisposable
             return;
         }
 
+        int epoch;
+        lock (_gate)
+        {
+            if (!IsEnabled || _disposed)
+            {
+                return;
+            }
+
+            epoch = _epoch;
+        }
+
+        BeforeEncodeForTests?.Invoke();
+
         byte[] jpeg;
         try
         {
@@ -138,7 +156,7 @@ public sealed class ReplayBuffer : IDisposable
 
         lock (_gate)
         {
-            if (!IsEnabled || _disposed)
+            if (!IsEnabled || _disposed || epoch != _epoch)
             {
                 return;
             }
@@ -232,6 +250,7 @@ public sealed class ReplayBuffer : IDisposable
     {
         lock (_gate)
         {
+            _epoch++;
             ClearUnlocked();
         }
     }
@@ -242,6 +261,7 @@ public sealed class ReplayBuffer : IDisposable
         {
             _disposed = true;
             IsEnabled = false;
+            _epoch++;
             ClearUnlocked();
         }
     }
