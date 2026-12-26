@@ -52,6 +52,22 @@ public class PreviewFrameSlotTests
     }
 
     [Fact]
+    public void ClearStoredFrame_DropsPixelsAndKeepsPrivacyCover()
+    {
+        var slot = new PreviewFrameSlot();
+        slot.Publish(SolidBgra(2, 2, 1, 2, 3), 2, 2);
+        slot.ClearStoredFrame();
+        Assert.False(slot.TryGetLatest(out _, out _, out _));
+        Assert.False(slot.IsPrivacyCoverVisible);
+
+        slot.ShowPrivacyCover();
+        slot.ClearStoredFrame();
+        Assert.True(slot.IsPrivacyCoverVisible);
+        slot.Publish(SolidBgra(2, 2, 9, 9, 9), 2, 2);
+        Assert.False(slot.TryGetLatest(out _, out _, out _));
+    }
+
+    [Fact]
     public void ClearPrivacyCover_AllowsPublishAgain()
     {
         var slot = new PreviewFrameSlot();

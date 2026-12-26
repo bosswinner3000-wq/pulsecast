@@ -26,10 +26,20 @@ public static class ConfigurationService
     public static string ConfigFilePath => ConfigPath;
 
     public static StreamPreferences Load()
+        => TryLoad(out var preferences) ? preferences : new StreamPreferences();
+
+    /// <summary>
+    /// Reads <c>pulsecast.json</c>. Returns false when the file exists but cannot be
+    /// read or parsed. Callers that persist a single field must not save in that case,
+    /// or the write would replace the file with defaults.
+    /// A missing or empty file returns true and default preferences.
+    /// </summary>
+    public static bool TryLoad(out StreamPreferences preferences)
     {
+        preferences = new StreamPreferences();
         if (!File.Exists(ConfigPath))
         {
-            return new StreamPreferences();
+            return true;
         }
 
         try
@@ -37,13 +47,13 @@ public static class ConfigurationService
             var raw = File.ReadAllText(ConfigPath);
             if (string.IsNullOrWhiteSpace(raw))
             {
-                return new StreamPreferences();
+                return true;
             }
 
             var node = JsonNode.Parse(raw);
             if (node is not JsonObject obj)
             {
-                return new StreamPreferences();
+                return false;
             }
 
             // Drop legacy secret fields before deserializing allowlisted preferences.
@@ -54,19 +64,28 @@ public static class ConfigurationService
 
             var prefs = obj.Deserialize<StreamPreferences>(SerializerOptions) ?? new StreamPreferences();
             prefs.Encoder = EncoderLabels.NormalizeSaved(prefs.Encoder);
-            return prefs;
+            // Property initializers run before deserialize. A legacy pulsecast.json that omits
+            // Platform would otherwise keep the "Local test (MediaMTX)" initializer and skip
+            // InferFromServerUrl. Only infer when the file did not name a platform.
+            if (!HasProperty(obj, "Platform") || string.IsNullOrWhiteSpace(prefs.Platform))
+            {
+                prefs.Platform = StreamingPlatform.InferFromServerUrl(prefs.ServerUrl);
+            }
+
+            preferences = prefs;
+            return true;
         }
         catch (JsonException)
         {
-            return new StreamPreferences();
+            return false;
         }
         catch (IOException)
         {
-            return new StreamPreferences();
+            return false;
         }
         catch (UnauthorizedAccessException)
         {
-            return new StreamPreferences();
+            return false;
         }
     }
 
@@ -78,8 +97,19 @@ public static class ConfigurationService
         {
             // Strip query/fragment so provider tokens in the URL never hit disk.
             ServerUrl = SanitizePersistedServerUrl(preferences.ServerUrl),
-            Encoder = preferences.Encoder?.Trim() ?? "x264",
+            Encoder = EncoderLabels.NormalizeSaved(preferences.Encoder),
             BitrateKbps = preferences.BitrateKbps,
+            Platform = string.IsNullOrWhiteSpace(preferences.Platform) ? "Custom" : preferences.Platform.Trim(),
+            AdvancedSettingsVisible = preferences.AdvancedSettingsVisible,
+            FirstRunCompleted = preferences.FirstRunCompleted,
+            RecordLocally = preferences.RecordLocally,
+            LocalRecordingPath = string.IsNullOrWhiteSpace(preferences.LocalRecordingPath)
+                ? null
+                : preferences.LocalRecordingPath.Trim(),
+            TlsVerify = preferences.TlsVerify,
+            TlsCaFilePath = string.IsNullOrWhiteSpace(preferences.TlsCaFilePath)
+                ? null
+                : preferences.TlsCaFilePath.Trim(),
             LastSavedUtc = DateTime.UtcNow
         };
 
@@ -109,7 +139,32 @@ public static class ConfigurationService
     public static void Save(StreamConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        Save(config.ToPreferences());
+        // Preserve UI/session flags that live only on preferences, not on StreamConfig.
+        var existing = Load();
+        var prefs = config.ToPreferences();
+        prefs.FirstRunCompleted = existing.FirstRunCompleted;
+        prefs.AdvancedSettingsVisible = existing.AdvancedSettingsVisible;
+        Save(prefs);
+    }
+
+    public static void MarkFirstRunCompleted()
+    {
+        var prefs = Load();
+        prefs.FirstRunCompleted = true;
+        Save(prefs);
+    }
+
+    private static bool HasProperty(JsonObject obj, string name)
+    {
+        foreach (var property in obj)
+        {
+            if (string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static string SanitizePersistedServerUrl(string? serverUrl)

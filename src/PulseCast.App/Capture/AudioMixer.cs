@@ -27,10 +27,16 @@ public sealed class AudioMixer
         "Mic and desktop only for now — multi-source audio routing comes later.";
 
     /// <summary>
-    /// Monitoring is an optional per-source mark; live speaker playback evidence is Dev-owned.
+    /// Monitor checkboxes store a per-source mark only. Headphone/speaker playback is not wired.
     /// </summary>
     public string MonitoringHonesty { get; } =
-        "Monitoring is optional and off until asked; local listen playback soak is separate evidence.";
+        "Monitor is a per-source mark only — headphone and speaker playback is not wired yet, so checking Monitor does not play audio locally.";
+
+    /// <summary>
+    /// Meters show processed mix peaks from the capture session, not a simulated hardware loopback.
+    /// </summary>
+    public string MeterHonesty { get; } =
+        "Level meters stay at zero until a capture session is processing mic or desktop audio, and drop back to zero when chunks stop arriving.";
 
     /// <summary>
     /// Honest limit: built-in filters + sync compensation only — no deep VST rack.

@@ -2,6 +2,7 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// One plain mixer strip channel: level, mute, optional monitoring, and filters off until asked.
+/// Control flags are written from the UI thread and read on the mix thread.
 /// Milestone 4.2 adds filter delay reporting, measured sync status, and a manual offset.
 /// </summary>
 public sealed class AudioMixerChannel
@@ -11,14 +12,24 @@ public sealed class AudioMixerChannel
     /// <summary>Absolute measured skew at or below this is shown as "In sync".</summary>
     public const double InSyncAbsMs = 10.0;
 
+    private readonly object _gate = new();
     private float _level = 1f;
     private float _peak;
+    private int _muted;
+    private int _monitoring;
+    private int _noiseReduction;
+    private int _eq;
+    private int _compressor;
     private float _gateEnvelope;
     private float _eqLowState;
     private float _eqHighState;
     private float _compEnvelope;
+    private long _lastPeakTickMs;
     private double _manualSyncOffsetMs;
     private double? _measuredSkewMs;
+
+    /// <summary>Drop a held peak to zero after this idle gap with no processed chunks.</summary>
+    internal const int MeterIdleDropMs = 300;
 
     public AudioMixerChannel(AudioMixerChannelId id, string plainName)
     {
@@ -29,35 +40,87 @@ public sealed class AudioMixerChannel
     public AudioMixerChannelId Id { get; }
     public string PlainName { get; }
 
-    /// <summary>Linear gain 0..1. Default 1 (full).</summary>
+    /// <summary>Linear gain 0..1. Default 1 (full). Non-finite values clamp to 0.</summary>
     public float Level
     {
-        get => _level;
-        set => _level = Math.Clamp(value, 0f, 1f);
+        get
+        {
+            lock (_gate)
+            {
+                return _level;
+            }
+        }
+        set
+        {
+            var clamped = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f;
+            lock (_gate)
+            {
+                _level = clamped;
+            }
+        }
     }
 
-    public bool IsMuted { get; set; }
+    public bool IsMuted
+    {
+        get => Volatile.Read(ref _muted) != 0;
+        set => Volatile.Write(ref _muted, value ? 1 : 0);
+    }
 
-    /// <summary>Optional local listen mark — off until the user asks.</summary>
-    public bool MonitoringEnabled { get; set; }
+    /// <summary>
+    /// Optional local-listen mark — off until the user asks.
+    /// Checking this does not start headphone or speaker playback in this build.
+    /// </summary>
+    public bool MonitoringEnabled
+    {
+        get => Volatile.Read(ref _monitoring) != 0;
+        set => Volatile.Write(ref _monitoring, value ? 1 : 0);
+    }
 
     /// <summary>Plain "Reduce noise" — soft gate; off until asked.</summary>
-    public bool NoiseReductionEnabled { get; set; }
+    public bool NoiseReductionEnabled
+    {
+        get => Volatile.Read(ref _noiseReduction) != 0;
+        set => Volatile.Write(ref _noiseReduction, value ? 1 : 0);
+    }
 
     /// <summary>Gentle presence EQ; off until asked.</summary>
-    public bool EqEnabled { get; set; }
+    public bool EqEnabled
+    {
+        get => Volatile.Read(ref _eq) != 0;
+        set => Volatile.Write(ref _eq, value ? 1 : 0);
+    }
 
     /// <summary>Peak compressor; off until asked.</summary>
-    public bool CompressorEnabled { get; set; }
+    public bool CompressorEnabled
+    {
+        get => Volatile.Read(ref _compressor) != 0;
+        set => Volatile.Write(ref _compressor, value ? 1 : 0);
+    }
 
     /// <summary>
     /// Manual sync offset (ms) behind Advanced. Positive = later; negative = earlier.
     /// Clamped to <see cref="MinManualSyncOffsetMs"/>..<see cref="MaxManualSyncOffsetMs"/>.
+    /// Non-finite values clamp to 0.
     /// </summary>
     public double ManualSyncOffsetMs
     {
-        get => _manualSyncOffsetMs;
-        set => _manualSyncOffsetMs = Math.Clamp(value, MinManualSyncOffsetMs, MaxManualSyncOffsetMs);
+        get
+        {
+            lock (_gate)
+            {
+                return _manualSyncOffsetMs;
+            }
+        }
+        set
+        {
+            var clamped = double.IsFinite(value)
+                ? Math.Clamp(value, MinManualSyncOffsetMs, MaxManualSyncOffsetMs)
+                : 0.0;
+            lock (_gate)
+            {
+                _manualSyncOffsetMs = clamped;
+            }
+        }
     }
 
     /// <summary>
@@ -76,23 +139,62 @@ public sealed class AudioMixerChannel
     }
 
     /// <summary>Last measured A/V (or source) skew in ms; null until measured. Positive = late.</summary>
-    public double? MeasuredSkewMs => _measuredSkewMs;
+    public double? MeasuredSkewMs
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _measuredSkewMs;
+            }
+        }
+    }
 
     /// <summary>Plain sync status from measured values only — never invented from filter delay.</summary>
-    public string SyncStatusPlain => FormatSyncStatus(PlainName, _measuredSkewMs);
+    public string SyncStatusPlain => FormatSyncStatus(PlainName, MeasuredSkewMs);
 
-    /// <summary>Recent peak meter 0..1 (post-process).</summary>
-    public float PeakLevel => Volatile.Read(ref _peak);
+    /// <summary>
+    /// Recent peak meter 0..1 (post-process). Drops to 0 when no chunk has been
+    /// processed for <see cref="MeterIdleDropMs"/>; never invents a simulated level.
+    /// </summary>
+    public float PeakLevel
+    {
+        get
+        {
+            var peak = Volatile.Read(ref _peak);
+            if (peak <= 0f)
+            {
+                return 0f;
+            }
 
-    /// <summary>Record a measured skew (ms). Null clears back to "Not measured yet".</summary>
-    public void SetMeasuredSkewMs(double? skewMs) => _measuredSkewMs = skewMs;
+            var last = Volatile.Read(ref _lastPeakTickMs);
+            if (last == 0 || Environment.TickCount64 - last > MeterIdleDropMs)
+            {
+                Volatile.Write(ref _peak, 0f);
+                return 0f;
+            }
+
+            return peak;
+        }
+    }
+
+    /// <summary>
+    /// Record a measured skew (ms). Null or non-finite values clear back to "Not measured yet".
+    /// </summary>
+    public void SetMeasuredSkewMs(double? skewMs)
+    {
+        lock (_gate)
+        {
+            _measuredSkewMs = skewMs is double value && double.IsFinite(value) ? value : null;
+        }
+    }
 
     /// <summary>
     /// Plain-English sync line. Examples: "In sync", "Mic about 40 ms late".
     /// </summary>
     public static string FormatSyncStatus(string plainName, double? measuredSkewMs, double inSyncAbsMs = InSyncAbsMs)
     {
-        if (measuredSkewMs is null)
+        if (measuredSkewMs is null || !double.IsFinite(measuredSkewMs.Value))
         {
             return "Not measured yet";
         }
@@ -117,11 +219,21 @@ public sealed class AudioMixerChannel
 
     internal void ResetMeter()
     {
-        Volatile.Write(ref _peak, 0f);
-        _gateEnvelope = 0f;
-        _eqLowState = 0f;
-        _eqHighState = 0f;
-        _compEnvelope = 0f;
+        lock (_gate)
+        {
+            Volatile.Write(ref _peak, 0f);
+            Volatile.Write(ref _lastPeakTickMs, 0);
+            _gateEnvelope = 0f;
+            _eqLowState = 0f;
+            _eqHighState = 0f;
+            _compEnvelope = 0f;
+        }
+    }
+
+    private void PublishPeak(float peak)
+    {
+        Volatile.Write(ref _peak, peak);
+        Volatile.Write(ref _lastPeakTickMs, peak > 0f ? Environment.TickCount64 : 0);
     }
 
     /// <summary>Applies mute, level, and enabled filters in-place on s16 interleaved stereo PCM.</summary>
@@ -133,44 +245,56 @@ public sealed class AudioMixerChannel
         }
 
         var length = pcm.Length - (pcm.Length % 2);
-        if (IsMuted || Level <= 0f)
+        var muted = IsMuted;
+        float gain;
+        var noise = NoiseReductionEnabled;
+        var eq = EqEnabled;
+        var compressor = CompressorEnabled;
+        lock (_gate)
+        {
+            gain = _level;
+        }
+
+        if (muted || gain <= 0f)
         {
             pcm[..length].Clear();
-            Volatile.Write(ref _peak, 0f);
+            PublishPeak(0f);
             return;
         }
 
-        var gain = Level;
         var peak = 0f;
 
-        for (var i = 0; i < length; i += 2)
+        lock (_gate)
         {
-            var sample = BitConverter.ToInt16(pcm.Slice(i, 2));
-            var x = sample / 32768f;
-
-            if (NoiseReductionEnabled)
+            for (var i = 0; i < length; i += 2)
             {
-                x = ApplyNoiseGate(x);
-            }
+                var sample = BitConverter.ToInt16(pcm.Slice(i, 2));
+                var x = sample / 32768f;
 
-            if (EqEnabled)
-            {
-                x = ApplyEq(x);
-            }
+                if (noise)
+                {
+                    x = ApplyNoiseGate(x);
+                }
 
-            if (CompressorEnabled)
-            {
-                x = ApplyCompressor(x);
-            }
+                if (eq)
+                {
+                    x = ApplyEq(x);
+                }
 
-            x *= gain;
-            x = Math.Clamp(x, -1f, 1f);
-            peak = Math.Max(peak, Math.Abs(x));
-            var y = (short)Math.Clamp((int)Math.Round(x * 32767f), short.MinValue, short.MaxValue);
-            BitConverter.TryWriteBytes(pcm.Slice(i, 2), y);
+                if (compressor)
+                {
+                    x = ApplyCompressor(x);
+                }
+
+                x *= gain;
+                x = Math.Clamp(x, -1f, 1f);
+                peak = Math.Max(peak, Math.Abs(x));
+                var y = (short)Math.Clamp((int)Math.Round(x * 32767f), short.MinValue, short.MaxValue);
+                BitConverter.TryWriteBytes(pcm.Slice(i, 2), y);
+            }
         }
 
-        Volatile.Write(ref _peak, peak);
+        PublishPeak(peak);
     }
 
     /// <summary>

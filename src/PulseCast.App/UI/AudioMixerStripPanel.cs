@@ -32,7 +32,8 @@ public sealed class AudioMixerStripPanel : Panel
         _micRow = new ChannelRow(_mixer.Microphone, "mic");
         _desktopRow = new ChannelRow(_mixer.Desktop, "desktop");
         BuildUi();
-        StartMeterTimer();
+        HandleCreated += (_, _) => StartMeterTimer();
+        HandleDestroyed += (_, _) => StopMeterTimer();
     }
 
     public void ApplyTheme(Color surface, Color elevated, Color foreground, Color muted, Color input, Color border)
@@ -53,9 +54,7 @@ public sealed class AudioMixerStripPanel : Panel
     {
         if (disposing)
         {
-            _meterTimer?.Stop();
-            _meterTimer?.Dispose();
-            _meterTimer = null;
+            StopMeterTimer();
         }
 
         base.Dispose(disposing);
@@ -88,10 +87,12 @@ public sealed class AudioMixerStripPanel : Panel
 
         _honestyLabel.Name = "audioMixerHonestyLabel";
         _honestyLabel.AutoSize = true;
+        _honestyLabel.MaximumSize = new Size(360, 0);
         _honestyLabel.Tag = "muted";
         _honestyLabel.Margin = new Padding(0, 4, 0, 0);
         _honestyLabel.Text = _mixer.MultiSourceRoutingHonesty
             + " " + _mixer.MonitoringHonesty
+            + " " + _mixer.MeterHonesty
             + " " + _mixer.DeepVstHonesty;
 
         _advancedBox.Name = "audioMixerAdvancedCheckBox";
@@ -140,6 +141,11 @@ public sealed class AudioMixerStripPanel : Panel
 
     private void StartMeterTimer()
     {
+        if (_meterTimer is not null)
+        {
+            return;
+        }
+
         _meterTimer = new System.Windows.Forms.Timer { Interval = 100 };
         _meterTimer.Tick += (_, _) =>
         {
@@ -149,6 +155,13 @@ public sealed class AudioMixerStripPanel : Panel
             _desktopRow.RefreshSyncStatus();
         };
         _meterTimer.Start();
+    }
+
+    private void StopMeterTimer()
+    {
+        _meterTimer?.Stop();
+        _meterTimer?.Dispose();
+        _meterTimer = null;
     }
 
     private sealed class ChannelRow
@@ -200,7 +213,7 @@ public sealed class AudioMixerStripPanel : Panel
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108F));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64F));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148F));
 
             _nameLabel.Text = channel.PlainName;
             _nameLabel.Name = namePrefix + "MixerNameLabel";
@@ -215,7 +228,7 @@ public sealed class AudioMixerStripPanel : Panel
             _levelBar.TickStyle = TickStyle.None;
             _levelBar.Value = (int)Math.Round(channel.Level * 100);
             _levelBar.AccessibleName = channel.PlainName + " level";
-            _levelBar.AccessibleDescription = "Volume level for " + channel.PlainName;
+            _levelBar.AccessibleDescription = "Volume level for " + channel.PlainName + " from 0 to 100 percent.";
             _levelBar.ValueChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -234,11 +247,16 @@ public sealed class AudioMixerStripPanel : Panel
             };
 
             _monitorBox.Name = namePrefix + "MixerMonitorCheckBox";
-            _monitorBox.Text = "Monitor";
+            _monitorBox.Text = "Monitor (mark only)";
             _monitorBox.AutoSize = true;
             _monitorBox.Dock = DockStyle.Fill;
             _monitorBox.AccessibleName = "Monitor " + channel.PlainName;
-            _monitorBox.AccessibleDescription = "Optional local listen — off until asked.";
+            _monitorBox.AccessibleDescription =
+                "Marks " + channel.PlainName + " for local listen. Headphone and speaker playback is not wired yet.";
+            var monitorTip = new ToolTip();
+            monitorTip.SetToolTip(
+                _monitorBox,
+                "Mark only — headphone and speaker playback is not wired yet.");
             _monitorBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -264,6 +282,8 @@ public sealed class AudioMixerStripPanel : Panel
             _meter.Maximum = 100;
             _meter.Style = ProgressBarStyle.Continuous;
             _meter.AccessibleName = channel.PlainName + " level meter";
+            _meter.AccessibleDescription =
+                channel.PlainName + " peak meter. Stays at zero until capture is processing audio, and drops back to zero when chunks stop.";
 
             var filters = new FlowLayoutPanel
             {
