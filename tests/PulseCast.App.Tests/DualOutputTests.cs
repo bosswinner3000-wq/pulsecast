@@ -35,6 +35,24 @@ public class DualOutputTests
     }
 
     [Fact]
+    public void DestinationLaneSet_PrimaryChange_RaisesSetChanged()
+    {
+        var lanes = new DestinationLaneSet();
+        var raised = 0;
+        lanes.Changed += () => Interlocked.Increment(ref raised);
+
+        lanes.Primary.SetStatus(StreamStatus.Running);
+
+        Assert.True(raised >= 1);
+        Assert.Equal(StreamStatus.Running, lanes.Primary.Status);
+
+        lanes.Dispose();
+        var afterDispose = raised;
+        lanes.Primary.SetStatus(StreamStatus.Stopped);
+        Assert.Equal(afterDispose, raised);
+    }
+
+    [Fact]
     public void DestinationLaneSet_OneFail_DoesNotKillTheOther()
     {
         var lanes = new DestinationLaneSet();
@@ -183,7 +201,9 @@ public class DualOutputTests
     public void Honesty_DocumentsReceiverProofDeferredToDev()
     {
         Assert.Contains("receiver", DualOutput.ReceiverProofHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Dev", DualOutput.ReceiverProofHonesty, StringComparison.Ordinal);
+        Assert.Contains("pending", DualOutput.ReceiverProofHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("PulseCast Dev", DualOutput.ReceiverProofHonesty, StringComparison.Ordinal);
+        Assert.DoesNotContain("PulseCast Dev", VerticalCanvas.DualDestinationHonesty, StringComparison.Ordinal);
         Assert.DoesNotContain("waits on Milestone 5.2", VerticalCanvas.DualDestinationHonesty, StringComparison.Ordinal);
         Assert.Contains("Also send to", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
     }

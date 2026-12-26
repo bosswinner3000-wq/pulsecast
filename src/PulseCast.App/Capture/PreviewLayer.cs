@@ -10,6 +10,10 @@ public sealed class PreviewLayer
     public const string CameraWaitingHonesty =
         "Waiting for a UVC webcam — plug one in and it appears by plain name.";
 
+    public const string PreviewCaptureInactiveHonesty =
+        "preview capture not active yet";
+
+    private readonly object _sourceGate = new();
     private byte[]? _sourceBgra;
     private int _sourceWidth;
     private int _sourceHeight;
@@ -52,16 +56,28 @@ public sealed class PreviewLayer
     public byte StubG { get; set; } = 96;
     public byte StubR { get; set; } = 180;
 
-    public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub && !IsBoundToDevice;
+    public bool IsCameraStub => Kind == PreviewLayerKind.CameraStub && !HasLiveCapture;
 
     public bool IsBoundToDevice => !string.IsNullOrWhiteSpace(BoundDeviceId);
+
+    /// <summary>True only after a capture pump has copied a real frame onto this layer.</summary>
+    public bool HasLiveCapture
+    {
+        get
+        {
+            lock (_sourceGate)
+            {
+                return _sourceBgra is not null && _sourceWidth > 0 && _sourceHeight > 0;
+            }
+        }
+    }
 
     public bool IsDeviceStub =>
         (Kind is PreviewLayerKind.CameraStub
             or PreviewLayerKind.PhoneStub
             or PreviewLayerKind.CaptureCardStub
             or PreviewLayerKind.VirtualCameraStub)
-        && !IsBoundToDevice;
+        && !HasLiveCapture;
 
     public string HonestyNote
     {
@@ -69,6 +85,17 @@ public sealed class PreviewLayer
         {
             if (IsBoundToDevice)
             {
+                if (!HasLiveCapture)
+                {
+                    var inactive = $"{DisplayName} — listed by plain name; {PreviewCaptureInactiveHonesty} (placeholder).";
+                    if (!string.IsNullOrWhiteSpace(BoundVendorHonesty))
+                    {
+                        inactive += " " + BoundVendorHonesty;
+                    }
+
+                    return inactive;
+                }
+
                 var mode = string.IsNullOrWhiteSpace(BoundModeLabel)
                     ? "modes appear when the device reports them"
                     : BoundModeLabel;
@@ -192,25 +219,80 @@ public sealed class PreviewLayer
             throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(bgra));
         }
 
-        _sourceBgra = bgra;
-        _sourceWidth = width;
-        _sourceHeight = height;
+        SetSourceBgra(bgra.AsSpan(0, checked(width * height * 4)), width, height);
+    }
+
+    /// <summary>Copy a BGRA span onto this layer without an intermediate full-frame clone.</summary>
+    public void SetSourceBgra(ReadOnlySpan<byte> bgra, int width, int height)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(width));
+        }
+
+        var length = checked(width * height * 4);
+        if (bgra.Length < length)
+        {
+            throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(bgra));
+        }
+
+        var copy = new byte[length];
+        bgra.Slice(0, length).CopyTo(copy);
+        lock (_sourceGate)
+        {
+            _sourceBgra = copy;
+            _sourceWidth = width;
+            _sourceHeight = height;
+        }
+    }
+
+    public void ClearSource()
+    {
+        lock (_sourceGate)
+        {
+            _sourceBgra = null;
+            _sourceWidth = 0;
+            _sourceHeight = 0;
+        }
     }
 
     public bool TryGetSource(out ReadOnlySpan<byte> bgra, out int width, out int height)
     {
-        if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+        lock (_sourceGate)
         {
-            bgra = default;
-            width = 0;
-            height = 0;
-            return false;
-        }
+            if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+            {
+                bgra = default;
+                width = 0;
+                height = 0;
+                return false;
+            }
 
-        bgra = _sourceBgra;
-        width = _sourceWidth;
-        height = _sourceHeight;
-        return true;
+            bgra = _sourceBgra;
+            width = _sourceWidth;
+            height = _sourceHeight;
+            return true;
+        }
+    }
+
+    /// <summary>Thread-safe snapshot for the capture pump / compositor.</summary>
+    public bool TryCopySource(out byte[] bgra, out int width, out int height)
+    {
+        lock (_sourceGate)
+        {
+            if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+            {
+                bgra = Array.Empty<byte>();
+                width = 0;
+                height = 0;
+                return false;
+            }
+
+            bgra = (byte[])_sourceBgra.Clone();
+            width = _sourceWidth;
+            height = _sourceHeight;
+            return true;
+        }
     }
 
     public void ClampGeometry()

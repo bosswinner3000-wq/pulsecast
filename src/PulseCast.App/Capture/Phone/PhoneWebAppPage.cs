@@ -69,7 +69,7 @@ public static class PhoneWebAppPage
                   <label class="muted" for="quality">Quality</label>
                   <select id="quality">{{qualityOptions}}</select>
                 </div>
-                <p id="status" class="muted" aria-live="polite">Allow camera and mic once, then you are live on the PC.</p>
+                <p id="status" class="muted" aria-live="polite">Allow camera and mic once for a local preview on this phone. PulseCast on the PC stays a placeholder until the feed is soaked.</p>
               </main>
               <script>
                 (function () {
@@ -93,7 +93,7 @@ public static class PhoneWebAppPage
                       });
                       video.srcObject = stream;
                       stream.getAudioTracks().forEach(t => { t.enabled = !mutedMic; });
-                      setStatus('Live preview on this phone. PulseCast on the PC shows Your phone.', false);
+                      setStatus('Local preview on this phone. PulseCast on the PC stays a placeholder until the feed is soaked.', false);
                     } catch (err) {
                       setStatus('Camera or mic blocked — allow access and try again.', false);
                     }

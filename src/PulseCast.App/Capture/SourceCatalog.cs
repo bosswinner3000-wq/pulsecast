@@ -32,28 +32,38 @@ public static class SourceCatalog
     }
 
     public const string CameraLiveHonesty =
-        "Your camera lists UVC webcams by plain name; modes are only what the device reports.";
+        "Your camera lists UVC webcams by plain name; modes are only what the device reports. "
+        + "Preview capture is not active until frames arrive — listed devices stay placeholders until then.";
 
     public const string PhoneDeferredHonesty =
         "Your phone is deferred — placeholder only until phone-as-a-source (3.3).";
 
     public const string PhoneLiveHonesty =
         "Use my phone next to Your camera: USB webcam mode when the phone appears as a camera, "
-        + "Windows connected camera (Phone Link), or a no-install browser page over Wi-Fi. "
+        + "Windows connected camera (Phone Link). "
+        + "Wi-Fi browser pairing is not wired yet — no QR code or local listener is running. "
         + "Android webcam mode and Windows connected camera are not guaranteed on every phone; "
-        + "iPhone Continuity Camera is Mac-only; browser pairing needs trusted local HTTPS and the phone awake. "
-        + "WebRTC ingest is partial until soaked. Remote control is Milestone 5.4 — not this path.";
+        + "iPhone Continuity Camera is Mac-only. "
+        + "Preview capture is not active until frames arrive — a listed phone stays a placeholder until then. "
+        + "Remote control is Milestone 5.4 — not this path.";
 
     public const string PhoneWaitingHonesty =
-        "Waiting for Your phone — plug in USB webcam mode, link a Windows connected camera, "
-        + "or tap Use my phone for the Wi-Fi QR page.";
+        "Waiting for Your phone — tap Use my phone after you plug in USB webcam mode "
+        + "or link a Windows connected camera. Wi-Fi browser pairing is not wired yet.";
+
+    public const string PhoneBrowserPairingNotWiredHonesty =
+        "Wi-Fi browser pairing is not wired yet — PulseCast is not drawing a QR code and is not listening for a phone browser. "
+        + "Plug in USB webcam mode or link a Windows connected camera (Phone Link). "
+        + "For first-time Phone Link, open Mobile devices in Windows Settings (ms-settings:mobile-devices).";
 
     public const string CaptureCardLiveHonesty =
         "Capture card lists UVC HDMI dongles by plain name. Vendor-proprietary (non-UVC) cards "
-        + "may still need the vendor driver — PulseCast uses them once Windows lists them.";
+        + "may still need the vendor driver — PulseCast uses them once Windows lists them. "
+        + "Preview capture is not active until frames arrive — listed cards stay placeholders until then.";
 
     public const string VirtualCameraLiveHonesty =
-        "Virtual camera inputs appear by plain name when Windows lists them.";
+        "Virtual camera inputs appear by plain name when Windows lists them. "
+        + "Preview capture is not active until frames arrive — listed virtual cameras stay placeholders until then.";
 
     public const string CaptureCardWaitingHonesty =
         "Waiting for a UVC capture card — plug one in and it appears by plain name.";

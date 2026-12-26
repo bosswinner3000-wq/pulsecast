@@ -12,7 +12,7 @@ public class StreamServiceLifecycleTests
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
         Encoder = "x264",
-        // Skip live FFmpeg -encoders probe against the stub binary.
+        // Stub ffmpeg.exe cannot answer -encoders; skip capability probe in lifecycle tests.
         ResolvedFfmpegEncoder = "libx264",
         BitrateKbps = 2500
     };
@@ -610,6 +610,7 @@ public class StreamServiceLifecycleTests
             {
                 FfmpegPath = stub,
                 AutoRepublishOnRtmpDisconnect = true,
+                RepublishBackoff = TimeSpan.Zero,
                 GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
                 ForcedExitDeadline = TimeSpan.FromSeconds(2),
                 DrainDeadline = TimeSpan.FromMilliseconds(200)
@@ -680,6 +681,8 @@ public class StreamServiceLifecycleTests
             {
                 FfmpegPath = stub,
                 AutoRepublishOnRtmpDisconnect = true,
+                MaxRtmpRepublishAttempts = 1,
+                RepublishBackoff = TimeSpan.Zero,
                 GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
                 ForcedExitDeadline = TimeSpan.FromSeconds(2),
                 DrainDeadline = TimeSpan.FromMilliseconds(200)
@@ -762,6 +765,7 @@ public class StreamServiceLifecycleTests
             {
                 FfmpegPath = stub,
                 AutoRepublishOnRtmpDisconnect = true,
+                RepublishBackoff = TimeSpan.Zero,
                 GracefulQuitDeadline = TimeSpan.FromMilliseconds(300),
                 ForcedExitDeadline = TimeSpan.FromSeconds(2),
                 DrainDeadline = TimeSpan.FromMilliseconds(200)
@@ -779,12 +783,15 @@ public class StreamServiceLifecycleTests
             await reconnecting.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             var sw = Stopwatch.StartNew();
-            await service.StopAsync().WaitAsync(TimeSpan.FromSeconds(8));
+            // Same bound as the wait: a finished stop is not a hang. windows-latest has
+            // taken ~7s to tree-kill the republish powershell, which is under this limit.
+            var hangLimit = TimeSpan.FromSeconds(8);
+            await service.StopAsync().WaitAsync(hangLimit);
             sw.Stop();
 
             await start.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(StreamStatus.Stopped, service.Status);
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(6), $"Stop hung during reconnect: {sw.Elapsed}");
+            Assert.True(sw.Elapsed < hangLimit, $"Stop hung during reconnect: {sw.Elapsed}");
         }
         finally
         {

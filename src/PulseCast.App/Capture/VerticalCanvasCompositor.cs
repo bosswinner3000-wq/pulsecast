@@ -50,10 +50,11 @@ public static class VerticalCanvasCompositor
         int srcH,
         VerticalCanvas canvas)
     {
-        var left = (int)Math.Floor(canvas.CropLeft * srcW);
-        var top = (int)Math.Floor(canvas.CropTop * srcH);
-        var right = (int)Math.Floor(canvas.CropRight * srcW);
-        var bottom = (int)Math.Floor(canvas.CropBottom * srcH);
+        canvas.CopyCrop(out var cropLeft, out var cropTop, out var cropRight, out var cropBottom);
+        var left = (int)Math.Floor(cropLeft * srcW);
+        var top = (int)Math.Floor(cropTop * srcH);
+        var right = (int)Math.Floor(cropRight * srcW);
+        var bottom = (int)Math.Floor(cropBottom * srcH);
         left = Math.Clamp(left, 0, Math.Max(0, srcW - 1));
         top = Math.Clamp(top, 0, Math.Max(0, srcH - 1));
         right = Math.Clamp(right, 0, Math.Max(0, srcW - left - 1));

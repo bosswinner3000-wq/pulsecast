@@ -13,12 +13,15 @@ public static class StreamConfigValidator
 
     public const int MinBitrateKbps = 500;
     public const int MaxBitrateKbps = 50000;
+    public const int MinSrtPassphraseLength = 10;
+    public const int MaxSrtPassphraseLength = 79;
+    public const int MaxWhipTokenLength = 4096;
 
     public static bool TryValidate(StreamConfig config, [NotNullWhen(false)] out string? error)
     {
         if (config.IsRecordOnly || config.RecordLocally)
         {
-            error = ValidateLocalRecordingPath(config);
+            error = ValidateRecording(config);
             if (error is not null) return false;
         }
 
@@ -53,12 +56,8 @@ public static class StreamConfigValidator
         }
         else if (config.Protocol == OutputProtocol.Whip)
         {
-            // Bearer token is optional for open WHIP endpoints; whitespace-only is still invalid.
-            if (config.StreamKey.Length > 0 && config.StreamKey != config.StreamKey.Trim())
-            {
-                error = "Stream Key must not include leading or trailing whitespace.";
-                return false;
-            }
+            error = ValidateWhipToken(config.StreamKey, config.ServerUrl);
+            if (error is not null) return false;
         }
 
         error = ValidateEncoder(config.Encoder);
@@ -68,6 +67,9 @@ public static class StreamConfigValidator
         if (error is not null) return false;
 
         error = ValidateAlsoSendTo(config);
+        if (error is not null) return false;
+
+        error = ValidateRecording(config);
         return error is null;
     }
 
@@ -105,16 +107,17 @@ public static class StreamConfigValidator
         }
         else if (protocol == OutputProtocol.Whip)
         {
-            if (config.AlsoStreamKey.Length > 0 && config.AlsoStreamKey != config.AlsoStreamKey.Trim())
+            var tokenError = ValidateWhipToken(config.AlsoStreamKey, config.AlsoServerUrl);
+            if (tokenError is not null)
             {
-                return "Also send to: Stream Key must not include leading or trailing whitespace.";
+                return "Also send to: " + tokenError;
             }
         }
 
         return null;
     }
 
-    public static string? ValidateLocalRecordingPath(StreamConfig config)
+    public static string? ValidateRecording(StreamConfig config)
     {
         if (!config.RecordLocally && !config.IsRecordOnly)
         {
@@ -123,12 +126,18 @@ public static class StreamConfigValidator
 
         if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
         {
-            return "Save a copy needs a recording path.";
+            return "Local recording path is required when Save a copy is on.";
         }
 
         if (config.LocalRecordingPath != config.LocalRecordingPath.Trim())
         {
-            return "Recording path must not include leading or trailing whitespace.";
+            return "Local recording path must not include leading or trailing whitespace.";
+        }
+
+        var invalid = Path.GetInvalidPathChars();
+        if (config.LocalRecordingPath.IndexOfAny(invalid) >= 0)
+        {
+            return "Local recording path contains invalid characters.";
         }
 
         var extension = Path.GetExtension(config.LocalRecordingPath);
@@ -175,19 +184,45 @@ public static class StreamConfigValidator
             return DestinationSchemeMessage(protocol);
         }
 
+        if (protocol == OutputProtocol.Whip &&
+            string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase) &&
+            !IsLocalWhipHost(uri.Host))
+        {
+            return "WHIP http:// URLs are allowed only for localhost.";
+        }
+
         if (string.IsNullOrWhiteSpace(uri.Host))
         {
             return DestinationHostMessage(protocol);
         }
 
-        if (uri.UserInfo.Length > 0 && protocol == OutputProtocol.Rtmp)
+        if (uri.UserInfo.Length > 0)
         {
-            return "RTMP / RTMPS URL must not include userinfo credentials.";
+            return protocol switch
+            {
+                OutputProtocol.Srt => "SRT URL must not include userinfo credentials.",
+                OutputProtocol.Whip => "WHIP URL must not include userinfo credentials.",
+                _ => "RTMP / RTMPS URL must not include userinfo credentials."
+            };
         }
 
-        if (!string.IsNullOrEmpty(uri.Fragment) && protocol == OutputProtocol.Rtmp)
+        if (!string.IsNullOrEmpty(uri.Fragment))
         {
-            return "RTMP / RTMPS URL must not include a fragment.";
+            return protocol switch
+            {
+                OutputProtocol.Srt => "SRT URL must not include a fragment.",
+                OutputProtocol.Whip => "WHIP URL must not include a fragment.",
+                _ => "RTMP / RTMPS URL must not include a fragment."
+            };
+        }
+
+        if (protocol == OutputProtocol.Srt)
+        {
+            var passphraseError = ValidateSrtPassphraseQuery(uri);
+            if (passphraseError is not null)
+            {
+                return passphraseError;
+            }
         }
 
         if (uri.IsDefaultPort)
@@ -198,6 +233,39 @@ public static class StreamConfigValidator
         if (uri.Port is < 1 or > 65535)
         {
             return DestinationPortMessage(protocol);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// WHIP Bearer token rules shared by the primary and Also send to lanes.
+    /// Empty is allowed for open endpoints. Errors never echo the token.
+    /// </summary>
+    public static string? ValidateWhipToken(string? token, string? serverUrl)
+    {
+        token ??= string.Empty;
+        // Bearer token is optional for open WHIP endpoints; whitespace-only is still invalid.
+        if (token.Length > 0 && token != token.Trim())
+        {
+            return "WHIP token must not include leading or trailing whitespace.";
+        }
+
+        if (token.Length > MaxWhipTokenLength)
+        {
+            return $"WHIP token must be at most {MaxWhipTokenLength} characters.";
+        }
+
+        if (token.Any(char.IsControl))
+        {
+            return "WHIP token must not contain control characters.";
+        }
+
+        if (token.Length > 0 &&
+            Uri.TryCreate(serverUrl, UriKind.Absolute, out var whipUri) &&
+            string.Equals(whipUri.Scheme, "http", StringComparison.OrdinalIgnoreCase))
+        {
+            return "WHIP token cannot be sent over plain http://.";
         }
 
         return null;
@@ -248,7 +316,7 @@ public static class StreamConfigValidator
         if (protocol == OutputProtocol.Srt)
         {
             var builder = new UriBuilder(uri) { Fragment = string.Empty };
-            if (!string.IsNullOrWhiteSpace(streamKey))
+            if (!string.IsNullOrWhiteSpace(streamKey) && !QueryHasKey(builder.Query, "streamid"))
             {
                 var escaped = Uri.EscapeDataString(streamKey.Trim());
                 var query = string.IsNullOrEmpty(builder.Query)
@@ -272,14 +340,64 @@ public static class StreamConfigValidator
         return rtmpBuilder.Uri.AbsoluteUri;
     }
 
+    private static string? ValidateSrtPassphraseQuery(Uri uri)
+    {
+        if (string.IsNullOrEmpty(uri.Query))
+        {
+            return null;
+        }
+
+        foreach (var pair in TrimQuery(uri.Query).Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var name = eq >= 0 ? pair[..eq] : pair;
+            if (!string.Equals(Uri.UnescapeDataString(name), "passphrase", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var value = eq >= 0 ? Uri.UnescapeDataString(pair[(eq + 1)..]) : string.Empty;
+            if (value.Length is < MinSrtPassphraseLength or > MaxSrtPassphraseLength)
+            {
+                return $"SRT passphrase must be between {MinSrtPassphraseLength} and {MaxSrtPassphraseLength} characters.";
+            }
+        }
+
+        return null;
+    }
+
     private static string TrimQuery(string query) => query.StartsWith('?') ? query[1..] : query;
+
+    private static bool QueryHasKey(string? query, string key)
+    {
+        if (string.IsNullOrEmpty(query))
+        {
+            return false;
+        }
+
+        foreach (var pair in TrimQuery(query).Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var name = eq >= 0 ? pair[..eq] : pair;
+            if (string.Equals(Uri.UnescapeDataString(name), key, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsLocalWhipHost(string host) =>
+        string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsAllowedScheme(string scheme, OutputProtocol protocol) =>
         protocol switch
         {
             OutputProtocol.Srt => string.Equals(scheme, "srt", StringComparison.OrdinalIgnoreCase),
             OutputProtocol.Whip =>
-                string.Equals(scheme, "whip", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(scheme, "https", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(scheme, "http", StringComparison.OrdinalIgnoreCase),
             _ => string.Equals(scheme, "rtmp", StringComparison.OrdinalIgnoreCase) ||
@@ -317,7 +435,7 @@ public static class StreamConfigValidator
     private static string DestinationSchemeMessage(OutputProtocol protocol) => protocol switch
     {
         OutputProtocol.Srt => "SRT URL must use the srt:// scheme.",
-        OutputProtocol.Whip => "WHIP URL must use the https://, http://, or whip:// scheme.",
+        OutputProtocol.Whip => "WHIP URL must use the https:// scheme, or http:// on localhost.",
         _ => "RTMP / RTMPS URL must use the rtmp:// or rtmps:// scheme."
     };
 

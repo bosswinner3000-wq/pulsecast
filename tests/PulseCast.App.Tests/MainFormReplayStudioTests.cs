@@ -26,7 +26,7 @@ public class MainFormReplayStudioTests
                 form.PerformLayout();
                 Application.DoEvents();
 
-                var advanced = form.Controls.Find("settingsAdvancedCheckBox", true).OfType<CheckBox>().FirstOrDefault();
+                var advanced = form.Controls.Find("advancedSettingsCheckBox", true).OfType<CheckBox>().FirstOrDefault();
                 Assert.NotNull(advanced);
                 Assert.False(advanced!.Checked);
                 Assert.Equal("Advanced", advanced.Text);
@@ -111,7 +111,7 @@ public class MainFormReplayStudioTests
                 form.PerformLayout();
                 Application.DoEvents();
 
-                var advanced = form.Controls.Find("settingsAdvancedCheckBox", true).OfType<CheckBox>().First();
+                var advanced = form.Controls.Find("advancedSettingsCheckBox", true).OfType<CheckBox>().First();
                 advanced.Checked = true;
                 Application.DoEvents();
 

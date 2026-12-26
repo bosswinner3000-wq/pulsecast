@@ -24,6 +24,7 @@ public class MainFormSettingsLayoutTests
                 Application.EnableVisualStyles();
 
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.WindowState = FormWindowState.Normal;
@@ -59,6 +60,7 @@ public class MainFormSettingsLayoutTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA layout test timed out.");

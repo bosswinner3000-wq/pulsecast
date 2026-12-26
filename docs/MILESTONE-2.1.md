@@ -1,14 +1,13 @@
 # Milestone 2.1 — Large honest preview
 
-Roadmap §2.1. Build-only branch for PulseCast Dev handoff (no MR opened by this Project).
+Roadmap §2.1. Open as GitHub pull request #3 on `bosswinner3000-wq/pulsecast`: https://github.com/bosswinner3000-wq/pulsecast/pull/3
 
 ## Goal
 Replace the 1.3 placeholder with a large, honest preview of the composed output. The picture is the product; controls orbit it.
 
 ## Base
-- Branch: `feat/m21-large-honest-preview`
-- Stacked on: `feat/m14-d3d-composition-encoders` (D3D compositor + letterbox/crop/scale + CPU bridge)
-- Not stacked on m15/m16: those lack the 1.4 compositor path that WYSIWYG preview depends on
+- Review branch: `cursor/m21-review-fixes-2094` (pull request #3, base `main`)
+- `main` at `f898bef` already contains Milestones 1.4, 1.5, and 1.6 (compositor, encoders, steady-under-load). This branch keeps that work and adds the large honest preview.
 
 ## Scope delivered
 - Dominant preview region in `MainForm` (≈62% row vs ≈24% workspace); settings/session orbit below with AutoScroll retained
