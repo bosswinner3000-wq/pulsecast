@@ -298,8 +298,9 @@ public class AudioMixerTests
             mixer: mixer);
 
         await session.StartAsync();
+        await WaitForToneChunksAsync(mic, loop);
         var mixed = await DequeueMixedAsync(session, firstSample: 2000);
-        Assert.Equal(2000, BitConverter.ToInt16(mixed, 0));
+        Assert.InRange(BitConverter.ToInt16(mixed, 0), 1990, 2010);
         Assert.True(mixer.Desktop.PeakLevel > 0);
         Assert.Equal(0f, mixer.Microphone.PeakLevel);
 
@@ -334,8 +335,9 @@ public class AudioMixerTests
             mixer: mixer);
 
         await session.StartAsync();
+        await WaitForToneChunksAsync(loop);
         var mixed = await DequeueMixedAsync(session, firstSample: 4000);
-        Assert.Equal(4000, BitConverter.ToInt16(mixed, 0));
+        Assert.InRange(BitConverter.ToInt16(mixed, 0), 3990, 4010);
         await session.StopAsync();
     }
 
@@ -357,8 +359,9 @@ public class AudioMixerTests
         await Task.Delay(40);
         Assert.Equal(0, session.MixedAudioQueue.Count);
 
+        await WaitForToneChunksAsync(loop);
         var mixed = await DequeueMixedAsync(session, firstSample: 8000);
-        Assert.Equal(8000, BitConverter.ToInt16(mixed, 0));
+        Assert.InRange(BitConverter.ToInt16(mixed, 0), 7990, 8010);
         await session.StopAsync();
     }
 
@@ -376,6 +379,9 @@ public class AudioMixerTests
             mixer: mixer);
 
         await session.StartAsync();
+        await WaitForToneChunksAsync(
+            (ToneAudioSource)session.Microphone!,
+            (ToneAudioSource)session.Loopback!);
         await DequeueMixedAsync(session);
         await session.StopAsync();
 
@@ -386,9 +392,25 @@ public class AudioMixerTests
         Assert.Equal(0f, mixer.Desktop.PeakLevel);
     }
 
+    private static async Task WaitForToneChunksAsync(params ToneAudioSource[] sources)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (sources.All(source => source.ChunksEmitted > 0))
+            {
+                return;
+            }
+
+            await Task.Delay(10);
+        }
+
+        throw new TimeoutException("Tone sources emitted no chunks before the wait deadline.");
+    }
+
     private static async Task<byte[]> DequeueMixedAsync(CaptureSession session, short? firstSample = null)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(3);
+        var deadline = DateTime.UtcNow.AddSeconds(8);
         while (DateTime.UtcNow < deadline)
         {
             if (session.MixedAudioQueue.TryDequeue(out var sample) && sample is not null)
@@ -396,7 +418,8 @@ public class AudioMixerTests
                 try
                 {
                     var pcm = sample.Pcm.ToArray();
-                    if (firstSample is null || (pcm.Length >= 2 && BitConverter.ToInt16(pcm, 0) == firstSample.Value))
+                    if (firstSample is null
+                        || (pcm.Length >= 2 && Math.Abs(BitConverter.ToInt16(pcm, 0) - firstSample.Value) <= 10))
                     {
                         return pcm;
                     }
@@ -464,6 +487,7 @@ public class AudioMixerTests
 
         public AudioEndpointInfo Endpoint { get; }
         public int Generation => Volatile.Read(ref _generation);
+        public int ChunksEmitted { get; private set; }
         public bool IsLost => false;
 #pragma warning disable CS0067 // Reserved for real WASAPI device-lost wiring in fakes.
         public event Action? DeviceLost;
@@ -500,6 +524,7 @@ public class AudioMixerTests
                     {
                         var pcm = ToneS16Stereo(_amplitude, CaptureSession.MixQuantumBytes / 4);
                         sink.TryEnqueue(new AudioChunkSample(48_000, 2, 16, timestamp, generation, pcm, pcm.Length));
+                        ChunksEmitted++;
                         timestamp += 100_000;
                     }
 

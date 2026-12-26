@@ -29,7 +29,8 @@ public sealed class AudioMixerStripPanel : Panel
         _micRow = new ChannelRow(_mixer.Microphone, "mic");
         _desktopRow = new ChannelRow(_mixer.Desktop, "desktop");
         BuildUi();
-        StartMeterTimer();
+        HandleCreated += (_, _) => StartMeterTimer();
+        HandleDestroyed += (_, _) => StopMeterTimer();
     }
 
     public void ApplyTheme(Color surface, Color elevated, Color foreground, Color muted, Color input, Color border)
@@ -48,9 +49,7 @@ public sealed class AudioMixerStripPanel : Panel
     {
         if (disposing)
         {
-            _meterTimer?.Stop();
-            _meterTimer?.Dispose();
-            _meterTimer = null;
+            StopMeterTimer();
         }
 
         base.Dispose(disposing);
@@ -97,6 +96,11 @@ public sealed class AudioMixerStripPanel : Panel
 
     private void StartMeterTimer()
     {
+        if (_meterTimer is not null)
+        {
+            return;
+        }
+
         _meterTimer = new System.Windows.Forms.Timer { Interval = 100 };
         _meterTimer.Tick += (_, _) =>
         {
@@ -104,6 +108,13 @@ public sealed class AudioMixerStripPanel : Panel
             _desktopRow.RefreshMeter();
         };
         _meterTimer.Start();
+    }
+
+    private void StopMeterTimer()
+    {
+        _meterTimer?.Stop();
+        _meterTimer?.Dispose();
+        _meterTimer = null;
     }
 
     private sealed class ChannelRow

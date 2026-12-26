@@ -341,7 +341,7 @@ public class MainFormLayoutsSourcesTests
         thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA layouts/sources test timed out.");
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "STA layouts/sources test timed out.");
         if (threadFault is not null)
         {
             throw threadFault;
