@@ -10,7 +10,8 @@ public class PreviewLayerGraphDragLockTests
     public void ApplyDrag_UpdatesGeometryUnderGraphLock()
     {
         var graph = new PreviewLayerGraph();
-        var layer = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
+        var layer = graph.AddFromCatalog(PreviewLayerKind.Image);
+        graph.SetGeometry(layer.Id, 0.20f, 0.20f, 0.30f, 0.30f);
         var startX = layer.X;
         var startY = layer.Y;
 
