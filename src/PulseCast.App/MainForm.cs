@@ -75,6 +75,12 @@ public class MainForm : Form
     private TextBox _hotkeyStopBox = null!;
     private TextBox _hotkeyMuteBox = null!;
     private TextBox _hotkeyLayoutBox = null!;
+    private TextBox _hotkeySaveReplayBox = null!;
+    private TextBox _hotkeyTakeBox = null!;
+    private Button _saveReplayButton = null!;
+    private Button _studioTakeButton = null!;
+    private Label _studioPreviewLabel = null!;
+    private Label _studioProgramLabel = null!;
     private Label _replayStudioHonestyLabel = null!;
     private HotkeyDispatcher? _hotkeyDispatcher;
     private ComboBox _encoderBox = null!;
@@ -646,12 +652,13 @@ public class MainForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             Margin = new Padding(0, 10, 0, 0),
             Tag = "surface"
         };
         previewStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         previewStack.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        previewStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         previewStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         previewStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -683,9 +690,29 @@ public class MainForm : Form
         _verticalHonestyLabel.Margin = new Padding(0, 4, 0, 0);
         _verticalHonestyLabel.Visible = false;
 
+        _studioPreviewLabel = CreateLabel("Studio Preview: —", "muted", 8F, bold: false);
+        _studioPreviewLabel.Name = "studioPreviewLabel";
+        _studioPreviewLabel.AutoSize = true;
+        _studioPreviewLabel.Visible = false;
+        _studioProgramLabel = CreateLabel("Studio Program: —", "muted", 8F, bold: false);
+        _studioProgramLabel.Name = "studioProgramLabel";
+        _studioProgramLabel.AutoSize = true;
+        _studioProgramLabel.Visible = false;
+        var studioLooks = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            WrapContents = true,
+            Margin = new Padding(0, 4, 0, 0),
+            Tag = "surface"
+        };
+        studioLooks.Controls.Add(_studioPreviewLabel);
+        studioLooks.Controls.Add(_studioProgramLabel);
+
         previewStack.Controls.Add(_previewSurface, 0, 0);
         previewStack.Controls.Add(_layoutHonestyLabel, 0, 1);
         previewStack.Controls.Add(_verticalHonestyLabel, 0, 2);
+        previewStack.Controls.Add(studioLooks, 0, 3);
 
         layout.Controls.Add(header, 0, 0);
         layout.Controls.Add(previewStack, 0, 1);
@@ -714,6 +741,13 @@ public class MainForm : Form
     {
         if (_layoutBox.SelectedItem is not NamedLayoutCatalog.Entry entry)
         {
+            return;
+        }
+
+        if (_studioModeToggle is not null && _studioModeToggle.Checked)
+        {
+            _streamService.Studio.StagePreview("layout:" + entry.DisplayName);
+            RefreshStudioLookLabels();
             return;
         }
 
@@ -1299,9 +1333,10 @@ public class MainForm : Form
         layout.SetColumnSpan(_settingsAdvancedPanel, 2);
 
         _replayStudioHonestyLabel = CreateLabel(
-            ReplayBuffer.SoakHonesty + " " + VirtualCameraOutput.OsDriverHonesty + " "
+            ReplayBuffer.SoakHonesty + " " + ReplayBuffer.MemoryCapHonesty + " "
+            + VirtualCameraOutput.OsDriverHonesty + " "
             + VirtualCameraOutput.SoakHonesty + " " + StudioMode.DefaultWindowHonesty + " "
-            + StudioHotkeys.FocusHonesty,
+            + StudioMode.FadeHonesty + " " + StudioHotkeys.FocusHonesty,
             "muted",
             8F,
             bold: false);
@@ -1335,12 +1370,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 8,
+            RowCount = 10,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 8; row++)
+        for (var row = 0; row < 10; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -1379,7 +1414,8 @@ public class MainForm : Form
             Margin = new Padding(0, 4, 0, 3),
             Tag = "surface",
             AccessibleName = "Virtual camera",
-            AccessibleDescription = "Offer PulseCast as a virtual camera for other apps. Off until enabled."
+            AccessibleDescription =
+                "Enable the in-process virtual camera slot. OS driver install and other-app pickup are not claimed yet. Off until enabled."
         };
         layout.Controls.Add(_virtualCameraToggle, 0, 1);
         layout.SetColumnSpan(_virtualCameraToggle, 2);
@@ -1406,7 +1442,7 @@ public class MainForm : Form
             Margin = new Padding(0, 0, 0, 3),
             Tag = "input",
             AccessibleName = "Studio transition",
-            AccessibleDescription = "Cut or Fade when taking preview to program."
+            AccessibleDescription = "Cut is applied on Take. Fade is listed, but timed blend is deferred."
         };
         _studioTransitionBox.Items.AddRange(new object[] { "Cut", "Fade" });
         _studioTransitionBox.SelectedIndex = 0;
@@ -1422,6 +1458,8 @@ public class MainForm : Form
         _hotkeyStopBox = CreateHotkeyBox("hotkeyStopTextBox", "Stop hotkey", "F10");
         _hotkeyMuteBox = CreateHotkeyBox("hotkeyMuteTextBox", "Mute hotkey", "F8");
         _hotkeyLayoutBox = CreateHotkeyBox("hotkeyLayoutSwitchTextBox", "Layout switch hotkey", "F7");
+        _hotkeySaveReplayBox = CreateHotkeyBox("hotkeySaveReplayTextBox", "Save replay hotkey", "F11");
+        _hotkeyTakeBox = CreateHotkeyBox("hotkeyTakeTextBox", "Take hotkey", "F6");
 
         var goLiveLabel = CreateLabel("Go live", "muted", 8F, bold: false);
         var stopLabel = CreateLabel("Stop", "muted", 8F, bold: false);
@@ -1436,6 +1474,13 @@ public class MainForm : Form
         layout.Controls.Add(_hotkeyMuteBox, 1, 6);
         layout.Controls.Add(layoutHotkeyLabel, 0, 7);
         layout.Controls.Add(_hotkeyLayoutBox, 1, 7);
+
+        var saveReplayHotkeyLabel = CreateLabel("Save replay", "muted", 8F, bold: false);
+        var takeHotkeyLabel = CreateLabel("Take", "muted", 8F, bold: false);
+        layout.Controls.Add(saveReplayHotkeyLabel, 0, 8);
+        layout.Controls.Add(_hotkeySaveReplayBox, 1, 8);
+        layout.Controls.Add(takeHotkeyLabel, 0, 9);
+        layout.Controls.Add(_hotkeyTakeBox, 1, 9);
 
         ApplyReplayBufferUiState();
         ApplyStudioModeUiState();
@@ -1474,15 +1519,43 @@ public class MainForm : Form
         }
 
         _studioTransitionBox.Enabled = _studioModeToggle.Checked;
+        if (_studioTakeButton is not null)
+        {
+            _studioTakeButton.Visible = _studioModeToggle.Checked;
+        }
+
+        if (_studioPreviewLabel is not null)
+        {
+            _studioPreviewLabel.Visible = _studioModeToggle.Checked;
+            _studioProgramLabel.Visible = _studioModeToggle.Checked;
+        }
+
         if (_studioModeToggle.Checked)
         {
             _streamService.Studio.Enable();
             _streamService.Studio.Transition = StudioMode.ParseTransition(_studioTransitionBox.SelectedItem?.ToString());
+            if (_layoutBox?.SelectedItem is NamedLayoutCatalog.Entry entry)
+            {
+                _streamService.Studio.StagePreview("layout:" + entry.DisplayName);
+            }
         }
         else
         {
             _streamService.Studio.Disable();
         }
+
+        RefreshStudioLookLabels();
+    }
+
+    private void RefreshStudioLookLabels()
+    {
+        if (_studioPreviewLabel is null)
+        {
+            return;
+        }
+
+        _studioPreviewLabel.Text = "Studio Preview: " + (_streamService.Studio.PreviewLook ?? "—");
+        _studioProgramLabel.Text = "Studio Program: " + (_streamService.Studio.ProgramLook ?? "—");
     }
 
     private void OnCameraHubChanged()
@@ -2135,11 +2208,40 @@ public class MainForm : Form
             "One-click step down of Video quality after an overload warning. Never changes quality silently.";
         _stepDownButton.Click += (_, _) => ApplyStepDownFromUi();
 
+        _saveReplayButton = new Button
+        {
+            Text = "Save Replay",
+            Name = "saveReplayButton",
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(110, 38),
+            Margin = new Padding(0, 0, 8, 0),
+            AccessibleName = "Save Replay",
+            AccessibleDescription = "Save the current replay buffer as a playable MP4."
+        };
+        _saveReplayButton.Click += (_, _) => ExecuteSaveReplay();
+
+        _studioTakeButton = new Button
+        {
+            Text = "Take",
+            Name = "studioTakeButton",
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(82, 38),
+            Margin = new Padding(0, 0, 8, 0),
+            Visible = false,
+            AccessibleName = "Take",
+            AccessibleDescription = "Take the staged studio preview to program with a cut."
+        };
+        _studioTakeButton.Click += (_, _) => ExecuteStudioTake();
+
         // Keep Go live and Stop adjacent so both stay reachable when the narrow
         // session card wraps. Save a copy stays in the same button row/parent.
         buttons.Controls.Add(_startButton);
         buttons.Controls.Add(_stopButton);
         buttons.Controls.Add(_saveACopyToggle);
+        buttons.Controls.Add(_saveReplayButton);
+        buttons.Controls.Add(_studioTakeButton);
         buttons.Controls.Add(_stepDownButton);
         layout.Controls.Add(buttons, 0, 4);
 
@@ -2289,6 +2391,12 @@ public class MainForm : Form
         _hotkeyLayoutBox.Text = string.IsNullOrWhiteSpace(preferences.HotkeyLayoutSwitch)
             ? "F7"
             : preferences.HotkeyLayoutSwitch;
+        _hotkeySaveReplayBox.Text = string.IsNullOrWhiteSpace(preferences.HotkeySaveReplay)
+            ? "F11"
+            : preferences.HotkeySaveReplay;
+        _hotkeyTakeBox.Text = string.IsNullOrWhiteSpace(preferences.HotkeyTake)
+            ? "F6"
+            : preferences.HotkeyTake;
 
         ApplyDestinationUiState();
         ApplyAlsoSendToUiState();
@@ -2332,10 +2440,36 @@ public class MainForm : Form
             RefreshValidation();
         };
         _studioTransitionBox.SelectedIndexChanged += (_, _) => ApplyStudioModeUiState();
-        _hotkeyGoLiveBox.TextChanged += (_, _) => RebuildHotkeyDispatcher();
-        _hotkeyStopBox.TextChanged += (_, _) => RebuildHotkeyDispatcher();
-        _hotkeyMuteBox.TextChanged += (_, _) => RebuildHotkeyDispatcher();
-        _hotkeyLayoutBox.TextChanged += (_, _) => RebuildHotkeyDispatcher();
+        _hotkeyGoLiveBox.TextChanged += (_, _) =>
+        {
+            RebuildHotkeyDispatcher();
+            RefreshValidation();
+        };
+        _hotkeyStopBox.TextChanged += (_, _) =>
+        {
+            RebuildHotkeyDispatcher();
+            RefreshValidation();
+        };
+        _hotkeyMuteBox.TextChanged += (_, _) =>
+        {
+            RebuildHotkeyDispatcher();
+            RefreshValidation();
+        };
+        _hotkeyLayoutBox.TextChanged += (_, _) =>
+        {
+            RebuildHotkeyDispatcher();
+            RefreshValidation();
+        };
+        _hotkeySaveReplayBox.TextChanged += (_, _) =>
+        {
+            RebuildHotkeyDispatcher();
+            RefreshValidation();
+        };
+        _hotkeyTakeBox.TextChanged += (_, _) =>
+        {
+            RebuildHotkeyDispatcher();
+            RefreshValidation();
+        };
         _streamService.Lanes.Changed += () =>
         {
             if (IsHandleCreated && !IsDisposed)
@@ -2381,7 +2515,9 @@ public class MainForm : Form
             HotkeyGoLive = _hotkeyGoLiveBox.Text.Trim(),
             HotkeyStop = _hotkeyStopBox.Text.Trim(),
             HotkeyMute = _hotkeyMuteBox.Text.Trim(),
-            HotkeyLayoutSwitch = _hotkeyLayoutBox.Text.Trim()
+            HotkeyLayoutSwitch = _hotkeyLayoutBox.Text.Trim(),
+            HotkeySaveReplay = _hotkeySaveReplayBox.Text.Trim(),
+            HotkeyTake = _hotkeyTakeBox.Text.Trim()
         };
     }
 
@@ -2414,12 +2550,15 @@ public class MainForm : Form
             GoLive = string.IsNullOrWhiteSpace(_hotkeyGoLiveBox.Text) ? "F9" : _hotkeyGoLiveBox.Text.Trim(),
             Stop = string.IsNullOrWhiteSpace(_hotkeyStopBox.Text) ? "F10" : _hotkeyStopBox.Text.Trim(),
             Mute = string.IsNullOrWhiteSpace(_hotkeyMuteBox.Text) ? "F8" : _hotkeyMuteBox.Text.Trim(),
-            LayoutSwitch = string.IsNullOrWhiteSpace(_hotkeyLayoutBox.Text) ? "F7" : _hotkeyLayoutBox.Text.Trim()
+            LayoutSwitch = string.IsNullOrWhiteSpace(_hotkeyLayoutBox.Text) ? "F7" : _hotkeyLayoutBox.Text.Trim(),
+            SaveReplay = string.IsNullOrWhiteSpace(_hotkeySaveReplayBox.Text) ? "F11" : _hotkeySaveReplayBox.Text.Trim(),
+            Take = string.IsNullOrWhiteSpace(_hotkeyTakeBox.Text) ? "F6" : _hotkeyTakeBox.Text.Trim()
         };
         _hotkeyDispatcher?.Dispose();
         if (!StudioHotkeys.TryValidateSet(hotkeys, out _))
         {
-            hotkeys = StudioHotkeys.CreateDefaults();
+            _hotkeyDispatcher = null;
+            return;
         }
 
         _hotkeyDispatcher = new HotkeyDispatcher(hotkeys, new MainFormSessionCommands(this));
@@ -2493,6 +2632,55 @@ public class MainForm : Form
         }
     }
 
+    private void ExecuteSaveReplay()
+    {
+        SyncReplayAndVirtualCameraServices();
+        if (_streamService.Replay.TrySaveReplay(out var path, out var error))
+        {
+            _activityLabel.Text = "Saved replay: " + path;
+            _sessionStatus.Text = "Saved replay: " + path;
+            return;
+        }
+
+        var message = string.IsNullOrWhiteSpace(error) ? "Could not save replay." : error;
+        _activityLabel.Text = message;
+        _sessionStatus.Text = message;
+    }
+
+    private void ExecuteStudioTake()
+    {
+        if (!_studioModeToggle.Checked)
+        {
+            _sessionStatus.Text = "Studio mode is off — turn it on in Advanced before Take.";
+            return;
+        }
+
+        if (!_streamService.Studio.Take(out var applied))
+        {
+            _sessionStatus.Text = "Nothing is staged in Studio Preview to take.";
+            RefreshStudioLookLabels();
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(applied) && applied.StartsWith("layout:", StringComparison.Ordinal))
+        {
+            var look = applied["layout:".Length..];
+            for (var i = 0; i < _layoutBox.Items.Count; i++)
+            {
+                if (_layoutBox.Items[i] is NamedLayoutCatalog.Entry entry
+                    && string.Equals(entry.DisplayName, look, StringComparison.OrdinalIgnoreCase))
+                {
+                    _streamService.Layouts.Apply(entry.Kind);
+                    break;
+                }
+            }
+        }
+
+        RefreshLayoutHonestyLabel();
+        RefreshStudioLookLabels();
+        _activityLabel.Text = "Took studio preview to program.";
+    }
+
     private sealed class MainFormSessionCommands : ISessionCommands
     {
         private readonly MainForm _form;
@@ -2503,6 +2691,8 @@ public class MainForm : Form
         public void Stop() => _form.ExecuteStopFromHotkey();
         public void ToggleMute() => _form.ExecuteMuteToggleFromHotkey();
         public void SwitchLayout() => _form.ExecuteLayoutSwitchFromHotkey();
+        public void SaveReplay() => _form.ExecuteSaveReplay();
+        public void Take() => _form.ExecuteStudioTake();
     }
 
     private void RefreshValidation()
@@ -2800,6 +2990,9 @@ public class MainForm : Form
         _hotkeyStopBox.Enabled = enabled;
         _hotkeyMuteBox.Enabled = enabled;
         _hotkeyLayoutBox.Enabled = enabled;
+        _hotkeySaveReplayBox.Enabled = enabled;
+        _hotkeyTakeBox.Enabled = enabled;
+        _saveReplayButton.Enabled = enabled;
         _encoderBox.Enabled = enabled;
         _bitrateBox.Enabled = enabled;
         _inputKindBox.Enabled = enabled;

@@ -2,7 +2,7 @@ namespace PulseCast.App.Services;
 
 /// <summary>
 /// Milestone 5.3 replay buffer — off until enabled. Circular window of recent output seconds
-/// with a hard memory cap. Save writes the buffered window; live encoder soak is not claimed.
+/// storing JPEG frames under a hard memory cap. Save muxes a playable MP4 through FFmpeg.
 /// </summary>
 public sealed class ReplayBuffer : IDisposable
 {
@@ -10,27 +10,47 @@ public sealed class ReplayBuffer : IDisposable
     public const int DefaultSeconds = 30;
     public const int MinSeconds = 5;
     public const int MaxSeconds = 300;
-    public const int MaxBufferedBytes = 32 * 1024 * 1024;
-    public const int SyntheticBytesPerSecond = 1024;
+    public const int MaxBufferedBytes = 128 * 1024 * 1024;
+    public const int SyntheticWidth = 16;
+    public const int SyntheticHeight = 16;
+
+    public const string MemoryCapHonesty =
+        "Replay keeps JPEG frames for the configured seconds, or until the 128 MiB memory cap is reached, whichever comes first.";
 
     /// <summary>
     /// Live multi-minute soak of save-replay under load is not claimed proven green here.
     /// </summary>
     public const string SoakHonesty =
-        "Replay buffer save path is unit-tested; live soak of save-replay under load is not claimed proven green here.";
+        "Replay buffer save muxes a playable MP4 through FFmpeg when FFmpeg is present; live soak of save-replay under load is not claimed proven green here.";
+
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
 
     private readonly object _gate = new();
-    private readonly Queue<ReplayChunk> _chunks = new();
-    private int _bufferedSeconds;
+    private readonly Queue<ReplayJpegFrame> _chunks = new();
+    private readonly IReplayMp4Muxer _defaultMuxer = new FfmpegReplayMp4Muxer();
+    private double _bufferedSeconds;
     private int _bufferedBytes;
     private bool _disposed;
     private string? _saveDirectoryOverride;
+    private IReplayMp4Muxer? _muxerOverride;
+    private string? _lastSavedPath;
 
     public bool IsEnabled { get; private set; }
     public int Seconds { get; private set; } = DefaultSeconds;
-    public int BufferedSeconds
+
+    public double BufferedDurationSeconds
     {
         get { lock (_gate) return _bufferedSeconds; }
+    }
+
+    public int BufferedSeconds
+    {
+        get { lock (_gate) return (int)Math.Floor(_bufferedSeconds + 1e-9); }
     }
 
     public int BufferedBytes
@@ -38,13 +58,28 @@ public sealed class ReplayBuffer : IDisposable
         get { lock (_gate) return _bufferedBytes; }
     }
 
-    public string? LastSavedPath { get; private set; }
+    public int BufferedFrameCount
+    {
+        get { lock (_gate) return _chunks.Count; }
+    }
+
+    public string? LastSavedPath
+    {
+        get { lock (_gate) return _lastSavedPath; }
+    }
 
     /// <summary>Test hook so save-path checks do not depend on the Videos folder.</summary>
     internal string? SaveDirectoryOverride
     {
         get => _saveDirectoryOverride;
         set => _saveDirectoryOverride = value;
+    }
+
+    /// <summary>Test hook so save-path tests can mux without requiring FFmpeg.</summary>
+    internal IReplayMp4Muxer? MuxerOverride
+    {
+        get => _muxerOverride;
+        set => _muxerOverride = value;
     }
 
     public void Enable(int seconds = DefaultSeconds)
@@ -74,16 +109,29 @@ public sealed class ReplayBuffer : IDisposable
             return;
         }
 
-        var payload = new byte[SyntheticBytesPerSecond];
+        var bgra = ReplayJpeg.SolidBgra(SyntheticWidth, SyntheticHeight, 32, 64, 96);
         for (var i = 0; i < seconds; i++)
         {
-            Admit(payload, TimeSpan.FromSeconds(1));
+            AdmitFrame(bgra, SyntheticWidth, SyntheticHeight, TimeSpan.FromSeconds(1));
         }
     }
 
     public void Admit(ReadOnlySpan<byte> payload, TimeSpan duration)
+        => AdmitFrame(payload, SyntheticWidth, SyntheticHeight, duration);
+
+    public void AdmitFrame(ReadOnlySpan<byte> bgra, int width, int height, TimeSpan duration)
     {
-        if (_disposed || payload.Length == 0 || duration <= TimeSpan.Zero)
+        if (_disposed || bgra.Length == 0 || duration <= TimeSpan.Zero || width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        byte[] jpeg;
+        try
+        {
+            jpeg = ReplayJpeg.EncodeBgra(bgra, width, height);
+        }
+        catch
         {
             return;
         }
@@ -95,15 +143,14 @@ public sealed class ReplayBuffer : IDisposable
                 return;
             }
 
-            var copy = payload.ToArray();
-            if (copy.Length > MaxBufferedBytes)
+            if (jpeg.Length > MaxBufferedBytes)
             {
-                copy = copy.AsSpan(0, MaxBufferedBytes).ToArray();
+                return;
             }
 
-            _chunks.Enqueue(new ReplayChunk(copy, duration));
-            _bufferedBytes += copy.Length;
-            _bufferedSeconds += Math.Max(1, (int)Math.Ceiling(duration.TotalSeconds));
+            _chunks.Enqueue(new ReplayJpegFrame(jpeg, duration, width, height));
+            _bufferedBytes += jpeg.Length;
+            _bufferedSeconds += duration.TotalSeconds;
             TrimUnlocked();
         }
     }
@@ -126,16 +173,16 @@ public sealed class ReplayBuffer : IDisposable
             return false;
         }
 
-        byte[] snapshot;
+        ReplayJpegFrame[] snapshot;
         lock (_gate)
         {
-            if (_bufferedSeconds <= 0 || _chunks.Count == 0)
+            if (_chunks.Count == 0 || _bufferedSeconds <= 0)
             {
                 error = "Replay buffer is empty — wait for content before saving.";
                 return false;
             }
 
-            snapshot = SnapshotUnlocked();
+            snapshot = _chunks.ToArray();
         }
 
         if (!TryResolveSavePath(requestedPath, out var resolved, out error))
@@ -150,17 +197,33 @@ public sealed class ReplayBuffer : IDisposable
             {
                 Directory.CreateDirectory(directory);
             }
-
-            File.WriteAllBytes(resolved, snapshot);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            error = "Could not write the replay file.";
+            error = "Could not create the replay folder.";
             return false;
         }
 
+        var muxer = _muxerOverride ?? _defaultMuxer;
+        if (!muxer.TryMux(snapshot, resolved, out error))
+        {
+            TryDelete(resolved);
+            return false;
+        }
+
+        if (!FfmpegReplayMp4Muxer.LooksLikeMp4(resolved))
+        {
+            TryDelete(resolved);
+            error = "Replay save did not produce a playable MP4 container.";
+            return false;
+        }
+
+        lock (_gate)
+        {
+            _lastSavedPath = resolved;
+        }
+
         path = resolved;
-        LastSavedPath = resolved;
         error = null;
         return true;
     }
@@ -212,7 +275,7 @@ public sealed class ReplayBuffer : IDisposable
         string candidate;
         if (string.IsNullOrWhiteSpace(requestedPath))
         {
-            candidate = Path.Combine(root, $"replay-{DateTime.UtcNow:yyyyMMdd-HHmmss}.mp4");
+            candidate = Path.Combine(root, UniqueReplayFileName());
         }
         else
         {
@@ -240,11 +303,23 @@ public sealed class ReplayBuffer : IDisposable
             return false;
         }
 
+        if (HasParentDirectorySegment(fullPath) || HasParentDirectorySegment(candidate))
+        {
+            error = "Replay path must not contain parent-directory segments.";
+            return false;
+        }
+
         var fileName = Path.GetFileName(fullPath);
         if (string.IsNullOrWhiteSpace(fileName)
             || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
         {
             error = "Replay filename contains invalid characters.";
+            return false;
+        }
+
+        if (IsReservedDeviceName(fileName))
+        {
+            error = "Replay filename uses a reserved Windows device name.";
             return false;
         }
 
@@ -257,25 +332,36 @@ public sealed class ReplayBuffer : IDisposable
             return false;
         }
 
-        if (fullPath.Contains("..", StringComparison.Ordinal))
-        {
-            error = "Replay path must not contain parent-directory segments.";
-            return false;
-        }
-
         error = null;
         return true;
+    }
+
+    internal static string UniqueReplayFileName()
+        => $"replay-{DateTime.UtcNow:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid().ToString("N")[..8]}.mp4";
+
+    internal static bool IsReservedDeviceName(string fileName)
+    {
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        return ReservedDeviceNames.Contains(stem);
+    }
+
+    internal static bool HasParentDirectorySegment(string path)
+    {
+        var parts = path.Split(
+            [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+        return parts.Any(part => part == "..");
     }
 
     private void TrimUnlocked()
     {
         var maxSeconds = Seconds;
         while (_chunks.Count > 0
-               && (_bufferedSeconds > maxSeconds || _bufferedBytes > MaxBufferedBytes))
+               && (_bufferedSeconds > maxSeconds + 1e-9 || _bufferedBytes > MaxBufferedBytes))
         {
             var oldest = _chunks.Dequeue();
-            _bufferedBytes -= oldest.Payload.Length;
-            _bufferedSeconds -= Math.Max(1, (int)Math.Ceiling(oldest.Duration.TotalSeconds));
+            _bufferedBytes -= oldest.Jpeg.Length;
+            _bufferedSeconds -= oldest.Duration.TotalSeconds;
             if (_bufferedBytes < 0) _bufferedBytes = 0;
             if (_bufferedSeconds < 0) _bufferedSeconds = 0;
         }
@@ -288,19 +374,18 @@ public sealed class ReplayBuffer : IDisposable
         _bufferedBytes = 0;
     }
 
-    private byte[] SnapshotUnlocked()
+    private static void TryDelete(string path)
     {
-        var total = _bufferedBytes;
-        var snapshot = new byte[total];
-        var offset = 0;
-        foreach (var chunk in _chunks)
+        try
         {
-            Buffer.BlockCopy(chunk.Payload, 0, snapshot, offset, chunk.Payload.Length);
-            offset += chunk.Payload.Length;
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
         }
-
-        return snapshot;
+        catch
+        {
+            // Best-effort cleanup after a failed mux.
+        }
     }
-
-    private readonly record struct ReplayChunk(byte[] Payload, TimeSpan Duration);
 }

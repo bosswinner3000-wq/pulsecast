@@ -23,7 +23,7 @@ public class ReplayBufferTests
     public void Enable_AllowsSave_WhenBufferHasContent()
     {
         var dir = Path.Combine(Path.GetTempPath(), "pulsecast-replay-" + Guid.NewGuid().ToString("N"));
-        using var buffer = new ReplayBuffer { SaveDirectoryOverride = dir };
+        using var buffer = CreateSaveableBuffer(dir);
         buffer.Enable(30);
         Assert.True(buffer.IsEnabled);
         Assert.Equal(30, buffer.Seconds);
@@ -37,7 +37,7 @@ public class ReplayBufferTests
         Assert.False(string.IsNullOrWhiteSpace(path));
         Assert.EndsWith(".mp4", path!, StringComparison.OrdinalIgnoreCase);
         Assert.True(File.Exists(path));
-        Assert.True(new FileInfo(path!).Length > 0);
+        Assert.True(FfmpegReplayMp4Muxer.LooksLikeMp4(path!));
         try { Directory.Delete(dir, recursive: true); } catch { /* temp cleanup */ }
     }
 
@@ -67,6 +67,23 @@ public class ReplayBufferTests
     }
 
     [Fact]
+    public void ThirtyFpsFrames_TrackActualDuration_NotOneSecondPerFrame()
+    {
+        using var buffer = new ReplayBuffer();
+        buffer.Enable(5);
+        var frame = ReplayJpeg.SolidBgra(32, 32, 10, 20, 30);
+        var step = TimeSpan.FromSeconds(1.0 / 30.0);
+        for (var i = 0; i < 90; i++)
+        {
+            buffer.AdmitFrame(frame, 32, 32, step);
+        }
+
+        Assert.InRange(buffer.BufferedDurationSeconds, 2.9, 3.1);
+        Assert.True(buffer.BufferedFrameCount <= 90);
+        Assert.True(buffer.BufferedBytes < 32 * 32 * 4 * 90);
+    }
+
+    [Fact]
     public void Flush_AndDispose_ClearBufferedBytes()
     {
         var buffer = new ReplayBuffer();
@@ -88,15 +105,25 @@ public class ReplayBufferTests
     }
 
     [Fact]
-    public void SavePath_RejectsTraversalAndInvalidChars()
+    public void SavePath_RejectsTraversalReservedNames_AndAllowsDoubleDotInFilename()
     {
         var dir = Path.Combine(Path.GetTempPath(), "pulsecast-replay-" + Guid.NewGuid().ToString("N"));
-        using var buffer = new ReplayBuffer { SaveDirectoryOverride = dir };
+        using var buffer = CreateSaveableBuffer(dir);
         buffer.Enable(10);
         buffer.AdmitSyntheticSeconds(2);
 
         Assert.False(buffer.TryResolveSavePath("../escape.mp4", out _, out var traversalError));
         Assert.Contains("folder", traversalError, StringComparison.OrdinalIgnoreCase);
+
+        Assert.False(buffer.TryResolveSavePath("CON.mp4", out _, out var reservedError));
+        Assert.Contains("reserved", reservedError, StringComparison.OrdinalIgnoreCase);
+        Assert.False(buffer.TryResolveSavePath("nul", out _, out _));
+        Assert.False(buffer.TryResolveSavePath("COM1.mp4", out _, out _));
+        Assert.False(buffer.TryResolveSavePath("LPT9.wav", out _, out _));
+
+        Assert.True(buffer.TryResolveSavePath("my..clip.mp4", out var dotted, out var dottedError));
+        Assert.Null(dottedError);
+        Assert.EndsWith("my..clip.mp4", dotted, StringComparison.OrdinalIgnoreCase);
 
         Assert.False(buffer.TryResolveSavePath("bad|name.mp4", out _, out var invalidError));
         Assert.False(string.IsNullOrWhiteSpace(invalidError));
@@ -107,10 +134,54 @@ public class ReplayBufferTests
     }
 
     [Fact]
-    public void Honesty_DocumentsSoakGap()
+    public void DefaultSaveNames_AreUniqueWithinTheSameSecond()
+    {
+        var first = ReplayBuffer.UniqueReplayFileName();
+        var second = ReplayBuffer.UniqueReplayFileName();
+        Assert.NotEqual(first, second);
+        Assert.EndsWith(".mp4", first, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("-", first, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FailedMux_DoesNotLeaveGarbageMp4()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pulsecast-replay-" + Guid.NewGuid().ToString("N"));
+        using var buffer = CreateSaveableBuffer(dir);
+        buffer.MuxerOverride = new StubReplayMp4Muxer { Fail = true };
+        buffer.Enable(10);
+        buffer.AdmitSyntheticSeconds(2);
+
+        Assert.False(buffer.TrySaveReplay("failed.mp4", out var path, out var error));
+        Assert.Null(path);
+        Assert.Contains("MP4", error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(Path.Combine(dir, "failed.mp4")));
+        try { Directory.Delete(dir, recursive: true); } catch { /* temp cleanup */ }
+    }
+
+    [Fact]
+    public void FfmpegMuxer_BuildsPlayableMp4Arguments()
+    {
+        var args = FfmpegReplayMp4Muxer.BuildArgumentList(@"C:\tmp\frame_%05d.jpg", 30, @"C:\tmp\out.mp4");
+        Assert.Contains("-f", args);
+        Assert.Contains("image2", args);
+        Assert.Contains("libx264", args);
+        Assert.Contains("yuv420p", args);
+        Assert.Contains("+faststart", args);
+    }
+
+    [Fact]
+    public void Honesty_DocumentsSoakGapAndMemoryCap()
     {
         Assert.Contains("soak", ReplayBuffer.SoakHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("not claimed proven green", ReplayBuffer.SoakHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("128 MiB", ReplayBuffer.MemoryCapHonesty, StringComparison.Ordinal);
         Assert.DoesNotContain("PulseCast Dev", ReplayBuffer.SoakHonesty, StringComparison.Ordinal);
     }
+
+    private static ReplayBuffer CreateSaveableBuffer(string dir) => new()
+    {
+        SaveDirectoryOverride = dir,
+        MuxerOverride = new StubReplayMp4Muxer()
+    };
 }

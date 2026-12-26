@@ -87,7 +87,9 @@ public static class StreamConfigValidator
             GoLive = string.IsNullOrWhiteSpace(config.HotkeyGoLive) ? "F9" : config.HotkeyGoLive.Trim(),
             Stop = string.IsNullOrWhiteSpace(config.HotkeyStop) ? "F10" : config.HotkeyStop.Trim(),
             Mute = string.IsNullOrWhiteSpace(config.HotkeyMute) ? "F8" : config.HotkeyMute.Trim(),
-            LayoutSwitch = string.IsNullOrWhiteSpace(config.HotkeyLayoutSwitch) ? "F7" : config.HotkeyLayoutSwitch.Trim()
+            LayoutSwitch = string.IsNullOrWhiteSpace(config.HotkeyLayoutSwitch) ? "F7" : config.HotkeyLayoutSwitch.Trim(),
+            SaveReplay = string.IsNullOrWhiteSpace(config.HotkeySaveReplay) ? "F11" : config.HotkeySaveReplay.Trim(),
+            Take = string.IsNullOrWhiteSpace(config.HotkeyTake) ? "F6" : config.HotkeyTake.Trim()
         };
         return StudioHotkeys.TryValidateSet(hotkeys, out var error) ? null : error;
     }

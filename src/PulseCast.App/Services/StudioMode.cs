@@ -21,7 +21,10 @@ public sealed class StudioMode : IDisposable
     /// Studio mode stays optional behind Advanced — it must not become the default main window.
     /// </summary>
     public const string DefaultWindowHonesty =
-        "Studio mode is optional and off by default — it is not the default window. Turn it on in Advanced for a second look before out, with Cut or Fade.";
+        "Studio mode is optional and off by default — it is not the default window. Turn it on in Advanced for a second look before out. Take currently cuts; timed Fade blend is deferred.";
+
+    public const string FadeHonesty =
+        "Fade is listed as a transition choice, but Take currently cuts. Timed Fade blend is deferred.";
 
     private readonly object _gate = new();
     private byte[]? _previewFrame;

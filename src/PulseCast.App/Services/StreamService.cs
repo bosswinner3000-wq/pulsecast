@@ -512,6 +512,8 @@ public sealed class StreamService : IAsyncDisposable
             await CleanupCaptureAsync().ConfigureAwait(false);
             await CleanupAlsoProcessAsync(_alsoProcess, _alsoStreamKey).ConfigureAwait(false);
             _alsoProcess = null;
+            VirtualCamera.Stop();
+            DetachPreviewOutputs();
             ClearSessionLaunchState();
             if (Status != StreamStatus.Stopped)
             {
@@ -542,6 +544,7 @@ public sealed class StreamService : IAsyncDisposable
         VerticalPreview.ShowPrivacyCover();
         Studio.SetPrivacyCover(true);
         VirtualCamera.ClearFrame();
+        Replay.Flush();
         _captureSession?.PrivacyOff();
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
     }
@@ -1931,7 +1934,9 @@ public sealed class StreamService : IAsyncDisposable
         HotkeyGoLive = config.HotkeyGoLive,
         HotkeyStop = config.HotkeyStop,
         HotkeyMute = config.HotkeyMute,
-        HotkeyLayoutSwitch = config.HotkeyLayoutSwitch
+        HotkeyLayoutSwitch = config.HotkeyLayoutSwitch,
+        HotkeySaveReplay = config.HotkeySaveReplay,
+        HotkeyTake = config.HotkeyTake
     };
 
     private bool _previewOutputsAttached;
@@ -1998,7 +2003,7 @@ public sealed class StreamService : IAsyncDisposable
         }
 
         var fps = _activeConfig?.CaptureFrameRate > 0 ? _activeConfig.CaptureFrameRate : 30.0;
-        Replay.Admit(bgra, TimeSpan.FromSeconds(1.0 / fps));
+        Replay.AdmitFrame(bgra, width, height, TimeSpan.FromSeconds(1.0 / fps));
         VirtualCamera.PushFrame(bgra);
         if (Studio.IsEnabled)
         {

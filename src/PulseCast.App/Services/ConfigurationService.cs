@@ -150,6 +150,12 @@ public static class ConfigurationService
             HotkeyLayoutSwitch = string.IsNullOrWhiteSpace(preferences.HotkeyLayoutSwitch)
                 ? "F7"
                 : preferences.HotkeyLayoutSwitch.Trim(),
+            HotkeySaveReplay = string.IsNullOrWhiteSpace(preferences.HotkeySaveReplay)
+                ? "F11"
+                : preferences.HotkeySaveReplay.Trim(),
+            HotkeyTake = string.IsNullOrWhiteSpace(preferences.HotkeyTake)
+                ? "F6"
+                : preferences.HotkeyTake.Trim(),
             LastSavedUtc = DateTime.UtcNow
         };
 

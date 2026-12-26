@@ -20,6 +20,8 @@ public class ReplayStudioPreferencesTests
         Assert.Equal("F10", config.HotkeyStop);
         Assert.Equal("F8", config.HotkeyMute);
         Assert.Equal("F7", config.HotkeyLayoutSwitch);
+        Assert.Equal("F11", config.HotkeySaveReplay);
+        Assert.Equal("F6", config.HotkeyTake);
     }
 
     [Fact]

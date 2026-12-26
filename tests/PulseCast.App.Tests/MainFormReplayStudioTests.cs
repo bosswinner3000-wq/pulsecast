@@ -64,6 +64,13 @@ public class MainFormReplayStudioTests
                 Assert.NotNull(form.Controls.Find("hotkeyStopTextBox", true).FirstOrDefault());
                 Assert.NotNull(form.Controls.Find("hotkeyMuteTextBox", true).FirstOrDefault());
                 Assert.NotNull(form.Controls.Find("hotkeyLayoutSwitchTextBox", true).FirstOrDefault());
+                Assert.NotNull(form.Controls.Find("hotkeySaveReplayTextBox", true).FirstOrDefault());
+                Assert.NotNull(form.Controls.Find("hotkeyTakeTextBox", true).FirstOrDefault());
+                Assert.NotNull(form.Controls.Find("saveReplayButton", true).FirstOrDefault());
+
+                var virtualCamBox = form.Controls.Find("virtualCameraCheckBox", true).OfType<CheckBox>().First();
+                Assert.Contains("in-process", virtualCamBox.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("other apps", virtualCamBox.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
 
                 var transition = form.Controls.Find("studioTransitionComboBox", true).OfType<ComboBox>().FirstOrDefault();
                 Assert.NotNull(transition);
@@ -75,6 +82,8 @@ public class MainFormReplayStudioTests
                 Assert.Contains("virtual", honesty!.Text, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains("soak", honesty.Text, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains("not claimed proven green", honesty.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("128 MiB", honesty.Text, StringComparison.Ordinal);
+                Assert.Contains("deferred", honesty.Text, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("PulseCast Dev", honesty.Text, StringComparison.Ordinal);
             }
             catch (Exception ex)
@@ -162,6 +171,127 @@ public class MainFormReplayStudioTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA hotkey dispatch test timed out.");
+        if (threadFault is not null)
+        {
+            throw threadFault;
+        }
+    }
+
+    [Fact]
+    public void InvalidHotkey_ShowsValidation_AndDoesNotDispatch()
+    {
+        Exception? threadFault = null;
+        var done = new ManualResetEventSlim(false);
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Application.EnableVisualStyles();
+                using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new Point(-4000, -4000);
+                form.Show();
+                form.PerformLayout();
+                Application.DoEvents();
+
+                var advanced = form.Controls.Find("advancedSettingsCheckBox", true).OfType<CheckBox>().First();
+                advanced.Checked = true;
+                Application.DoEvents();
+
+                var keyBox = form.Controls.Find("streamKeyTextBox", true).OfType<TextBox>().First();
+                keyBox.Text = "local-test-key";
+                Application.DoEvents();
+
+                var muteHotkey = form.Controls.Find("hotkeyMuteTextBox", true).OfType<TextBox>().First();
+                muteHotkey.Text = "not-a-key";
+                Application.DoEvents();
+
+                var status = form.Controls.Find("sessionStatusLabel", true).OfType<Label>().First();
+                Assert.Contains("Hotkey", status.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.False(form.ProcessHotkeyForTests(Keys.F8, Keys.None));
+
+                muteHotkey.Text = "F9";
+                Application.DoEvents();
+                Assert.Contains("different", status.Text, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex)
+            {
+                threadFault = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA invalid hotkey test timed out.");
+        if (threadFault is not null)
+        {
+            throw threadFault;
+        }
+    }
+
+    [Fact]
+    public void StudioTake_MovesPreviewLookToProgram()
+    {
+        Exception? threadFault = null;
+        var done = new ManualResetEventSlim(false);
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Application.EnableVisualStyles();
+                using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new Point(-4000, -4000);
+                form.Show();
+                form.PerformLayout();
+                Application.DoEvents();
+
+                var advanced = form.Controls.Find("advancedSettingsCheckBox", true).OfType<CheckBox>().First();
+                advanced.Checked = true;
+                Application.DoEvents();
+
+                var studio = form.Controls.Find("studioModeToggle", true).OfType<CheckBox>().First();
+                studio.Checked = true;
+                Application.DoEvents();
+
+                var layout = form.Controls.Find("layoutComboBox", true).OfType<ComboBox>().First();
+                layout.SelectedIndex = Math.Min(1, layout.Items.Count - 1);
+                Application.DoEvents();
+
+                var preview = form.Controls.Find("studioPreviewLabel", true).OfType<Label>().First();
+                Assert.Contains("layout:", preview.Text, StringComparison.OrdinalIgnoreCase);
+
+                var take = form.Controls.Find("studioTakeButton", true).OfType<Button>().First();
+                Assert.True(take.Visible);
+                take.PerformClick();
+                Application.DoEvents();
+
+                var program = form.Controls.Find("studioProgramLabel", true).OfType<Label>().First();
+                Assert.Contains("layout:", program.Text, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex)
+            {
+                threadFault = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA studio take test timed out.");
         if (threadFault is not null)
         {
             throw threadFault;

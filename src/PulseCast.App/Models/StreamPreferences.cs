@@ -32,6 +32,8 @@ public sealed class StreamPreferences
     public string HotkeyStop { get; set; } = "F10";
     public string HotkeyMute { get; set; } = "F8";
     public string HotkeyLayoutSwitch { get; set; } = "F7";
+    public string HotkeySaveReplay { get; set; } = "F11";
+    public string HotkeyTake { get; set; } = "F6";
 
     public DateTime? LastSavedUtc { get; set; }
 }

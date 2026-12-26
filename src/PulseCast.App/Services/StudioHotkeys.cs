@@ -18,6 +18,8 @@ public sealed class StudioHotkeys
     public string Stop { get; set; } = "F10";
     public string Mute { get; set; } = "F8";
     public string LayoutSwitch { get; set; } = "F7";
+    public string SaveReplay { get; set; } = "F11";
+    public string Take { get; set; } = "F6";
 
     public static StudioHotkeys CreateDefaults() => new();
 
@@ -71,7 +73,7 @@ public sealed class StudioHotkeys
                 return false;
             }
 
-            if (!Enum.TryParse(part, ignoreCase: true, out key) || key == Keys.None)
+            if (!TryParseKey(part, out key))
             {
                 return false;
             }
@@ -84,6 +86,18 @@ public sealed class StudioHotkeys
 
         chord = new HotkeyChord(key, modifiers);
         return true;
+    }
+
+    internal static bool TryParseKey(string part, out Keys key)
+    {
+        key = Keys.None;
+        if (part.Length == 1 && part[0] is >= '0' and <= '9')
+        {
+            key = Keys.D0 + (part[0] - '0');
+            return true;
+        }
+
+        return Enum.TryParse(part, ignoreCase: true, out key) && key != Keys.None;
     }
 
     public static bool TryValidate(string? text, out string? error)
@@ -110,13 +124,18 @@ public sealed class StudioHotkeys
         if (!TryValidate(hotkeys.GoLive, out error)
             || !TryValidate(hotkeys.Stop, out error)
             || !TryValidate(hotkeys.Mute, out error)
-            || !TryValidate(hotkeys.LayoutSwitch, out error))
+            || !TryValidate(hotkeys.LayoutSwitch, out error)
+            || !TryValidate(hotkeys.SaveReplay, out error)
+            || !TryValidate(hotkeys.Take, out error))
         {
             return false;
         }
 
         var chords = new HashSet<HotkeyChord>();
-        foreach (var binding in new[] { hotkeys.GoLive, hotkeys.Stop, hotkeys.Mute, hotkeys.LayoutSwitch })
+        foreach (var binding in new[]
+                 {
+                     hotkeys.GoLive, hotkeys.Stop, hotkeys.Mute, hotkeys.LayoutSwitch, hotkeys.SaveReplay, hotkeys.Take
+                 })
         {
             TryParse(binding, out var chord);
             if (!chords.Add(chord))
@@ -182,6 +201,8 @@ public interface ISessionCommands
     void Stop();
     void ToggleMute();
     void SwitchLayout();
+    void SaveReplay();
+    void Take();
 }
 
 /// <summary>Dispatches Advanced hotkey chords to session commands.</summary>
@@ -230,6 +251,18 @@ public sealed class HotkeyDispatcher
         if (Matches(_hotkeys.LayoutSwitch, key, normalizedMods))
         {
             _commands.SwitchLayout();
+            return true;
+        }
+
+        if (Matches(_hotkeys.SaveReplay, key, normalizedMods))
+        {
+            _commands.SaveReplay();
+            return true;
+        }
+
+        if (Matches(_hotkeys.Take, key, normalizedMods))
+        {
+            _commands.Take();
             return true;
         }
 

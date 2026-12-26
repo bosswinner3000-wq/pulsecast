@@ -96,6 +96,8 @@ public sealed class StreamConfig
     public string HotkeyStop { get; set; } = "F10";
     public string HotkeyMute { get; set; } = "F8";
     public string HotkeyLayoutSwitch { get; set; } = "F7";
+    public string HotkeySaveReplay { get; set; } = "F11";
+    public string HotkeyTake { get; set; } = "F6";
 
     public bool HasAlsoSendTo => DualOutput.IsEnabled(AlsoSendTo);
 
@@ -127,7 +129,9 @@ public sealed class StreamConfig
         HotkeyGoLive = string.IsNullOrWhiteSpace(HotkeyGoLive) ? "F9" : HotkeyGoLive.Trim(),
         HotkeyStop = string.IsNullOrWhiteSpace(HotkeyStop) ? "F10" : HotkeyStop.Trim(),
         HotkeyMute = string.IsNullOrWhiteSpace(HotkeyMute) ? "F8" : HotkeyMute.Trim(),
-        HotkeyLayoutSwitch = string.IsNullOrWhiteSpace(HotkeyLayoutSwitch) ? "F7" : HotkeyLayoutSwitch.Trim()
+        HotkeyLayoutSwitch = string.IsNullOrWhiteSpace(HotkeyLayoutSwitch) ? "F7" : HotkeyLayoutSwitch.Trim(),
+        HotkeySaveReplay = string.IsNullOrWhiteSpace(HotkeySaveReplay) ? "F11" : HotkeySaveReplay.Trim(),
+        HotkeyTake = string.IsNullOrWhiteSpace(HotkeyTake) ? "F6" : HotkeyTake.Trim()
     };
 
     public static StreamConfig FromPreferences(StreamPreferences preferences) => new()
@@ -162,6 +166,10 @@ public sealed class StreamConfig
         HotkeyMute = string.IsNullOrWhiteSpace(preferences.HotkeyMute) ? "F8" : preferences.HotkeyMute.Trim(),
         HotkeyLayoutSwitch = string.IsNullOrWhiteSpace(preferences.HotkeyLayoutSwitch)
             ? "F7"
-            : preferences.HotkeyLayoutSwitch.Trim()
+            : preferences.HotkeyLayoutSwitch.Trim(),
+        HotkeySaveReplay = string.IsNullOrWhiteSpace(preferences.HotkeySaveReplay)
+            ? "F11"
+            : preferences.HotkeySaveReplay.Trim(),
+        HotkeyTake = string.IsNullOrWhiteSpace(preferences.HotkeyTake) ? "F6" : preferences.HotkeyTake.Trim()
     };
 }
