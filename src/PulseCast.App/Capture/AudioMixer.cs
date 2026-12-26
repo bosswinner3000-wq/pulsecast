@@ -60,30 +60,32 @@ public sealed class AudioMixer
     };
 
     /// <summary>
-    /// Output delay (ms) for a channel: filter-max compensation so a filtered mic is not late,
-    /// plus that channel's manual Advanced offset.
+    /// Pair-path output delay (ms): delay only the earlier channel by the declared
+    /// filter-budget difference, plus that channel's manual Advanced offset.
+    /// Built-in filter latencies are declared budgets, not measured look-ahead.
     /// </summary>
     public double ComputeOutputDelayMs(AudioMixerChannelId id)
     {
         var channel = Get(id);
         var peer = id == AudioMixerChannelId.Microphone ? Desktop : Microphone;
-        var filterMax = Math.Max(channel.ReportedFilterDelayMs, peer.ReportedFilterDelayMs);
-        var delay = filterMax + channel.ManualSyncOffsetMs;
-        if (!double.IsFinite(delay))
-        {
-            return 0;
-        }
-
-        return Math.Clamp(delay, 0, AudioDelayBuffer.MaxDelayMs);
+        var compensation = Math.Max(0, peer.ReportedFilterDelayMs - channel.ReportedFilterDelayMs);
+        return ClampDelayMs(compensation + channel.ManualSyncOffsetMs);
     }
+
+    /// <summary>
+    /// Solo-path output delay (ms): only this channel's manual offset.
+    /// A missing peer's filter budget is not applied.
+    /// </summary>
+    public double ComputeSoloDelayMs(AudioMixerChannelId id)
+        => ClampDelayMs(Get(id).ManualSyncOffsetMs);
 
     /// <summary>Process one channel's s16 stereo buffer (mute / level / filters) and update its meter.</summary>
     public void ProcessChannel(AudioMixerChannelId id, Span<byte> pcmS16Stereo)
         => Get(id).ProcessS16Stereo(pcmS16Stereo);
 
     /// <summary>
-    /// Process both channels, then apply sync compensation delay lines so filter delay
-    /// does not leave the filtered mic late relative to desktop.
+    /// Process both channels, then delay only the earlier source by the declared
+    /// filter-budget difference so a filtered mic is not late relative to desktop.
     /// </summary>
     public void ProcessAlignedPair(Span<byte> microphonePcm, Span<byte> desktopPcm)
     {
@@ -92,12 +94,12 @@ public sealed class AudioMixer
         ApplySyncDelays(microphonePcm, desktopPcm);
     }
 
-    /// <summary>Process a single active channel and apply its sync delay.</summary>
+    /// <summary>Process a single active channel and apply only its manual offset delay.</summary>
     public void ProcessAlignedSolo(AudioMixerChannelId id, Span<byte> pcmS16Stereo)
     {
         ProcessChannel(id, pcmS16Stereo);
         var delay = GetDelayBuffer(id);
-        delay.SetDelayMs(ComputeOutputDelayMs(id));
+        delay.SetDelayMs(ComputeSoloDelayMs(id));
         delay.Process(pcmS16Stereo);
     }
 
@@ -124,4 +126,14 @@ public sealed class AudioMixer
         AudioMixerChannelId.Desktop => _desktopDelay,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
+
+    private static double ClampDelayMs(double delayMs)
+    {
+        if (!double.IsFinite(delayMs))
+        {
+            return 0;
+        }
+
+        return Math.Clamp(delayMs, 0, AudioDelayBuffer.MaxDelayMs);
+    }
 }

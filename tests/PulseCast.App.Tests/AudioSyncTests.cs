@@ -41,10 +41,11 @@ public class AudioSyncTests
         var micDelay = mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone);
         var deskDelay = mixer.ComputeOutputDelayMs(AudioMixerChannelId.Desktop);
 
-        // Both delayed to the filter max so the filtered mic is not late vs desktop.
-        var expected = AudioFilterLatency.NoiseReductionMs + AudioFilterLatency.EqMs;
-        Assert.Equal(expected, micDelay);
-        Assert.Equal(expected, deskDelay);
+        // Delay only the earlier desktop by the declared filter-budget difference.
+        var difference = AudioFilterLatency.NoiseReductionMs + AudioFilterLatency.EqMs;
+        Assert.Equal(0, micDelay);
+        Assert.Equal(difference, deskDelay);
+        Assert.True(deskDelay > micDelay);
     }
 
     [Fact]
@@ -56,11 +57,12 @@ public class AudioSyncTests
 
         var micDelay = mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone);
         var deskDelay = mixer.ComputeOutputDelayMs(AudioMixerChannelId.Desktop);
-        var filterMax = AudioFilterLatency.NoiseReductionMs;
+        var difference = AudioFilterLatency.NoiseReductionMs;
 
-        Assert.Equal(filterMax - 5, micDelay);
-        Assert.Equal(filterMax, deskDelay);
-        Assert.True(micDelay < deskDelay); // mic pulled earlier vs desktop
+        // Filtered mic compensation is 0; a negative offset cannot advance past 0.
+        Assert.Equal(0, micDelay);
+        Assert.Equal(difference, deskDelay);
+        Assert.True(micDelay < deskDelay);
     }
 
     [Fact]
@@ -182,13 +184,14 @@ public class AudioSyncTests
         mixer.Microphone.NoiseReductionEnabled = true;
         mixer.Microphone.EqEnabled = true;
         mixer.Microphone.CompressorEnabled = true;
-        Assert.True(mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone) > 10);
+        Assert.Equal(0, mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone));
+        Assert.True(mixer.ComputeOutputDelayMs(AudioMixerChannelId.Desktop) > 10);
 
         var mic = ToneS16Stereo(3000, CaptureSession.MixQuantumBytes / 4);
         var desk = ToneS16Stereo(4000, CaptureSession.MixQuantumBytes / 4);
         mixer.ProcessAlignedPair(mic, desk);
 
-        Assert.True(AllZero(mic));
+        Assert.Equal(3000, BitConverter.ToInt16(mic, 0));
         Assert.True(AllZero(desk));
         Assert.Contains("VST", mixer.DeepVstHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Not measured yet", mixer.SyncHonesty, StringComparison.OrdinalIgnoreCase);
@@ -259,12 +262,41 @@ public class AudioSyncTests
         var gated = ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4);
         var desk = ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4);
         mixer.ProcessAlignedPair(gated, desk);
-        // First quantum is delayed by the declared noise-reduction budget, so inspect
-        // a later quantum after the delay line fills.
-        var gated2 = ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4);
-        var desk2 = ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4);
-        mixer.ProcessAlignedPair(gated2, desk2);
-        Assert.True(AllZero(gated2));
+        // Filtered mic is the later declared-budget channel, so it is not delayed.
+        Assert.True(AllZero(gated));
+        Assert.Equal(0, BitConverter.ToInt16(desk, 0)); // desktop delayed by the 8 ms difference
+    }
+
+    [Fact]
+    public void ProcessAlignedSolo_DoesNotDelayByMissingPeerFilterBudget()
+    {
+        var mixer = new AudioMixer();
+        mixer.Desktop.NoiseReductionEnabled = true;
+        mixer.Desktop.EqEnabled = true;
+        mixer.Desktop.CompressorEnabled = true;
+        Assert.True(mixer.Desktop.ReportedFilterDelayMs > 10);
+        Assert.Equal(0, mixer.ComputeSoloDelayMs(AudioMixerChannelId.Microphone));
+
+        var mic = ToneS16Stereo(2800, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedSolo(AudioMixerChannelId.Microphone, mic);
+        Assert.Equal(2800, BitConverter.ToInt16(mic, 0));
+    }
+
+    [Fact]
+    public void ProcessAlignedSolo_AppliesOwnManualOffsetOnly()
+    {
+        var mixer = new AudioMixer();
+        mixer.Desktop.NoiseReductionEnabled = true;
+        mixer.Microphone.ManualSyncOffsetMs = 10;
+        Assert.Equal(10, mixer.ComputeSoloDelayMs(AudioMixerChannelId.Microphone));
+
+        var first = ToneS16Stereo(2100, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedSolo(AudioMixerChannelId.Microphone, first);
+        Assert.True(AllZero(first));
+
+        var second = ToneS16Stereo(2200, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedSolo(AudioMixerChannelId.Microphone, second);
+        Assert.Equal(2100, BitConverter.ToInt16(second, 0));
     }
 
     [Fact]
