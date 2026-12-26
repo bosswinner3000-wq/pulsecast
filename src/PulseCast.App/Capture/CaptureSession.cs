@@ -20,11 +20,13 @@ public sealed class CaptureSession : IAsyncDisposable
         IAudioCaptureSource? microphone,
         IAudioCaptureSource? loopback,
         int videoQueueCapacity = DefaultVideoQueueCapacity,
-        int audioQueueCapacity = DefaultAudioQueueCapacity)
+        int audioQueueCapacity = DefaultAudioQueueCapacity,
+        AudioMixer? mixer = null)
     {
         Video = video;
         Microphone = microphone;
         Loopback = loopback;
+        Mixer = mixer ?? new AudioMixer();
         VideoQueue = new BoundedSampleQueue<VideoFrameSample>(videoQueueCapacity);
         MicrophoneQueue = new BoundedSampleQueue<AudioChunkSample>(audioQueueCapacity);
         LoopbackQueue = new BoundedSampleQueue<AudioChunkSample>(audioQueueCapacity);
@@ -52,6 +54,8 @@ public sealed class CaptureSession : IAsyncDisposable
     public IVideoCaptureSource? Video { get; }
     public IAudioCaptureSource? Microphone { get; }
     public IAudioCaptureSource? Loopback { get; }
+    /// <summary>Milestone 4.1 slim mixer shared with the UI strip.</summary>
+    public AudioMixer Mixer { get; }
     public BoundedSampleQueue<VideoFrameSample> VideoQueue { get; }
     public BoundedSampleQueue<AudioChunkSample> MicrophoneQueue { get; }
     public BoundedSampleQueue<AudioChunkSample> LoopbackQueue { get; }
@@ -106,6 +110,7 @@ public sealed class CaptureSession : IAsyncDisposable
     {
         Privacy.PrivacyOff(VideoQueue, MicrophoneQueue, LoopbackQueue);
         MixedAudioQueue.Flush();
+        Mixer.ResetMeters();
     }
 
     public async Task StopAsync()
@@ -197,11 +202,13 @@ public sealed class CaptureSession : IAsyncDisposable
 
             while (true)
             {
-                var micReady = !haveMic || micCarry.Length >= MixQuantumBytes;
-                var loopReady = !haveLoop || loopCarry.Length >= MixQuantumBytes;
-                // Emit when at least one active source has a quantum. TakeQuantum pads a
-                // quiet peer with silence so idle WASAPI loopback cannot stall mic audio.
-                if (!micReady && !loopReady)
+                var micHasQuantum = haveMic && micCarry.Length >= MixQuantumBytes;
+                var loopHasQuantum = haveLoop && loopCarry.Length >= MixQuantumBytes;
+                // Emit when at least one present source has a quantum. A missing mic or
+                // desktop device must not count as ready, or TakeQuantum would pad empty
+                // carry into a silence flood. When both sources exist, TakeQuantum still
+                // pads a quiet peer so idle WASAPI loopback cannot stall mic audio.
+                if (!micHasQuantum && !loopHasQuantum)
                 {
                     break;
                 }
@@ -211,16 +218,20 @@ public sealed class CaptureSession : IAsyncDisposable
                 {
                     var micSlice = TakeQuantum(ref micCarry);
                     var loopSlice = TakeQuantum(ref loopCarry);
+                    Mixer.ProcessChannel(AudioMixerChannelId.Microphone, micSlice);
+                    Mixer.ProcessChannel(AudioMixerChannelId.Desktop, loopSlice);
                     quantum = AudioFormatConverter.MixS16Stereo(micSlice, loopSlice);
                     Copies.AddCpuFormatConversion(quantum.Length);
                 }
                 else if (haveMic)
                 {
                     quantum = TakeQuantum(ref micCarry);
+                    Mixer.ProcessChannel(AudioMixerChannelId.Microphone, quantum);
                 }
                 else if (haveLoop)
                 {
                     quantum = TakeQuantum(ref loopCarry);
+                    Mixer.ProcessChannel(AudioMixerChannelId.Desktop, quantum);
                 }
                 else
                 {

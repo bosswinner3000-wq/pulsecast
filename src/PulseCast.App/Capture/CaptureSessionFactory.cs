@@ -12,7 +12,8 @@ public static class CaptureSessionFactory
     public static CaptureSession Create(
         GraphicsCaptureItem videoItem,
         string? microphoneDeviceId,
-        string? loopbackDeviceId)
+        string? loopbackDeviceId,
+        AudioMixer? mixer = null)
     {
         ArgumentNullException.ThrowIfNull(videoItem);
 
@@ -23,7 +24,7 @@ public static class CaptureSessionFactory
         var mic = new WasapiCaptureSource(ResolveConcrete(micInfo, WasapiEndpointEnumerator.EnumerateMicrophones()));
         var loop = new WasapiCaptureSource(ResolveConcrete(loopInfo, WasapiEndpointEnumerator.EnumerateLoopbackRenderDevices()));
         var video = new WgcCaptureSource(videoItem);
-        return new CaptureSession(video, mic, loop);
+        return new CaptureSession(video, mic, loop, mixer: mixer);
     }
 
     private static AudioEndpointInfo ResolveConcrete(AudioEndpointInfo resolved, IReadOnlyList<AudioEndpointInfo> list)

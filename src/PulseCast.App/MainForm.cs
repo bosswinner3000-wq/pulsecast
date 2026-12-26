@@ -83,6 +83,7 @@ public class MainForm : Form
     private Button _privacyOffButton = null!;
     private HonestPreviewSurface _previewSurface = null!;
     private LayerInspectorPanel _layerInspector = null!;
+    private AudioMixerStripPanel _audioMixerStrip = null!;
     private CheckBox _verticalToggle = null!;
     private Label _verticalHonestyLabel = null!;
     private ComboBox _layoutBox = null!;
@@ -766,12 +767,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 26,
+            RowCount = 27,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 26; row++)
+        for (var row = 0; row < 27; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -978,12 +979,20 @@ public class MainForm : Form
         layout.Controls.Add(_micBox, 0, 14);
         layout.Controls.Add(_loopbackBox, 1, 14);
 
+        _audioMixerStrip = new AudioMixerStripPanel(_streamService.Mixer)
+        {
+            Dock = DockStyle.Top,
+            Margin = new Padding(0, 4, 0, 4)
+        };
+        layout.Controls.Add(_audioMixerStrip, 0, 15);
+        layout.SetColumnSpan(_audioMixerStrip, 2);
+
         var cameraLabel = CreateLabel("CAMERA", "muted", 8F, bold: true);
         cameraLabel.Margin = new Padding(0, 8, 8, 3);
         var modeLabel = CreateLabel("CAMERA MODE", "muted", 8F, bold: true);
         modeLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(cameraLabel, 0, 15);
-        layout.Controls.Add(modeLabel, 1, 15);
+        layout.Controls.Add(cameraLabel, 0, 16);
+        layout.Controls.Add(modeLabel, 1, 16);
 
         _cameraBox = new ComboBox
         {
@@ -1019,9 +1028,9 @@ public class MainForm : Form
         _cameraModeBox.SelectedIndexChanged += OnCameraModeChanged;
         PopulateCameraDevices();
         _streamService.Cameras.Changed += OnCameraHubChanged;
-        layout.Controls.Add(_cameraBox, 0, 16);
-        layout.Controls.Add(_cameraModeBox, 1, 16);
-        layout.Controls.Add(_cameraHonestyLabel, 0, 17);
+        layout.Controls.Add(_cameraBox, 0, 17);
+        layout.Controls.Add(_cameraModeBox, 1, 17);
+        layout.Controls.Add(_cameraHonestyLabel, 0, 18);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
         _useMyPhoneButton = new Button
@@ -1037,7 +1046,7 @@ public class MainForm : Form
                 "Select a plugged-in or Windows-connected phone. Wi-Fi browser pairing is not wired yet."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
-        layout.Controls.Add(_useMyPhoneButton, 0, 18);
+        layout.Controls.Add(_useMyPhoneButton, 0, 19);
 
         _phonePairingLabel = CreateLabel(
             SourceCatalog.PhoneWaitingHonesty,
@@ -1047,7 +1056,7 @@ public class MainForm : Form
         _phonePairingLabel.Name = "phonePairingLabel";
         _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
         _phonePairingLabel.MaximumSize = new Size(360, 0);
-        layout.Controls.Add(_phonePairingLabel, 1, 18);
+        layout.Controls.Add(_phonePairingLabel, 1, 19);
 
         _recordToggle = new CheckBox
         {
@@ -1063,12 +1072,12 @@ public class MainForm : Form
             _recordPathBox.Enabled = _recordToggle.Checked;
             RefreshValidation();
         };
-        layout.Controls.Add(_recordToggle, 0, 19);
+        layout.Controls.Add(_recordToggle, 0, 20);
         layout.SetColumnSpan(_recordToggle, 2);
 
         _recordPathLabel = CreateLabel("RECORDING PATH (ADVANCED)", "muted", 8F, bold: true);
         _recordPathLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_recordPathLabel, 0, 20);
+        layout.Controls.Add(_recordPathLabel, 0, 21);
         layout.SetColumnSpan(_recordPathLabel, 2);
 
         _recordPathBox = new TextBox
@@ -1085,7 +1094,7 @@ public class MainForm : Form
                 "recording.mp4"),
             AccessibleName = "Local recording path"
         };
-        layout.Controls.Add(_recordPathBox, 0, 21);
+        layout.Controls.Add(_recordPathBox, 0, 22);
         layout.SetColumnSpan(_recordPathBox, 2);
 
         _tlsVerifyToggle = new CheckBox
@@ -1098,12 +1107,12 @@ public class MainForm : Form
             Tag = "surface",
             AccessibleName = "Verify RTMPS certificates"
         };
-        layout.Controls.Add(_tlsVerifyToggle, 0, 22);
+        layout.Controls.Add(_tlsVerifyToggle, 0, 23);
         layout.SetColumnSpan(_tlsVerifyToggle, 2);
 
         _tlsCaLabel = CreateLabel("TLS CA FILE (OPTIONAL)", "muted", 8F, bold: true);
         _tlsCaLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_tlsCaLabel, 0, 23);
+        layout.Controls.Add(_tlsCaLabel, 0, 24);
         layout.SetColumnSpan(_tlsCaLabel, 2);
 
         _tlsCaBox = new TextBox
@@ -1116,7 +1125,7 @@ public class MainForm : Form
             Tag = "input",
             AccessibleName = "TLS CA file path"
         };
-        layout.Controls.Add(_tlsCaBox, 0, 24);
+        layout.Controls.Add(_tlsCaBox, 0, 25);
         layout.SetColumnSpan(_tlsCaBox, 2);
 
         _advancedToggle = new CheckBox
@@ -1129,11 +1138,11 @@ public class MainForm : Form
             AccessibleName = "Show advanced settings"
         };
         _advancedToggle.CheckedChanged += (_, _) => ApplyAdvancedVisibility();
-        layout.Controls.Add(_advancedToggle, 0, 25);
+        layout.Controls.Add(_advancedToggle, 0, 26);
 
         _wgcStatusLabel = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         _wgcStatusLabel.Margin = new Padding(8, 10, 0, 0);
-        layout.Controls.Add(_wgcStatusLabel, 1, 25);
+        layout.Controls.Add(_wgcStatusLabel, 1, 26);
 
         card.Controls.Add(layout);
         return card;
@@ -1876,7 +1885,8 @@ public class MainForm : Form
                 captureSession = CaptureSessionFactory.Create(
                     _selectedCaptureItem,
                     config.MicrophoneDeviceId,
-                    config.LoopbackDeviceId);
+                    config.LoopbackDeviceId,
+                    mixer: _streamService.Mixer);
                 config.CaptureWidth = Math.Max(1, _selectedCaptureItem.Size.Width);
                 config.CaptureHeight = Math.Max(1, _selectedCaptureItem.Size.Height);
             }
@@ -2098,6 +2108,7 @@ public class MainForm : Form
         ApplyThemeToControl(_root, theme);
         _previewSurface?.ApplyTheme(theme.Preview, theme.Muted);
         _layerInspector?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
+        _audioMixerStrip?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
     }
 
     private static void ApplyThemeToControl(Control control, ThemeColors theme)
