@@ -42,34 +42,35 @@ public class CapturePipeBridgePreviewTests
         var coverDeadline = DateTime.UtcNow.AddSeconds(2);
         while (DateTime.UtcNow < coverDeadline && Volatile.Read(ref throws) <= throwsAfterCover)
         {
-            // The pump republishes the last frame on the 1 fps clock. If that write
-            // is waiting for a reader, the pump cannot observe Privacy off until the
-            // client drains the pipe.
-            await PipeTestIo.ReadExactAsync(client, scratch, TimeSpan.FromMilliseconds(40));
+            // Prefer waiting for the preview cover. Short pipe reads time out and leave a
+            // pending overlapped read that later swallows the resumed frame.
+            await Task.Delay(10);
+        }
+
+        if (Volatile.Read(ref throws) <= throwsAfterCover)
+        {
+            // The pump republishes the last frame on the 1 fps clock. If that write is
+            // waiting for a reader, drain one completed frame so the pump can observe
+            // privacy-off. Do not start another read until this one finishes.
+            var drained = await PipeTestIo.ReadExactAsync(client, scratch, TimeSpan.FromSeconds(2));
+            Assert.Equal(expectedLength, drained);
+            coverDeadline = DateTime.UtcNow.AddSeconds(2);
+            while (DateTime.UtcNow < coverDeadline && Volatile.Read(ref throws) <= throwsAfterCover)
+            {
+                await Task.Delay(10);
+            }
         }
 
         Assert.True(Volatile.Read(ref throws) > throwsAfterCover, "Privacy cover should notify the preview sink.");
-        await PipeTestIo.ReadExactAsync(client, scratch, TimeSpan.FromMilliseconds(50));
 
         session.Privacy.EnableCapture();
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 2, 1, Solid(4, 2, 4, 5, 6))));
         var second = new byte[expectedLength];
-        // 1 fps plus leftover cover frames can exceed a 5 s resume wait on a busy runner.
-        // Keep each pipe read on a fixed timeout so a shrinking remainder cannot leave a
-        // pending overlapped read that swallows the resumed sample.
-        var resumeDeadline = DateTime.UtcNow.AddSeconds(8);
-        var sawResumed = false;
-        while (DateTime.UtcNow < resumeDeadline)
-        {
-            var secondRead = await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(1));
-            if (secondRead == expectedLength && second[0] == 4 && second[1] == 5 && second[2] == 6)
-            {
-                sawResumed = true;
-                break;
-            }
-        }
-
-        Assert.True(sawResumed, "Capture pump should publish the resumed frame after privacy-off.");
+        var secondRead = await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(8));
+        Assert.Equal(expectedLength, secondRead);
+        Assert.Equal(4, second[0]);
+        Assert.Equal(5, second[1]);
+        Assert.Equal(6, second[2]);
     }
 
     private static byte[] Solid(int w, int h, byte b, byte g, byte r, byte a = 255)
