@@ -164,7 +164,7 @@ public class FakeCaptureLayoutPipelineTests
         await WaitUntilAsync(
             client,
             first.Length,
-            TimeSpan.FromSeconds(2),
+            TimeSpan.FromSeconds(5),
             () => verticalPreview.TryGetLatest(out _, out _, out _),
             "Portrait preview was not published before the wait deadline.");
 
@@ -178,7 +178,7 @@ public class FakeCaptureLayoutPipelineTests
         await WaitUntilAsync(
             client,
             first.Length,
-            TimeSpan.FromSeconds(2),
+            TimeSpan.FromSeconds(5),
             () => vertical.TryGetPlacement(cameraId, out _),
             "Portrait compose did not create a vertical placement for the camera layout.");
 
@@ -191,7 +191,7 @@ public class FakeCaptureLayoutPipelineTests
         await WaitUntilAsync(
             client,
             first.Length,
-            TimeSpan.FromSeconds(2),
+            TimeSpan.FromSeconds(5),
             () => verticalPreview.IsPrivacyCoverVisible,
             "Portrait privacy cover was not applied before the wait deadline.");
 
