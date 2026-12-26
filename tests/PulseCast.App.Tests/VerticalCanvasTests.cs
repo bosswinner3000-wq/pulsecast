@@ -153,13 +153,19 @@ public class VerticalCanvasTests
     }
 
     [Fact]
-    public void HonestyCopy_StatesPreviewOnlyForRecordingAndDualDestination()
+    public void HonestyCopy_StatesAlsoSendToAndDeferredReceiverProof()
     {
-        Assert.Contains("preview only", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("preview only", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("5.2", VerticalCanvas.DualDestinationHonesty, StringComparison.Ordinal);
-        Assert.Contains("not wired yet", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("not wired yet", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Also send to", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("landscape stays on the primary", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("receiver proof", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("not wired yet", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("preview only", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Contains("Save a copy", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("landscape", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Also send to", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("5.2", VerticalCanvas.RecordingHonesty, StringComparison.Ordinal);
+        Assert.Contains("separate vertical file", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("preview/record", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("not merged", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
     }

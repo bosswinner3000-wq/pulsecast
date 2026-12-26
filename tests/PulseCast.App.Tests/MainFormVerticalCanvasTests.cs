@@ -57,9 +57,11 @@ public class MainFormVerticalCanvasTests
             var honesty = form.Controls.Find("verticalCanvasHonestyLabel", true).FirstOrDefault() as Label;
             Assert.NotNull(honesty);
             Assert.True(honesty!.Visible);
+            Assert.Contains("Also send to", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("5.2", honesty.Text, StringComparison.Ordinal);
-            Assert.Contains("preview only", honesty.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("not wired yet", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("receiver proof", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("preview only", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("not wired yet", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("preview/record", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("portrait", toggle.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("beside the large preview", toggle.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
