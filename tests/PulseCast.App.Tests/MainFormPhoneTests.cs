@@ -1,6 +1,8 @@
 using System.Drawing;
 using System.Windows.Forms;
 using PulseCast.App.Capture;
+using PulseCast.App.Capture.Camera;
+using PulseCast.App.Services;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -26,6 +28,8 @@ public class MainFormPhoneTests
             Assert.False(string.IsNullOrWhiteSpace(pairing!.Text));
             Assert.Contains("phone", pairing.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("deferred", pairing.Text, StringComparison.OrdinalIgnoreCase);
+            AssertHonestPairingCopy(usePhone!.AccessibleDescription);
+            AssertHonestPairingCopy(pairing.Text);
         });
     }
 
@@ -43,8 +47,10 @@ public class MainFormPhoneTests
             usePhone!.PerformClick();
             Application.DoEvents();
 
-            Assert.Contains("Code ", pairing!.Text, StringComparison.Ordinal);
-            Assert.Contains("partial", pairing.Text, StringComparison.OrdinalIgnoreCase);
+            AssertHonestPairingCopy(pairing!.Text);
+            Assert.Contains("not wired", pairing.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("USB", pairing.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Phone Link", pairing.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("Your phone is ready", pairing.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(
                 form.SessionService.Layers.Layers,
@@ -52,10 +58,86 @@ public class MainFormPhoneTests
         });
     }
 
-    private static MainForm ShowForm()
+    [Fact]
+    public void CameraNone_ThenWebcam_ThenDeviceRefresh_DoesNotRebindUnboundPhone()
+    {
+        RunSta(() =>
+        {
+            var enumerator = SimulatedCameraDeviceEnumerator.CreateDemo();
+            var watcher = new SimulatedCameraHotPlugWatcher();
+            var hub = new CameraDeviceHub(enumerator, watcher);
+            var service = new StreamService(
+                info => throw new InvalidOperationException("Phone unbind test must not launch FFmpeg."),
+                hub);
+            using var form = ShowForm(service);
+
+            var addBox = form.Controls.Find("addLayerComboBox", true).FirstOrDefault() as ComboBox;
+            var addButton = form.Controls.Find("addLayerButton", true).FirstOrDefault() as Button;
+            var cameraBox = form.Controls.Find("cameraDeviceComboBox", true).FirstOrDefault() as ComboBox;
+            Assert.NotNull(addBox);
+            Assert.NotNull(addButton);
+            Assert.NotNull(cameraBox);
+
+            SelectSource(addBox!, "Your phone");
+            addButton!.PerformClick();
+            Application.DoEvents();
+            var phone = Assert.Single(form.SessionService.Layers.Layers, l => l.Kind == PreviewLayerKind.PhoneStub);
+            Assert.True(phone.IsBoundToDevice);
+
+            cameraBox!.SelectedIndex = 0;
+            Application.DoEvents();
+            Assert.False(phone.IsBoundToDevice);
+
+            var webcamIndex = IndexOfDevice(cameraBox, "Logitech C920");
+            Assert.True(webcamIndex > 0);
+            cameraBox.SelectedIndex = webcamIndex;
+            Application.DoEvents();
+            Assert.False(phone.IsBoundToDevice);
+
+            hub.Refresh();
+            Application.DoEvents();
+            Assert.False(phone.IsBoundToDevice);
+            Assert.Equal("Your phone", phone.DisplayName);
+        });
+    }
+
+    [Fact]
+    public void HotPlug_UnbindsPhoneLayer_WhenBoundPhoneDisappears()
+    {
+        RunSta(() =>
+        {
+            var enumerator = SimulatedCameraDeviceEnumerator.CreateDemo();
+            var watcher = new SimulatedCameraHotPlugWatcher();
+            var hub = new CameraDeviceHub(enumerator, watcher);
+            var service = new StreamService(
+                info => throw new InvalidOperationException("Phone hot-plug test must not launch FFmpeg."),
+                hub);
+            using var form = ShowForm(service);
+
+            var addBox = form.Controls.Find("addLayerComboBox", true).FirstOrDefault() as ComboBox;
+            var addButton = form.Controls.Find("addLayerButton", true).FirstOrDefault() as Button;
+            Assert.NotNull(addBox);
+            Assert.NotNull(addButton);
+
+            SelectSource(addBox!, "Your phone");
+            addButton!.PerformClick();
+            Application.DoEvents();
+            var phone = Assert.Single(form.SessionService.Layers.Layers, l => l.Kind == PreviewLayerKind.PhoneStub);
+            Assert.True(phone.IsBoundToDevice);
+
+            enumerator.Remove("sim-phone-pixel-uvc");
+            watcher.NotifyDevicesChanged();
+            Application.DoEvents();
+
+            Assert.False(phone.IsBoundToDevice);
+            Assert.Equal("Your phone", phone.DisplayName);
+        });
+    }
+
+    private static MainForm ShowForm(StreamService? service = null)
     {
         Application.EnableVisualStyles();
-        var form = new MainForm();
+        var form = service is null ? new MainForm() : new MainForm(service);
         form.SuppressFirstRunGuide = true;
         form.StartPosition = FormStartPosition.Manual;
         form.Location = new Point(-4000, -4000);
@@ -63,6 +145,42 @@ public class MainFormPhoneTests
         form.PerformLayout();
         Application.DoEvents();
         return form;
+    }
+
+    private static void AssertHonestPairingCopy(string? text)
+    {
+        Assert.False(string.IsNullOrWhiteSpace(text));
+        Assert.DoesNotContain("scan QR", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("8787", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("/phone?code=", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("https://", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void SelectSource(ComboBox addBox, string displayName)
+    {
+        for (var i = 0; i < addBox.Items.Count; i++)
+        {
+            if (string.Equals(addBox.Items[i]?.ToString(), displayName, StringComparison.Ordinal))
+            {
+                addBox.SelectedIndex = i;
+                return;
+            }
+        }
+
+        throw new InvalidOperationException("Source not found: " + displayName);
+    }
+
+    private static int IndexOfDevice(ComboBox cameraBox, string plainName)
+    {
+        for (var i = 0; i < cameraBox.Items.Count; i++)
+        {
+            if (cameraBox.Items[i]?.ToString()?.Contains(plainName, StringComparison.Ordinal) == true)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private static void RunSta(Action body)

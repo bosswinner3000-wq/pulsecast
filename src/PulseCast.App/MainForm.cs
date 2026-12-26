@@ -1,6 +1,4 @@
 using System.Drawing;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Windows.Forms;
 using PulseCast.App.Capture;
 using PulseCast.App.Capture.Camera;
@@ -42,7 +40,8 @@ public class MainForm : Form
         Preview: Color.FromArgb(232, 239, 241));
 
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
-    private readonly StreamService _streamService = new();
+    private readonly StreamService _streamService;
+    private bool _phoneLayersExplicitlyUnbound;
 
     internal StreamService SessionService => _streamService;
     private readonly TableLayoutPanel _root = new();
@@ -67,7 +66,6 @@ public class MainForm : Form
     private Label _cameraHonestyLabel = null!;
     private Button _useMyPhoneButton = null!;
     private Label _phonePairingLabel = null!;
-    private PhonePairingSession? _phonePairing;
     private ComboBox _platformBox = null!;
     private CheckBox _advancedToggle = null!;
     private CheckBox _recordToggle = null!;
@@ -103,7 +101,13 @@ public class MainForm : Form
     public bool SuppressFirstRunGuide { get; set; }
 
     public MainForm()
+        : this(new StreamService())
     {
+    }
+
+    internal MainForm(StreamService streamService)
+    {
+        _streamService = streamService ?? throw new ArgumentNullException(nameof(streamService));
         Text = "PulseCast";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(880, 640);
@@ -1030,7 +1034,7 @@ public class MainForm : Form
             Margin = new Padding(0, 8, 8, 4),
             AccessibleName = "Use my phone",
             AccessibleDescription =
-                "Select a plugged-in or Windows-connected phone, or show a QR code for the no-install browser page."
+                "Select a plugged-in or Windows-connected phone. Wi-Fi browser pairing is not wired yet."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
         layout.Controls.Add(_useMyPhoneButton, 0, 18);
@@ -1042,6 +1046,7 @@ public class MainForm : Form
             bold: false);
         _phonePairingLabel.Name = "phonePairingLabel";
         _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
+        _phonePairingLabel.MaximumSize = new Size(360, 0);
         layout.Controls.Add(_phonePairingLabel, 1, 18);
 
         _recordToggle = new CheckBox
@@ -1277,6 +1282,15 @@ public class MainForm : Form
         var device = SelectedCameraDevice();
         var modeItem = _cameraModeBox.SelectedItem as CameraModeItem;
         _streamService.Layouts.CameraExplicitlyUnbound = device is null;
+        if (device is null)
+        {
+            _phoneLayersExplicitlyUnbound = true;
+        }
+        else if (device.Kind == CameraDeviceKind.Phone)
+        {
+            _phoneLayersExplicitlyUnbound = false;
+        }
+
         _streamService.Layouts.PreferredWebcamId =
             device?.Kind == CameraDeviceKind.Webcam ? device.Id : null;
 
@@ -1341,13 +1355,11 @@ public class MainForm : Form
 
     private void OnUseMyPhoneClicked()
     {
-        var host = TryGetLanIPv4() ?? "127.0.0.1";
-        var pairing = PhonePairingSession.Start(host, port: 8787);
-        var result = PhoneUseMyPhoneFlow.Resolve(_streamService.Cameras, pairing);
+        var result = PhoneUseMyPhoneFlow.Resolve(_streamService.Cameras, pairing: null);
 
         if (result.Outcome == PhoneUseMyPhoneOutcome.SelectedExistingDevice && result.Device is not null)
         {
-            _phonePairing = null;
+            _phoneLayersExplicitlyUnbound = false;
             SelectCameraDevice(result.Device.Id);
             EnsurePhoneLayerBound(result.Device);
             var live = PhoneLayerHasLiveCapture(result.Device.Id);
@@ -1363,15 +1375,8 @@ public class MainForm : Form
             return;
         }
 
-        _phonePairing = result.Pairing ?? pairing;
-        _phonePairingLabel.Text =
-            $"Code {_phonePairing.PairingCode} — scan QR / open {_phonePairing.PairingUrl}. "
-            + "For Windows connected camera first-time pairing, open Mobile devices in Windows Settings "
-            + $"({PhonePairingSession.WindowsMobileDevicesSettingsUri}). "
-            + _phonePairing.IngestHonestyNote;
-        _activityLabel.Text =
-            "Use my phone — scan the QR code on the same Wi-Fi. Nothing to install on the phone. "
-            + "Preview stays a placeholder until frames arrive.";
+        _phonePairingLabel.Text = SourceCatalog.PhoneBrowserPairingNotWiredHonesty;
+        _activityLabel.Text = SourceCatalog.PhoneBrowserPairingNotWiredHonesty;
     }
 
     private void SelectCameraDevice(string deviceId)
@@ -1403,32 +1408,10 @@ public class MainForm : Form
 
     private void RefreshPhoneLayerBindings()
     {
-        var explicitlyUnbound = _streamService.Layouts.CameraExplicitlyUnbound;
-        foreach (var layer in _streamService.Layers.Layers)
-        {
-            if (layer.Kind != PreviewLayerKind.PhoneStub)
-            {
-                continue;
-            }
-
-            if (layer.IsBoundToDevice)
-            {
-                var bound = _streamService.Cameras.FindById(layer.BoundDeviceId!);
-                if (bound is null || bound.Kind != CameraDeviceKind.Phone)
-                {
-                    CameraLayerBinder.Unbind(layer);
-                }
-
-                continue;
-            }
-
-            if (!explicitlyUnbound)
-            {
-                CameraLayerBinder.TryBindFromHub(layer, _streamService.Cameras, CameraDeviceKind.Phone);
-            }
-        }
-
-        _streamService.Layers.NotifyMutated();
+        PhoneLayerBinding.Refresh(
+            _streamService.Layers,
+            _streamService.Cameras,
+            _phoneLayersExplicitlyUnbound);
     }
 
     private void RefreshPhonePairingHonesty()
@@ -1447,14 +1430,6 @@ public class MainForm : Form
             return;
         }
 
-        if (_phonePairing is not null)
-        {
-            _phonePairingLabel.Text =
-                $"Code {_phonePairing.PairingCode} — scan QR / open {_phonePairing.PairingUrl}. "
-                + _phonePairing.IngestHonestyNote;
-            return;
-        }
-
         _phonePairingLabel.Text = SourceCatalog.PhoneWaitingHonesty;
     }
 
@@ -1463,36 +1438,6 @@ public class MainForm : Form
             layer.Kind == PreviewLayerKind.PhoneStub
             && string.Equals(layer.BoundDeviceId, deviceId, StringComparison.Ordinal)
             && layer.HasLiveCapture);
-
-    private static string? TryGetLanIPv4()
-    {
-        try
-        {
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (nic.OperationalStatus != OperationalStatus.Up
-                    || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback)
-                {
-                    continue;
-                }
-
-                foreach (var addr in nic.GetIPProperties().UnicastAddresses)
-                {
-                    if (addr.Address.AddressFamily == AddressFamily.InterNetwork
-                        && !System.Net.IPAddress.IsLoopback(addr.Address))
-                    {
-                        return addr.Address.ToString();
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // Honesty: fall back to loopback for pairing URL in constrained environments.
-        }
-
-        return null;
-    }
 
     private void OnPlatformChanged()
     {

@@ -9,8 +9,7 @@ public sealed class PhonePairingSession
     public const string WindowsMobileDevicesSettingsUri = "ms-settings:mobile-devices";
 
     public const string DefaultIngestHonesty =
-        "Browser pairing page and reconnect copy are live; WebRTC phone-frame ingest is partial "
-        + "until a trusted local HTTPS soak proves the feed on hardware. "
+        "Wi-Fi browser pairing is not wired yet — no QR listener or WebRTC ingest is running. "
         + "Android USB webcam mode and Windows connected camera still work as normal cameras when Windows lists them. "
         + "Remote control is Milestone 5.4 — not this path.";
 
@@ -19,7 +18,7 @@ public sealed class PhonePairingSession
         PairingCode = pairingCode;
         PairingUrl = pairingUrl;
         State = PhonePairingState.ShowingQr;
-        StatusLine = "Scan the QR code on your phone — nothing to install.";
+        StatusLine = "Wi-Fi browser pairing is not wired yet — use USB webcam mode or Phone Link.";
         QualityLabel = "Phone · best the phone reports";
         IngestHonestyNote = DefaultIngestHonesty;
     }
