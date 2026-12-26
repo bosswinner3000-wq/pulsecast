@@ -101,6 +101,37 @@ public static class OutputDestination
 
     public static bool IsRecordOnly(string? destination) =>
         string.Equals(destination?.Trim(), RecordToThisPc, StringComparison.Ordinal);
+
+    public static string ToPlatform(string? destination) =>
+        destination?.Trim() switch
+        {
+            Twitch => StreamingPlatform.Twitch,
+            YouTube => StreamingPlatform.YouTube,
+            LocalTest => StreamingPlatform.LocalTest,
+            _ => StreamingPlatform.Custom
+        };
+
+    public static string FromPlatform(string? platform, string? serverUrl)
+    {
+        var inferred = InferFromServerUrl(serverUrl);
+        if (inferred is CustomSrt or CustomWhip)
+        {
+            return inferred;
+        }
+
+        if (string.IsNullOrWhiteSpace(platform))
+        {
+            return inferred;
+        }
+
+        return platform.Trim() switch
+        {
+            StreamingPlatform.Twitch => Twitch,
+            StreamingPlatform.YouTube => YouTube,
+            StreamingPlatform.LocalTest => LocalTest,
+            _ => CustomRtmp
+        };
+    }
 }
 
 public enum OutputProtocol

@@ -8,14 +8,18 @@ namespace PulseCast.App.Capture;
 public sealed class VerticalCanvas
 {
     public const string DualDestinationHonesty =
-        "Portrait preview/record path only — dual destination to a second platform waits on Milestone 5.2.";
+        "Portrait preview only — dual destination to a second platform is not wired yet (Milestone 5.2).";
 
     public const string RecordingHonesty =
-        "Save a copy records the landscape canvas beside Go live. A separate vertical recording waits on dual-output (Milestone 5.2).";
+        "Portrait preview only — vertical recording is not wired yet. Save a copy still records the landscape canvas.";
 
     private readonly Dictionary<string, VerticalLayerPlacement> _placements = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private int _enabled;
+    private float _cropLeft;
+    private float _cropTop;
+    private float _cropRight;
+    private float _cropBottom;
 
     public VerticalCanvas(int width = 1080, int height = 1920)
     {
@@ -37,10 +41,25 @@ public sealed class VerticalCanvas
     public int Height { get; }
 
     /// <summary>Normalized crop of the landscape base before portrait fit.</summary>
-    public float CropLeft { get; private set; }
-    public float CropTop { get; private set; }
-    public float CropRight { get; private set; }
-    public float CropBottom { get; private set; }
+    public float CropLeft
+    {
+        get { lock (_gate) { return _cropLeft; } }
+    }
+
+    public float CropTop
+    {
+        get { lock (_gate) { return _cropTop; } }
+    }
+
+    public float CropRight
+    {
+        get { lock (_gate) { return _cropRight; } }
+    }
+
+    public float CropBottom
+    {
+        get { lock (_gate) { return _cropBottom; } }
+    }
 
     public bool Enabled
     {
@@ -52,12 +71,28 @@ public sealed class VerticalCanvas
 
     public void SetCrop(float left, float top, float right, float bottom)
     {
-        CropLeft = left;
-        CropTop = top;
-        CropRight = right;
-        CropBottom = bottom;
-        ClampCrop();
+        lock (_gate)
+        {
+            _cropLeft = left;
+            _cropTop = top;
+            _cropRight = right;
+            _cropBottom = bottom;
+            ClampCrop_NoLock();
+        }
+
         Changed?.Invoke();
+    }
+
+    /// <summary>Snapshot crop insets for the capture pump so UI writes cannot tear a compose.</summary>
+    public void CopyCrop(out float left, out float top, out float right, out float bottom)
+    {
+        lock (_gate)
+        {
+            left = _cropLeft;
+            top = _cropTop;
+            right = _cropRight;
+            bottom = _cropBottom;
+        }
     }
 
     public VerticalLayerPlacement EnsurePlacement(PreviewLayer layer)
@@ -108,26 +143,49 @@ public sealed class VerticalCanvas
         Changed?.Invoke();
     }
 
-    public void NotifyMutated() => Changed?.Invoke();
-
-    private void ClampCrop()
+    public void PrunePlacements(IEnumerable<string> liveLayerIds)
     {
-        CropLeft = Math.Clamp(CropLeft, 0f, 0.9f);
-        CropTop = Math.Clamp(CropTop, 0f, 0.9f);
-        CropRight = Math.Clamp(CropRight, 0f, 0.9f);
-        CropBottom = Math.Clamp(CropBottom, 0f, 0.9f);
-        if (CropLeft + CropRight >= 0.95f)
+        ArgumentNullException.ThrowIfNull(liveLayerIds);
+        var live = liveLayerIds as HashSet<string> ?? new HashSet<string>(liveLayerIds, StringComparer.Ordinal);
+        var removed = false;
+        lock (_gate)
         {
-            var scale = 0.94f / (CropLeft + CropRight);
-            CropLeft *= scale;
-            CropRight *= scale;
+            foreach (var id in _placements.Keys.ToArray())
+            {
+                if (!live.Contains(id))
+                {
+                    _placements.Remove(id);
+                    removed = true;
+                }
+            }
         }
 
-        if (CropTop + CropBottom >= 0.95f)
+        if (removed)
         {
-            var scale = 0.94f / (CropTop + CropBottom);
-            CropTop *= scale;
-            CropBottom *= scale;
+            Changed?.Invoke();
+        }
+    }
+
+    public void NotifyMutated() => Changed?.Invoke();
+
+    private void ClampCrop_NoLock()
+    {
+        _cropLeft = Math.Clamp(_cropLeft, 0f, 0.9f);
+        _cropTop = Math.Clamp(_cropTop, 0f, 0.9f);
+        _cropRight = Math.Clamp(_cropRight, 0f, 0.9f);
+        _cropBottom = Math.Clamp(_cropBottom, 0f, 0.9f);
+        if (_cropLeft + _cropRight >= 0.95f)
+        {
+            var scale = 0.94f / (_cropLeft + _cropRight);
+            _cropLeft *= scale;
+            _cropRight *= scale;
+        }
+
+        if (_cropTop + _cropBottom >= 0.95f)
+        {
+            var scale = 0.94f / (_cropTop + _cropBottom);
+            _cropTop *= scale;
+            _cropBottom *= scale;
         }
     }
 }

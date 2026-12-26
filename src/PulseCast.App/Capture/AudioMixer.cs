@@ -27,10 +27,16 @@ public sealed class AudioMixer
         "Mic and desktop only for now — multi-source audio routing comes later.";
 
     /// <summary>
-    /// Monitoring is an optional per-source mark; live speaker playback evidence is Dev-owned.
+    /// Monitor checkboxes store a per-source mark only. Headphone/speaker playback is not wired.
     /// </summary>
     public string MonitoringHonesty { get; } =
-        "Monitoring is optional and off until asked; local listen playback soak is separate evidence.";
+        "Monitor is a per-source mark only — headphone and speaker playback is not wired yet, so checking Monitor does not play audio locally.";
+
+    /// <summary>
+    /// Meters show processed mix peaks from the capture session, not a simulated hardware loopback.
+    /// </summary>
+    public string MeterHonesty { get; } =
+        "Level meters stay at zero until a capture session is processing mic or desktop audio, and drop back to zero when chunks stop arriving.";
 
     /// <summary>
     /// Honest limit: built-in filters + sync compensation only — no deep VST rack.
@@ -38,6 +44,13 @@ public sealed class AudioMixer
     /// </summary>
     public string DeepVstHonesty { get; } =
         "No deep VST rack — built-in Reduce noise / EQ / Compressor with delay compensation only. OBS stays ahead on plugin chains.";
+
+    /// <summary>
+    /// Sync status is measured-only. Live A/V drift is not probed into this strip.
+    /// Manual offset is a delay line, not a hardware clock sync.
+    /// </summary>
+    public string SyncHonesty { get; } =
+        "Sync status stays at Not measured yet until a measured skew value is supplied; this strip does not invent live drift from filter delay or hardware clocks. Manual offset can only delay a source; a negative offset pulls earlier only against existing compensation delay. Filter compensation uses declared built-in budgets, not a measured VST look-ahead.";
 
     public AudioMixerChannel Get(AudioMixerChannelId id) => id switch
     {
@@ -47,24 +60,32 @@ public sealed class AudioMixer
     };
 
     /// <summary>
-    /// Output delay (ms) for a channel: filter-max compensation so a filtered mic is not late,
-    /// plus that channel's manual Advanced offset.
+    /// Pair-path output delay (ms): delay only the earlier channel by the declared
+    /// filter-budget difference, plus that channel's manual Advanced offset.
+    /// Built-in filter latencies are declared budgets, not measured look-ahead.
     /// </summary>
     public double ComputeOutputDelayMs(AudioMixerChannelId id)
     {
         var channel = Get(id);
         var peer = id == AudioMixerChannelId.Microphone ? Desktop : Microphone;
-        var filterMax = Math.Max(channel.ReportedFilterDelayMs, peer.ReportedFilterDelayMs);
-        return Math.Max(0, filterMax + channel.ManualSyncOffsetMs);
+        var compensation = Math.Max(0, peer.ReportedFilterDelayMs - channel.ReportedFilterDelayMs);
+        return ClampDelayMs(compensation + channel.ManualSyncOffsetMs);
     }
+
+    /// <summary>
+    /// Solo-path output delay (ms): only this channel's manual offset.
+    /// A missing peer's filter budget is not applied.
+    /// </summary>
+    public double ComputeSoloDelayMs(AudioMixerChannelId id)
+        => ClampDelayMs(Get(id).ManualSyncOffsetMs);
 
     /// <summary>Process one channel's s16 stereo buffer (mute / level / filters) and update its meter.</summary>
     public void ProcessChannel(AudioMixerChannelId id, Span<byte> pcmS16Stereo)
         => Get(id).ProcessS16Stereo(pcmS16Stereo);
 
     /// <summary>
-    /// Process both channels, then apply sync compensation delay lines so filter delay
-    /// does not leave the filtered mic late relative to desktop.
+    /// Process both channels, then delay only the earlier source by the declared
+    /// filter-budget difference so a filtered mic is not late relative to desktop.
     /// </summary>
     public void ProcessAlignedPair(Span<byte> microphonePcm, Span<byte> desktopPcm)
     {
@@ -73,12 +94,12 @@ public sealed class AudioMixer
         ApplySyncDelays(microphonePcm, desktopPcm);
     }
 
-    /// <summary>Process a single active channel and apply its sync delay.</summary>
+    /// <summary>Process a single active channel and apply only its manual offset delay.</summary>
     public void ProcessAlignedSolo(AudioMixerChannelId id, Span<byte> pcmS16Stereo)
     {
         ProcessChannel(id, pcmS16Stereo);
         var delay = GetDelayBuffer(id);
-        delay.SetDelayMs(ComputeOutputDelayMs(id));
+        delay.SetDelayMs(ComputeSoloDelayMs(id));
         delay.Process(pcmS16Stereo);
     }
 
@@ -105,4 +126,14 @@ public sealed class AudioMixer
         AudioMixerChannelId.Desktop => _desktopDelay,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
+
+    private static double ClampDelayMs(double delayMs)
+    {
+        if (!double.IsFinite(delayMs))
+        {
+            return 0;
+        }
+
+        return Math.Clamp(delayMs, 0, AudioDelayBuffer.MaxDelayMs);
+    }
 }

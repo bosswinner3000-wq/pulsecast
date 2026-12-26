@@ -13,12 +13,15 @@ public static class StreamConfigValidator
 
     public const int MinBitrateKbps = 500;
     public const int MaxBitrateKbps = 50000;
+    public const int MinSrtPassphraseLength = 10;
+    public const int MaxSrtPassphraseLength = 79;
+    public const int MaxWhipTokenLength = 4096;
 
     public static bool TryValidate(StreamConfig config, [NotNullWhen(false)] out string? error)
     {
         if (config.IsRecordOnly || config.RecordLocally)
         {
-            error = ValidateLocalRecordingPath(config);
+            error = ValidateRecording(config);
             if (error is not null) return false;
         }
 
@@ -53,7 +56,13 @@ public static class StreamConfigValidator
             // Bearer token is optional for open WHIP endpoints; whitespace-only is still invalid.
             if (config.StreamKey.Length > 0 && config.StreamKey != config.StreamKey.Trim())
             {
-                error = "Stream Key must not include leading or trailing whitespace.";
+                error = "WHIP token must not include leading or trailing whitespace.";
+                return false;
+            }
+
+            if (config.StreamKey.Length > MaxWhipTokenLength)
+            {
+                error = $"WHIP token must be at most {MaxWhipTokenLength} characters.";
                 return false;
             }
         }
@@ -62,10 +71,13 @@ public static class StreamConfigValidator
         if (error is not null) return false;
 
         error = ValidateBitrate(config.BitrateKbps);
+        if (error is not null) return false;
+
+        error = ValidateRecording(config);
         return error is null;
     }
 
-    public static string? ValidateLocalRecordingPath(StreamConfig config)
+    public static string? ValidateRecording(StreamConfig config)
     {
         if (!config.RecordLocally && !config.IsRecordOnly)
         {
@@ -74,12 +86,18 @@ public static class StreamConfigValidator
 
         if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
         {
-            return "Save a copy needs a recording path.";
+            return "Local recording path is required when Save a copy is on.";
         }
 
         if (config.LocalRecordingPath != config.LocalRecordingPath.Trim())
         {
-            return "Recording path must not include leading or trailing whitespace.";
+            return "Local recording path must not include leading or trailing whitespace.";
+        }
+
+        var invalid = Path.GetInvalidPathChars();
+        if (config.LocalRecordingPath.IndexOfAny(invalid) >= 0)
+        {
+            return "Local recording path contains invalid characters.";
         }
 
         var extension = Path.GetExtension(config.LocalRecordingPath);
@@ -131,14 +149,33 @@ public static class StreamConfigValidator
             return DestinationHostMessage(protocol);
         }
 
-        if (uri.UserInfo.Length > 0 && protocol == OutputProtocol.Rtmp)
+        if (uri.UserInfo.Length > 0)
         {
-            return "RTMP / RTMPS URL must not include userinfo credentials.";
+            return protocol switch
+            {
+                OutputProtocol.Srt => "SRT URL must not include userinfo credentials.",
+                OutputProtocol.Whip => "WHIP URL must not include userinfo credentials.",
+                _ => "RTMP / RTMPS URL must not include userinfo credentials."
+            };
         }
 
-        if (!string.IsNullOrEmpty(uri.Fragment) && protocol == OutputProtocol.Rtmp)
+        if (!string.IsNullOrEmpty(uri.Fragment))
         {
-            return "RTMP / RTMPS URL must not include a fragment.";
+            return protocol switch
+            {
+                OutputProtocol.Srt => "SRT URL must not include a fragment.",
+                OutputProtocol.Whip => "WHIP URL must not include a fragment.",
+                _ => "RTMP / RTMPS URL must not include a fragment."
+            };
+        }
+
+        if (protocol == OutputProtocol.Srt)
+        {
+            var passphraseError = ValidateSrtPassphraseQuery(uri);
+            if (passphraseError is not null)
+            {
+                return passphraseError;
+            }
         }
 
         if (uri.IsDefaultPort)
@@ -221,6 +258,32 @@ public static class StreamConfigValidator
         var basePath = rtmpBuilder.Path.TrimEnd('/');
         rtmpBuilder.Path = string.IsNullOrEmpty(basePath) ? "/" + escapedKey : basePath + "/" + escapedKey;
         return rtmpBuilder.Uri.AbsoluteUri;
+    }
+
+    private static string? ValidateSrtPassphraseQuery(Uri uri)
+    {
+        if (string.IsNullOrEmpty(uri.Query))
+        {
+            return null;
+        }
+
+        foreach (var pair in TrimQuery(uri.Query).Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var name = eq >= 0 ? pair[..eq] : pair;
+            if (!string.Equals(Uri.UnescapeDataString(name), "passphrase", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var value = eq >= 0 ? Uri.UnescapeDataString(pair[(eq + 1)..]) : string.Empty;
+            if (value.Length is < MinSrtPassphraseLength or > MaxSrtPassphraseLength)
+            {
+                return $"SRT passphrase must be between {MinSrtPassphraseLength} and {MaxSrtPassphraseLength} characters.";
+            }
+        }
+
+        return null;
     }
 
     private static string TrimQuery(string query) => query.StartsWith('?') ? query[1..] : query;

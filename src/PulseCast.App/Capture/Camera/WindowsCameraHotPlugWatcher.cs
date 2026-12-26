@@ -24,17 +24,29 @@ public sealed class WindowsCameraHotPlugWatcher : ICameraHotPlugWatcher
 
         try
         {
-            _watcher = Windows.Devices.Enumeration.DeviceInformation.CreateWatcher(
-                Windows.Devices.Enumeration.DeviceClass.VideoCapture);
-            _watcher.Added += (_, _) => DevicesChanged?.Invoke();
-            _watcher.Removed += (_, _) => DevicesChanged?.Invoke();
-            _watcher.Updated += (_, _) => DevicesChanged?.Invoke();
-            _watcher.EnumerationCompleted += (_, _) => DevicesChanged?.Invoke();
-            _watcher.Start();
+            var start = Task.Run(() =>
+            {
+                var watcher = Windows.Devices.Enumeration.DeviceInformation.CreateWatcher(
+                    Windows.Devices.Enumeration.DeviceClass.VideoCapture);
+                watcher.Added += (_, _) => DevicesChanged?.Invoke();
+                watcher.Removed += (_, _) => DevicesChanged?.Invoke();
+                watcher.Updated += (_, _) => DevicesChanged?.Invoke();
+                watcher.EnumerationCompleted += (_, _) => DevicesChanged?.Invoke();
+                watcher.Start();
+                return watcher;
+            });
+            if (!start.Wait(TimeSpan.FromSeconds(3)))
+            {
+                _watcher = null;
+                return;
+            }
+
+            _watcher = start.GetAwaiter().GetResult();
         }
         catch (Exception ex) when (ex is TypeLoadException or NotSupportedException or MissingMethodException
                                        or InvalidOperationException or UnauthorizedAccessException
-                                       or System.Runtime.InteropServices.COMException)
+                                       or System.Runtime.InteropServices.COMException
+                                       or AggregateException)
         {
             _watcher = null;
         }
@@ -54,19 +66,26 @@ public sealed class WindowsCameraHotPlugWatcher : ICameraHotPlugWatcher
             return;
         }
 
-        try
-        {
-            if (_watcher.Status is Windows.Devices.Enumeration.DeviceWatcherStatus.Started
-                or Windows.Devices.Enumeration.DeviceWatcherStatus.EnumerationCompleted)
-            {
-                _watcher.Stop();
-            }
-        }
-        catch
-        {
-            // ignore shutdown races
-        }
-
+        var watcher = _watcher;
         _watcher = null;
+        // DeviceWatcher.Stop() can block under parallel CI load. Bound the wait so
+        // testhost Dispose cannot pin the process past the hang timeout.
+        var stop = Task.Run(() =>
+        {
+            try
+            {
+                if (watcher.Status is Windows.Devices.Enumeration.DeviceWatcherStatus.Started
+                    or Windows.Devices.Enumeration.DeviceWatcherStatus.EnumerationCompleted
+                    or Windows.Devices.Enumeration.DeviceWatcherStatus.Stopping)
+                {
+                    watcher.Stop();
+                }
+            }
+            catch
+            {
+                // ignore shutdown races
+            }
+        });
+        stop.Wait(TimeSpan.FromSeconds(2));
     }
 }
