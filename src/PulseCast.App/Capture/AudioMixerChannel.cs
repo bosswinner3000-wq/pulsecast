@@ -2,11 +2,18 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// One plain mixer strip channel: level, mute, optional monitoring, and filters off until asked.
+/// Control flags are written from the UI thread and read on the mix thread.
 /// </summary>
 public sealed class AudioMixerChannel
 {
+    private readonly object _gate = new();
     private float _level = 1f;
     private float _peak;
+    private int _muted;
+    private int _monitoring;
+    private int _noiseReduction;
+    private int _eq;
+    private int _compressor;
     private float _gateEnvelope;
     private float _eqLowState;
     private float _eqHighState;
@@ -21,37 +28,76 @@ public sealed class AudioMixerChannel
     public AudioMixerChannelId Id { get; }
     public string PlainName { get; }
 
-    /// <summary>Linear gain 0..1. Default 1 (full).</summary>
+    /// <summary>Linear gain 0..1. Default 1 (full). Non-finite values clamp to 0.</summary>
     public float Level
     {
-        get => _level;
-        set => _level = Math.Clamp(value, 0f, 1f);
+        get
+        {
+            lock (_gate)
+            {
+                return _level;
+            }
+        }
+        set
+        {
+            var clamped = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f;
+            lock (_gate)
+            {
+                _level = clamped;
+            }
+        }
     }
 
-    public bool IsMuted { get; set; }
+    public bool IsMuted
+    {
+        get => Volatile.Read(ref _muted) != 0;
+        set => Volatile.Write(ref _muted, value ? 1 : 0);
+    }
 
-    /// <summary>Optional local listen mark — off until the user asks.</summary>
-    public bool MonitoringEnabled { get; set; }
+    /// <summary>
+    /// Optional local-listen mark — off until the user asks.
+    /// Checking this does not start headphone or speaker playback in this build.
+    /// </summary>
+    public bool MonitoringEnabled
+    {
+        get => Volatile.Read(ref _monitoring) != 0;
+        set => Volatile.Write(ref _monitoring, value ? 1 : 0);
+    }
 
     /// <summary>Plain "Reduce noise" — soft gate; off until asked.</summary>
-    public bool NoiseReductionEnabled { get; set; }
+    public bool NoiseReductionEnabled
+    {
+        get => Volatile.Read(ref _noiseReduction) != 0;
+        set => Volatile.Write(ref _noiseReduction, value ? 1 : 0);
+    }
 
     /// <summary>Gentle presence EQ; off until asked.</summary>
-    public bool EqEnabled { get; set; }
+    public bool EqEnabled
+    {
+        get => Volatile.Read(ref _eq) != 0;
+        set => Volatile.Write(ref _eq, value ? 1 : 0);
+    }
 
     /// <summary>Peak compressor; off until asked.</summary>
-    public bool CompressorEnabled { get; set; }
+    public bool CompressorEnabled
+    {
+        get => Volatile.Read(ref _compressor) != 0;
+        set => Volatile.Write(ref _compressor, value ? 1 : 0);
+    }
 
     /// <summary>Recent peak meter 0..1 (post-process).</summary>
     public float PeakLevel => Volatile.Read(ref _peak);
 
     internal void ResetMeter()
     {
-        Volatile.Write(ref _peak, 0f);
-        _gateEnvelope = 0f;
-        _eqLowState = 0f;
-        _eqHighState = 0f;
-        _compEnvelope = 0f;
+        lock (_gate)
+        {
+            Volatile.Write(ref _peak, 0f);
+            _gateEnvelope = 0f;
+            _eqLowState = 0f;
+            _eqHighState = 0f;
+            _compEnvelope = 0f;
+        }
     }
 
     /// <summary>Applies mute, level, and enabled filters in-place on s16 interleaved stereo PCM.</summary>
@@ -63,41 +109,53 @@ public sealed class AudioMixerChannel
         }
 
         var length = pcm.Length - (pcm.Length % 2);
-        if (IsMuted || Level <= 0f)
+        var muted = IsMuted;
+        float gain;
+        var noise = NoiseReductionEnabled;
+        var eq = EqEnabled;
+        var compressor = CompressorEnabled;
+        lock (_gate)
+        {
+            gain = _level;
+        }
+
+        if (muted || gain <= 0f)
         {
             pcm[..length].Clear();
             Volatile.Write(ref _peak, 0f);
             return;
         }
 
-        var gain = Level;
         var peak = 0f;
 
-        for (var i = 0; i < length; i += 2)
+        lock (_gate)
         {
-            var sample = BitConverter.ToInt16(pcm.Slice(i, 2));
-            var x = sample / 32768f;
-
-            if (NoiseReductionEnabled)
+            for (var i = 0; i < length; i += 2)
             {
-                x = ApplyNoiseGate(x);
-            }
+                var sample = BitConverter.ToInt16(pcm.Slice(i, 2));
+                var x = sample / 32768f;
 
-            if (EqEnabled)
-            {
-                x = ApplyEq(x);
-            }
+                if (noise)
+                {
+                    x = ApplyNoiseGate(x);
+                }
 
-            if (CompressorEnabled)
-            {
-                x = ApplyCompressor(x);
-            }
+                if (eq)
+                {
+                    x = ApplyEq(x);
+                }
 
-            x *= gain;
-            x = Math.Clamp(x, -1f, 1f);
-            peak = Math.Max(peak, Math.Abs(x));
-            var y = (short)Math.Clamp((int)Math.Round(x * 32767f), short.MinValue, short.MaxValue);
-            BitConverter.TryWriteBytes(pcm.Slice(i, 2), y);
+                if (compressor)
+                {
+                    x = ApplyCompressor(x);
+                }
+
+                x *= gain;
+                x = Math.Clamp(x, -1f, 1f);
+                peak = Math.Max(peak, Math.Abs(x));
+                var y = (short)Math.Clamp((int)Math.Round(x * 32767f), short.MinValue, short.MaxValue);
+                BitConverter.TryWriteBytes(pcm.Slice(i, 2), y);
+            }
         }
 
         Volatile.Write(ref _peak, peak);

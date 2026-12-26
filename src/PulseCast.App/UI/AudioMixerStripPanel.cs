@@ -85,7 +85,7 @@ public sealed class AudioMixerStripPanel : Panel
         _honestyLabel.AutoSize = true;
         _honestyLabel.Tag = "muted";
         _honestyLabel.Margin = new Padding(0, 4, 0, 0);
-        _honestyLabel.Text = _mixer.MultiSourceRoutingHonesty + " " + _mixer.MonitoringHonesty;
+        _honestyLabel.Text = _mixer.MultiSourceRoutingHonesty + " " + _mixer.MonitoringHonesty + " " + _mixer.MeterHonesty;
 
         layout.Controls.Add(_titleLabel, 0, 0);
         layout.Controls.Add(_micRow.Root, 0, 1);
@@ -165,7 +165,7 @@ public sealed class AudioMixerStripPanel : Panel
             _levelBar.TickStyle = TickStyle.None;
             _levelBar.Value = (int)Math.Round(channel.Level * 100);
             _levelBar.AccessibleName = channel.PlainName + " level";
-            _levelBar.AccessibleDescription = "Volume level for " + channel.PlainName;
+            _levelBar.AccessibleDescription = "Volume level for " + channel.PlainName + " from 0 to 100 percent.";
             _levelBar.ValueChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -188,7 +188,8 @@ public sealed class AudioMixerStripPanel : Panel
             _monitorBox.AutoSize = true;
             _monitorBox.Dock = DockStyle.Fill;
             _monitorBox.AccessibleName = "Monitor " + channel.PlainName;
-            _monitorBox.AccessibleDescription = "Optional local listen — off until asked.";
+            _monitorBox.AccessibleDescription =
+                "Marks " + channel.PlainName + " for local listen. Headphone and speaker playback is not wired yet.";
             _monitorBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -207,6 +208,8 @@ public sealed class AudioMixerStripPanel : Panel
             _meter.Maximum = 100;
             _meter.Style = ProgressBarStyle.Continuous;
             _meter.AccessibleName = channel.PlainName + " level meter";
+            _meter.AccessibleDescription =
+                channel.PlainName + " peak meter. Stays at zero until capture is processing audio.";
 
             var filters = new FlowLayoutPanel
             {
