@@ -45,6 +45,13 @@ public sealed class AudioMixer
     public string DeepVstHonesty { get; } =
         "No deep VST rack — built-in Reduce noise / EQ / Compressor with delay compensation only. OBS stays ahead on plugin chains.";
 
+    /// <summary>
+    /// Sync status is measured-only. Live A/V drift is not probed into this strip.
+    /// Manual offset is a delay line, not a hardware clock sync.
+    /// </summary>
+    public string SyncHonesty { get; } =
+        "Sync status stays at Not measured yet until a measured skew value is supplied; this strip does not invent live drift from filter delay or hardware clocks. Manual offset can only delay a source; a negative offset pulls earlier only against existing compensation delay. Filter compensation uses declared built-in budgets, not a measured VST look-ahead.";
+
     public AudioMixerChannel Get(AudioMixerChannelId id) => id switch
     {
         AudioMixerChannelId.Microphone => Microphone,
@@ -61,7 +68,13 @@ public sealed class AudioMixer
         var channel = Get(id);
         var peer = id == AudioMixerChannelId.Microphone ? Desktop : Microphone;
         var filterMax = Math.Max(channel.ReportedFilterDelayMs, peer.ReportedFilterDelayMs);
-        return Math.Max(0, filterMax + channel.ManualSyncOffsetMs);
+        var delay = filterMax + channel.ManualSyncOffsetMs;
+        if (!double.IsFinite(delay))
+        {
+            return 0;
+        }
+
+        return Math.Clamp(delay, 0, AudioDelayBuffer.MaxDelayMs);
     }
 
     /// <summary>Process one channel's s16 stereo buffer (mute / level / filters) and update its meter.</summary>

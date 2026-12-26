@@ -71,6 +71,12 @@ public class AudioSyncTests
         Assert.Equal(AudioMixerChannel.MaxManualSyncOffsetMs, ch.ManualSyncOffsetMs);
         ch.ManualSyncOffsetMs = -9999;
         Assert.Equal(AudioMixerChannel.MinManualSyncOffsetMs, ch.ManualSyncOffsetMs);
+        ch.ManualSyncOffsetMs = double.NaN;
+        Assert.Equal(0, ch.ManualSyncOffsetMs);
+        ch.ManualSyncOffsetMs = double.PositiveInfinity;
+        Assert.Equal(0, ch.ManualSyncOffsetMs);
+        ch.ManualSyncOffsetMs = double.NegativeInfinity;
+        Assert.Equal(0, ch.ManualSyncOffsetMs);
     }
 
     [Fact]
@@ -89,6 +95,11 @@ public class AudioSyncTests
         Assert.Equal("Mic about 25 ms early", ch.SyncStatusPlain);
 
         ch.SetMeasuredSkewMs(null);
+        Assert.Equal("Not measured yet", ch.SyncStatusPlain);
+
+        ch.SetMeasuredSkewMs(double.NaN);
+        Assert.Equal("Not measured yet", ch.SyncStatusPlain);
+        ch.SetMeasuredSkewMs(double.PositiveInfinity);
         Assert.Equal("Not measured yet", ch.SyncStatusPlain);
     }
 
@@ -119,6 +130,51 @@ public class AudioSyncTests
     }
 
     [Fact]
+    public void DelayBuffer_NonFiniteOrHugeDelay_ClampsSafely()
+    {
+        var buffer = new AudioDelayBuffer();
+        buffer.SetDelayMs(double.NaN);
+        Assert.Equal(0, buffer.DelayMs);
+        buffer.SetDelayMs(double.PositiveInfinity);
+        Assert.Equal(0, buffer.DelayMs);
+        buffer.SetDelayMs(-12);
+        Assert.Equal(0, buffer.DelayMs);
+        buffer.SetDelayMs(9_999);
+        Assert.Equal(AudioDelayBuffer.MaxDelayMs, buffer.DelayMs);
+    }
+
+    [Fact]
+    public void DelayBuffer_ConcurrentSetProcessReset_DoesNotThrow()
+    {
+        var buffer = new AudioDelayBuffer();
+        buffer.SetDelayMs(8);
+        var fault = 0;
+        Parallel.For(0, 200, i =>
+        {
+            try
+            {
+                if (i % 5 == 0)
+                {
+                    buffer.SetDelayMs(i % 17);
+                }
+
+                var pcm = ToneS16Stereo(1200, CaptureSession.MixQuantumBytes / 4);
+                buffer.Process(pcm);
+                if (i % 11 == 0)
+                {
+                    buffer.Reset();
+                }
+            }
+            catch
+            {
+                Interlocked.Increment(ref fault);
+            }
+        });
+
+        Assert.Equal(0, fault);
+    }
+
+    [Fact]
     public void Mixer_ProcessAlignedPair_AppliesCompensationDelay()
     {
         var mixer = new AudioMixer();
@@ -135,24 +191,192 @@ public class AudioSyncTests
         Assert.True(AllZero(mic));
         Assert.True(AllZero(desk));
         Assert.Contains("VST", mixer.DeepVstHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Not measured yet", mixer.SyncHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("delay", mixer.SyncHonesty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ProcessAlignedPair_PositiveManualOffset_DelaysThatSource()
+    {
+        var mixer = new AudioMixer();
+        mixer.Microphone.ManualSyncOffsetMs = 10;
+        Assert.Equal(10, mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone));
+        Assert.Equal(0, mixer.ComputeOutputDelayMs(AudioMixerChannelId.Desktop));
+
+        var mic = ToneS16Stereo(3000, CaptureSession.MixQuantumBytes / 4);
+        var desk = ToneS16Stereo(4000, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedPair(mic, desk);
+
+        Assert.True(AllZero(mic));
+        Assert.Equal(4000, BitConverter.ToInt16(desk, 0));
+
+        var mic2 = ToneS16Stereo(3500, CaptureSession.MixQuantumBytes / 4);
+        var desk2 = ToneS16Stereo(4500, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedPair(mic2, desk2);
+        Assert.Equal(3000, BitConverter.ToInt16(mic2, 0));
+        Assert.Equal(4500, BitConverter.ToInt16(desk2, 0));
+    }
+
+    [Fact]
+    public void ProcessAlignedPair_NegativeOffset_WithoutCompensation_DoesNotAdvance()
+    {
+        var mixer = new AudioMixer();
+        mixer.Microphone.ManualSyncOffsetMs = -40;
+        Assert.Equal(0, mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone));
+        Assert.Equal(0, mixer.ComputeOutputDelayMs(AudioMixerChannelId.Desktop));
+
+        var mic = ToneS16Stereo(2200, CaptureSession.MixQuantumBytes / 4);
+        var desk = ToneS16Stereo(3300, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedPair(mic, desk);
+
+        Assert.Equal(2200, BitConverter.ToInt16(mic, 0));
+        Assert.Equal(3300, BitConverter.ToInt16(desk, 0));
+    }
+
+    [Fact]
+    public void ProcessAlignedPair_Bypass_WhenFiltersAndOffsetAreOff()
+    {
+        var mixer = new AudioMixer();
+        var mic = ToneS16Stereo(1800, CaptureSession.MixQuantumBytes / 4);
+        var desk = ToneS16Stereo(1900, CaptureSession.MixQuantumBytes / 4);
+        var micCopy = mic.ToArray();
+        var deskCopy = desk.ToArray();
+        mixer.ProcessAlignedPair(mic, desk);
+        Assert.Equal(micCopy, mic);
+        Assert.Equal(deskCopy, desk);
+        Assert.Equal(0, mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone));
+    }
+
+    [Fact]
+    public void Filters_OnAlignedPath_ChangeSignal_AndBypassWhenOff()
+    {
+        var mixer = new AudioMixer();
+        var quiet = ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedPair(quiet, ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4));
+        Assert.Equal(40, BitConverter.ToInt16(quiet, 0));
+
+        mixer.Microphone.NoiseReductionEnabled = true;
+        var gated = ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4);
+        var desk = ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedPair(gated, desk);
+        // First quantum is delayed by the declared noise-reduction budget, so inspect
+        // a later quantum after the delay line fills.
+        var gated2 = ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4);
+        var desk2 = ToneS16Stereo(40, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedPair(gated2, desk2);
+        Assert.True(AllZero(gated2));
+    }
+
+    [Fact]
+    public void ResetMeters_ClearsDelayLine_WithoutLosingOffsetOrFilters()
+    {
+        var mixer = new AudioMixer();
+        mixer.Microphone.ManualSyncOffsetMs = 10;
+        mixer.Microphone.EqEnabled = true;
+        mixer.Desktop.CompressorEnabled = true;
+
+        var mic = ToneS16Stereo(2500, CaptureSession.MixQuantumBytes / 4);
+        var desk = ToneS16Stereo(2600, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedPair(mic, desk);
+        Assert.True(AllZero(mic));
+
+        mixer.ResetMeters();
+        Assert.Equal(10, mixer.Microphone.ManualSyncOffsetMs);
+        Assert.True(mixer.Microphone.EqEnabled);
+        Assert.True(mixer.Desktop.CompressorEnabled);
+        Assert.Equal(0f, mixer.Microphone.PeakLevel);
+
+        var micAfter = ToneS16Stereo(2500, CaptureSession.MixQuantumBytes / 4);
+        var deskAfter = ToneS16Stereo(2600, CaptureSession.MixQuantumBytes / 4);
+        mixer.ProcessAlignedPair(micAfter, deskAfter);
+        Assert.True(AllZero(micAfter));
     }
 
     [Fact]
     public async Task CaptureSession_AppliesSyncCompensation_DuringMix()
     {
         var mixer = new AudioMixer();
-        mixer.Microphone.CompressorEnabled = true;
+        mixer.Microphone.ManualSyncOffsetMs = 10;
+        await using var mic = new ContinuousToneSource(AudioEndpointRole.Microphone, amplitude: 2000);
+        await using var loop = new ContinuousToneSource(AudioEndpointRole.Loopback, amplitude: 2000);
         await using var session = new CaptureSession(
             video: null,
-            microphone: new FakeAudioSource(AudioEndpointRole.Microphone),
-            loopback: new FakeAudioSource(AudioEndpointRole.Loopback),
+            microphone: mic,
+            loopback: loop,
             mixer: mixer);
 
         await session.StartAsync();
-        await Task.Delay(80);
-        Assert.True(session.MixedAudioQueue.Count >= 0);
-        Assert.True(mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone) > 0);
+        await WaitForChunksAsync(mic, loop);
+        Assert.True(mixer.ComputeOutputDelayMs(AudioMixerChannelId.Microphone) >= 10);
+
+        // Startup can pad a missing peer with silence, and a 10 ms mic delay holds the
+        // first mic quantum. Observe a desktop-heavy quantum, then the filled mix.
+        var sawDesktopHeavy = false;
+        var sawFilledMix = false;
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < deadline && !(sawDesktopHeavy && sawFilledMix))
+        {
+            if (session.MixedAudioQueue.TryDequeue(out var sample) && sample is not null)
+            {
+                try
+                {
+                    var first = BitConverter.ToInt16(sample.Pcm.ToArray(), 0);
+                    if (Math.Abs(first - 2000) <= 10 || first == 0)
+                    {
+                        sawDesktopHeavy = true;
+                    }
+
+                    if (Math.Abs(first - 4000) <= 10)
+                    {
+                        sawFilledMix = true;
+                    }
+                }
+                finally
+                {
+                    sample.Dispose();
+                }
+            }
+            else
+            {
+                await Task.Delay(10);
+            }
+        }
+
+        Assert.True(sawDesktopHeavy, "Expected a mixed quantum before the mic delay line filled.");
+        Assert.True(sawFilledMix, "Expected mic+desktop mix after the 10 ms sync delay filled.");
         await session.StopAsync();
+        Assert.Equal(10, mixer.Microphone.ManualSyncOffsetMs);
+    }
+
+    [Fact]
+    public async Task CaptureSession_StopAndPrivacy_ResetDelayWithoutLosingUserSettings()
+    {
+        var mixer = new AudioMixer();
+        mixer.Microphone.NoiseReductionEnabled = true;
+        mixer.Microphone.ManualSyncOffsetMs = 12;
+        mixer.Desktop.Level = 0.5f;
+        await using var mic = new ContinuousToneSource(AudioEndpointRole.Microphone, amplitude: 3000);
+        await using var loop = new ContinuousToneSource(AudioEndpointRole.Loopback, amplitude: 3000);
+        await using var session = new CaptureSession(
+            video: null,
+            microphone: mic,
+            loopback: loop,
+            mixer: mixer);
+
+        await session.StartAsync();
+        await WaitForChunksAsync(mic, loop);
+        await DequeueFirstMixedAsync(session);
+
+        session.PrivacyOff();
+        Assert.True(mixer.Microphone.NoiseReductionEnabled);
+        Assert.Equal(12, mixer.Microphone.ManualSyncOffsetMs);
+        Assert.Equal(0.5f, mixer.Desktop.Level);
+        Assert.Equal(0f, mixer.Microphone.PeakLevel);
+
+        await session.StopAsync();
+        Assert.True(mixer.Microphone.NoiseReductionEnabled);
+        Assert.Equal(12, mixer.Microphone.ManualSyncOffsetMs);
+        Assert.Equal(0.5f, mixer.Desktop.Level);
     }
 
     private static byte[] ToneS16Stereo(short amplitude, int frames)
@@ -177,17 +401,69 @@ public class AudioSyncTests
         return true;
     }
 
-    private sealed class FakeAudioSource : IAudioCaptureSource
+    private static async Task WaitForChunksAsync(params ContinuousToneSource[] sources)
     {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (sources.All(source => source.ChunksEmitted > 0))
+            {
+                return;
+            }
+
+            await Task.Delay(10);
+        }
+
+        throw new TimeoutException("Tone sources emitted no chunks before the wait deadline.");
+    }
+
+    private static async Task<byte[]> DequeueFirstMixedAsync(CaptureSession session)
+        => await DequeueMixedMatchingAsync(session, firstSample: null);
+
+    private static async Task<byte[]> DequeueMixedMatchingAsync(CaptureSession session, short? firstSample)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (session.MixedAudioQueue.TryDequeue(out var sample) && sample is not null)
+            {
+                try
+                {
+                    var pcm = sample.Pcm.ToArray();
+                    if (firstSample is null
+                        || (pcm.Length >= 2 && Math.Abs(BitConverter.ToInt16(pcm, 0) - firstSample.Value) <= 10))
+                    {
+                        return pcm;
+                    }
+                }
+                finally
+                {
+                    sample.Dispose();
+                }
+            }
+
+            await Task.Delay(10);
+        }
+
+        throw new TimeoutException("Mixer produced no matching mixed audio quantum before the wait deadline.");
+    }
+
+    private sealed class ContinuousToneSource : IAudioCaptureSource
+    {
+        private readonly short _amplitude;
+        private CancellationTokenSource? _cts;
+        private Task? _loop;
         private int _generation;
 
-        public FakeAudioSource(AudioEndpointRole role)
+        public ContinuousToneSource(AudioEndpointRole role, short amplitude)
         {
             Endpoint = new AudioEndpointInfo("fake/" + role, role.ToString(), role, IsDefault: true);
+            _amplitude = amplitude;
         }
 
         public AudioEndpointInfo Endpoint { get; }
         public int Generation => Volatile.Read(ref _generation);
+        public int ChunksEmitted { get; private set; }
         public bool IsLost => false;
 #pragma warning disable CS0067
         public event Action? DeviceLost;
@@ -200,12 +476,55 @@ public class AudioSyncTests
             CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _generation);
-            var pcm = ToneS16Stereo(2000, CaptureSession.MixQuantumBytes / 4);
-            sink.TryEnqueue(new AudioChunkSample(48_000, 2, 16, 1, Generation, pcm, pcm.Length));
+            _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var token = _cts.Token;
+            var generation = Generation;
+            _loop = Task.Run(async () =>
+            {
+                long timestamp = 0;
+                while (!token.IsCancellationRequested)
+                {
+                    if (privacy.TryAdmit())
+                    {
+                        var pcm = ToneS16Stereo(_amplitude, CaptureSession.MixQuantumBytes / 4);
+                        sink.TryEnqueue(new AudioChunkSample(48_000, 2, 16, timestamp, generation, pcm, pcm.Length));
+                        ChunksEmitted++;
+                        timestamp += 100_000;
+                    }
+
+                    try
+                    {
+                        await Task.Delay(10, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
+            }, CancellationToken.None);
             return Task.CompletedTask;
         }
 
-        public Task StopAsync() => Task.CompletedTask;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public async Task StopAsync()
+        {
+            try { _cts?.Cancel(); } catch { /* ignore */ }
+            if (_loop is not null)
+            {
+                try
+                {
+                    await Task.WhenAny(_loop, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Bound shutdown so testhost dispose cannot hang.
+                }
+            }
+
+            _loop = null;
+            _cts?.Dispose();
+            _cts = null;
+        }
+
+        public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
     }
 }

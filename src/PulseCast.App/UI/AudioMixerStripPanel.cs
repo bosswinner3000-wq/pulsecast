@@ -93,7 +93,8 @@ public sealed class AudioMixerStripPanel : Panel
         _honestyLabel.Text = _mixer.MultiSourceRoutingHonesty
             + " " + _mixer.MonitoringHonesty
             + " " + _mixer.MeterHonesty
-            + " " + _mixer.DeepVstHonesty;
+            + " " + _mixer.DeepVstHonesty
+            + " " + _mixer.SyncHonesty;
 
         _advancedBox.Name = "audioMixerAdvancedCheckBox";
         _advancedBox.Text = "Advanced";
@@ -270,9 +271,12 @@ public sealed class AudioMixerStripPanel : Panel
 
             _syncStatusLabel.Name = namePrefix + "MixerSyncStatusLabel";
             _syncStatusLabel.AutoSize = true;
+            _syncStatusLabel.MaximumSize = new Size(360, 0);
             _syncStatusLabel.Tag = "muted";
             _syncStatusLabel.Margin = new Padding(0, 2, 0, 0);
             _syncStatusLabel.AccessibleName = channel.PlainName + " sync status";
+            _syncStatusLabel.AccessibleDescription =
+                channel.PlainName + " sync status. Stays at Not measured yet until a measured skew value is supplied; live A/V drift is not wired into this strip.";
             _syncStatusLabel.Text = channel.SyncStatusPlain;
 
             _meter.Name = namePrefix + "MixerMeter";
@@ -300,6 +304,8 @@ public sealed class AudioMixerStripPanel : Panel
             _noiseBox.Text = "Reduce noise";
             _noiseBox.AutoSize = true;
             _noiseBox.AccessibleName = "Reduce noise on " + channel.PlainName;
+            _noiseBox.AccessibleDescription =
+                "Built-in soft gate on the mix path for " + channel.PlainName + ". Off until asked.";
             _noiseBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -310,6 +316,8 @@ public sealed class AudioMixerStripPanel : Panel
             _eqBox.Text = "EQ";
             _eqBox.AutoSize = true;
             _eqBox.AccessibleName = "EQ on " + channel.PlainName;
+            _eqBox.AccessibleDescription =
+                "Built-in presence EQ on the mix path for " + channel.PlainName + ". Off until asked.";
             _eqBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -320,6 +328,8 @@ public sealed class AudioMixerStripPanel : Panel
             _compBox.Text = "Compressor";
             _compBox.AutoSize = true;
             _compBox.AccessibleName = "Compressor on " + channel.PlainName;
+            _compBox.AccessibleDescription =
+                "Built-in peak compressor on the mix path for " + channel.PlainName + ". Off until asked.";
             _compBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
@@ -349,9 +359,10 @@ public sealed class AudioMixerStripPanel : Panel
             AdvancedRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             AdvancedRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100F));
 
-            _offsetLabel.Text = channel.PlainName + " sync offset (ms)";
+            _offsetLabel.Text = channel.PlainName + " sync offset (ms, delay only)";
             _offsetLabel.Name = namePrefix + "MixerSyncOffsetLabel";
             _offsetLabel.AutoSize = true;
+            _offsetLabel.MaximumSize = new Size(360, 0);
             _offsetLabel.Dock = DockStyle.Fill;
             _offsetLabel.TextAlign = ContentAlignment.MiddleLeft;
             _offsetLabel.Tag = "muted";
@@ -364,7 +375,8 @@ public sealed class AudioMixerStripPanel : Panel
             _offsetBox.Dock = DockStyle.Fill;
             _offsetBox.Tag = "input";
             _offsetBox.AccessibleName = channel.PlainName + " manual sync offset";
-            _offsetBox.AccessibleDescription = "Manual sync offset in milliseconds. Positive makes this source later.";
+            _offsetBox.AccessibleDescription =
+                "Manual sync offset in milliseconds. Positive delays this source. Negative can only pull earlier when compensation delay is already applied. This is not hardware clock sync.";
             _offsetBox.ValueChanged += (_, _) =>
             {
                 if (_suppress) return;
