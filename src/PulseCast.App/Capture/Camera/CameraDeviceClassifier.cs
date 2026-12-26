@@ -1,6 +1,6 @@
 namespace PulseCast.App.Capture.Camera;
 
-/// <summary>Maps Windows-friendly names to webcam / capture card / virtual camera.</summary>
+/// <summary>Maps Windows-friendly names to webcam / capture card / virtual camera / phone.</summary>
 public static class CameraDeviceClassifier
 {
     public static CameraDeviceKind Classify(string plainName)
@@ -9,6 +9,21 @@ public static class CameraDeviceClassifier
         if (ContainsAny(name, "virtual", "obs virtual", "manycam", "snap camera", "mmhmm"))
         {
             return CameraDeviceKind.VirtualCamera;
+        }
+
+        // Milestone 3.3: USB Android webcam mode + Windows connected / Phone Link cameras.
+        if (ContainsAny(
+                name,
+                "android webcam",
+                "phone link",
+                "link to windows",
+                "connected camera",
+                "continuity camera")
+            || (ContainsAny(name, "pixel", "galaxy", "samsung")
+                && ContainsAny(name, "webcam", "phone", "camera"))
+            || (ContainsAny(name, "android") && ContainsAny(name, "webcam", "uvc")))
+        {
+            return CameraDeviceKind.Phone;
         }
 
         if (ContainsAny(

@@ -6,7 +6,7 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// CPU BGRA overlay pass after the base screen letterbox/crop/scale. Same canvas
-/// feeds the encode pipe and the honest preview. Camera / capture-card layers
+/// feeds the encode pipe and the honest preview. Camera / phone / capture-card layers
 /// blit live frames when a source is present, otherwise stub colors.
 /// </summary>
 public static class LayerOverlayCompositor
@@ -144,10 +144,8 @@ public static class LayerOverlayCompositor
 
         switch (layer.Kind)
         {
-            case PreviewLayerKind.PhoneStub:
-                BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, layer.StubB, layer.StubG, layer.StubR, opacity);
-                break;
             case PreviewLayerKind.CameraStub:
+            case PreviewLayerKind.PhoneStub:
             case PreviewLayerKind.CaptureCardStub:
             case PreviewLayerKind.VirtualCameraStub:
             case PreviewLayerKind.Image:

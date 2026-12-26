@@ -1,9 +1,11 @@
 namespace PulseCast.App.Capture.Camera;
 
-/// <summary>Plain device roles for Milestone 3.2 — webcam, UVC capture card, virtual cam.</summary>
+/// <summary>Plain device roles — webcam, UVC capture card, virtual cam, phone (3.3).</summary>
 public enum CameraDeviceKind
 {
     Webcam,
     CaptureCard,
-    VirtualCamera
+    VirtualCamera,
+    /// <summary>USB webcam mode or Windows connected / Phone Link camera.</summary>
+    Phone
 }

@@ -113,6 +113,37 @@ public class LayerOverlayCompositorTests
     }
 
     [Fact]
+    public void Apply_PhoneStub_BlitsLiveFrames_ThenStubAfterClear()
+    {
+        var canvas = Solid(8, 8, 1, 1, 1);
+        var graph = new PreviewLayerGraph();
+        var phone = graph.AddFromSource(SourceKind.YourPhone);
+        phone.X = 0f;
+        phone.Y = 0f;
+        phone.Width = 1f;
+        phone.Height = 1f;
+        phone.StubB = 70;
+        phone.StubG = 71;
+        phone.StubR = 72;
+        phone.SetSolidSource(8, 8, 11, 22, 33);
+
+        LayerOverlayCompositor.Apply(canvas, 8, 8, graph);
+        Assert.Equal(11, canvas[0]);
+        Assert.Equal(22, canvas[1]);
+        Assert.Equal(33, canvas[2]);
+        Assert.True(phone.HasLiveCapture);
+        Assert.False(phone.IsDeviceStub);
+
+        phone.ClearSource();
+        canvas = Solid(8, 8, 1, 1, 1);
+        LayerOverlayCompositor.Apply(canvas, 8, 8, graph);
+        Assert.Equal(70, canvas[0]);
+        Assert.Equal(71, canvas[1]);
+        Assert.Equal(72, canvas[2]);
+        Assert.True(phone.IsDeviceStub);
+    }
+
+    [Fact]
     public void Apply_HiddenLayer_DoesNotPaint()
     {
         var canvas = Solid(4, 4, 1, 2, 3);

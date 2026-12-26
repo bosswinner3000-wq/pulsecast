@@ -2,7 +2,7 @@ namespace PulseCast.App.Capture;
 
 /// <summary>
 /// Short add-source list with plain names. Camera / capture card / virtual cam
-/// use the live UVC device contract (3.2). Phone stays an honest stub until 3.3.
+/// use the live UVC device contract (3.2). Phone uses USB / Windows connected / browser pairing (3.3).
 /// </summary>
 public static class SourceCatalog
 {
@@ -38,6 +38,24 @@ public static class SourceCatalog
     public const string PhoneDeferredHonesty =
         "Your phone is deferred — placeholder only until phone-as-a-source (3.3).";
 
+    public const string PhoneLiveHonesty =
+        "Use my phone next to Your camera: USB webcam mode when the phone appears as a camera, "
+        + "Windows connected camera (Phone Link). "
+        + "Wi-Fi browser pairing is not wired yet — no QR code or local listener is running. "
+        + "Android webcam mode and Windows connected camera are not guaranteed on every phone; "
+        + "iPhone Continuity Camera is Mac-only. "
+        + "Preview capture is not active until frames arrive — a listed phone stays a placeholder until then. "
+        + "Remote control is Milestone 5.4 — not this path.";
+
+    public const string PhoneWaitingHonesty =
+        "Waiting for Your phone — tap Use my phone after you plug in USB webcam mode "
+        + "or link a Windows connected camera. Wi-Fi browser pairing is not wired yet.";
+
+    public const string PhoneBrowserPairingNotWiredHonesty =
+        "Wi-Fi browser pairing is not wired yet — PulseCast is not drawing a QR code and is not listening for a phone browser. "
+        + "Plug in USB webcam mode or link a Windows connected camera (Phone Link). "
+        + "For first-time Phone Link, open Mobile devices in Windows Settings (ms-settings:mobile-devices).";
+
     public const string CaptureCardLiveHonesty =
         "Capture card lists UVC HDMI dongles by plain name. Vendor-proprietary (non-UVC) cards "
         + "may still need the vendor driver — PulseCast uses them once Windows lists them. "
@@ -61,8 +79,8 @@ public static class SourceCatalog
             honestyNote: "Live when you pick a window in Settings."),
         new Entry(SourceKind.YourCamera, "Your camera", isStub: false, isBaseCapture: false,
             honestyNote: CameraLiveHonesty),
-        new Entry(SourceKind.YourPhone, "Your phone", isStub: true, isBaseCapture: false,
-            honestyNote: PhoneDeferredHonesty),
+        new Entry(SourceKind.YourPhone, "Your phone", isStub: false, isBaseCapture: false,
+            honestyNote: PhoneLiveHonesty),
         new Entry(SourceKind.CaptureCard, "Capture card", isStub: false, isBaseCapture: false,
             honestyNote: CaptureCardLiveHonesty),
         new Entry(SourceKind.VirtualCamera, "Virtual camera", isStub: false, isBaseCapture: false,
