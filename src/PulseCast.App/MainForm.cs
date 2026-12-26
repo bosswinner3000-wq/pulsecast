@@ -380,6 +380,13 @@ public class MainForm : Form
             return;
         }
 
+        if (top < 0)
+        {
+            var scrolled = Math.Abs(card.AutoScrollPosition.Y);
+            card.AutoScrollPosition = new Point(0, Math.Max(0, scrolled + top - 4));
+            return;
+        }
+
         var overflow = bottom - card.ClientSize.Height + 8;
         if (overflow > 0)
         {
@@ -1748,9 +1755,11 @@ public class MainForm : Form
             "One-click step down of Video quality after an overload warning. Never changes quality silently.";
         _stepDownButton.Click += (_, _) => ApplyStepDownFromUi();
 
+        // Keep Go live and Stop adjacent so both stay reachable when the narrow
+        // session card wraps. Save a copy stays in the same button row/parent.
         buttons.Controls.Add(_startButton);
-        buttons.Controls.Add(_saveACopyToggle);
         buttons.Controls.Add(_stopButton);
+        buttons.Controls.Add(_saveACopyToggle);
         buttons.Controls.Add(_stepDownButton);
         layout.Controls.Add(buttons, 0, 4);
 
