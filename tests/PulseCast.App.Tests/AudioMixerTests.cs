@@ -324,7 +324,9 @@ public class AudioMixerTests
         await WaitForToneChunksAsync(mic, loop);
         var mixed = await DequeueMixedAsync(session, firstSample: 2000);
         Assert.InRange(BitConverter.ToInt16(mixed, 0), 1990, 2010);
-        Assert.True(mixer.Desktop.PeakLevel > 0);
+        // Mix can pad a late desktop quantum with silence and briefly zero the meter.
+        // Wait for the next live desktop chunk instead of sampling that gap.
+        await WaitForPeakAsync(() => mixer.Desktop.PeakLevel > 0);
         Assert.Equal(0f, mixer.Microphone.PeakLevel);
 
         session.PrivacyOff();
@@ -413,6 +415,22 @@ public class AudioMixerTests
         Assert.True(mixer.Desktop.MonitoringEnabled);
         Assert.Equal(0f, mixer.Microphone.PeakLevel);
         Assert.Equal(0f, mixer.Desktop.PeakLevel);
+    }
+
+    private static async Task WaitForPeakAsync(Func<bool> ready)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (ready())
+            {
+                return;
+            }
+
+            await Task.Delay(10);
+        }
+
+        Assert.True(ready(), "Desktop peak meter stayed at zero after mixed audio arrived.");
     }
 
     private static async Task WaitForToneChunksAsync(params ToneAudioSource[] sources)
