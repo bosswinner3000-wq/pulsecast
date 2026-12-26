@@ -54,13 +54,14 @@ public class CapturePipeBridgePreviewTests
         session.Privacy.EnableCapture();
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 2, 1, Solid(4, 2, 4, 5, 6))));
         var second = new byte[expectedLength];
-        var resumeDeadline = DateTime.UtcNow.AddSeconds(5);
+        // 1 fps plus leftover cover frames can exceed a 5 s resume wait on a busy runner.
+        // Keep each pipe read on a fixed timeout so a shrinking remainder cannot leave a
+        // pending overlapped read that swallows the resumed sample.
+        var resumeDeadline = DateTime.UtcNow.AddSeconds(8);
         var sawResumed = false;
         while (DateTime.UtcNow < resumeDeadline)
         {
-            // Drain leftover privacy-cover frames, then accept the resumed sample.
-            var remaining = resumeDeadline - DateTime.UtcNow;
-            var secondRead = await PipeTestIo.ReadExactAsync(client, second, remaining);
+            var secondRead = await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(1));
             if (secondRead == expectedLength && second[0] == 4 && second[1] == 5 && second[2] == 6)
             {
                 sawResumed = true;
