@@ -1,4 +1,5 @@
 using PulseCast.App.Capture;
+using PulseCast.App.Services;
 
 namespace PulseCast.App.Models;
 
@@ -57,21 +58,29 @@ public sealed class StreamConfig
     /// <summary>Optional CA bundle for <c>-ca_file</c> when verifying RTMPS.</summary>
     public string? TlsCaFilePath { get; set; }
 
-    /// <summary>When true, also write a local MP4 beside the RTMP/RTMPS publish.</summary>
+    /// <summary>Platform-first destination label (Twitch, Record to this PC, Custom SRT, …).</summary>
+    public string Destination { get; set; } = OutputDestination.LocalTest;
+
+    /// <summary>When true, also write a local MP4 (Save a copy) or record-only destination.</summary>
     public bool RecordLocally { get; set; }
 
     /// <summary>Destination path for local recording (required when <see cref="RecordLocally"/>).</summary>
     public string? LocalRecordingPath { get; set; }
 
     /// <summary>Plain platform label for Basic settings (Twitch, YouTube, Custom, …).</summary>
-    public string Platform { get; set; } = "Custom";
+    public string Platform { get; set; } = StreamingPlatform.LocalTest;
+
+    public bool IsRecordOnly => OutputDestination.IsRecordOnly(Destination);
+
+    public OutputProtocol Protocol => OutputDestination.ResolveProtocol(Destination);
 
     public StreamPreferences ToPreferences() => new()
     {
         ServerUrl = ServerUrl,
         Encoder = Encoder,
         BitrateKbps = BitrateKbps,
-        Platform = Platform,
+        Destination = Destination,
+        Platform = OutputDestination.ToPlatform(Destination),
         RecordLocally = RecordLocally,
         LocalRecordingPath = LocalRecordingPath,
         TlsVerify = TlsVerify,
@@ -83,7 +92,12 @@ public sealed class StreamConfig
         ServerUrl = preferences.ServerUrl,
         Encoder = preferences.Encoder,
         BitrateKbps = preferences.BitrateKbps,
-        Platform = preferences.Platform,
+        Destination = string.IsNullOrWhiteSpace(preferences.Destination)
+            ? OutputDestination.FromPlatform(preferences.Platform, preferences.ServerUrl)
+            : preferences.Destination,
+        Platform = string.IsNullOrWhiteSpace(preferences.Platform)
+            ? StreamingPlatform.InferFromServerUrl(preferences.ServerUrl)
+            : preferences.Platform,
         RecordLocally = preferences.RecordLocally,
         LocalRecordingPath = preferences.LocalRecordingPath,
         TlsVerify = preferences.TlsVerify,

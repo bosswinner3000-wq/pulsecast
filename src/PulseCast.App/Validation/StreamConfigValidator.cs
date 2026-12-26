@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using PulseCast.App.Models;
+using PulseCast.App.Services;
 
 namespace PulseCast.App.Validation;
 
@@ -12,22 +13,72 @@ public static class StreamConfigValidator
 
     public const int MinBitrateKbps = 500;
     public const int MaxBitrateKbps = 50000;
+    public const int MinSrtPassphraseLength = 10;
+    public const int MaxSrtPassphraseLength = 79;
+    public const int MaxWhipTokenLength = 4096;
 
     public static bool TryValidate(StreamConfig config, [NotNullWhen(false)] out string? error)
     {
-        error = ValidateUrl(config.ServerUrl);
-        if (error is not null) return false;
-
-        if (string.IsNullOrWhiteSpace(config.StreamKey))
+        if (config.IsRecordOnly || config.RecordLocally)
         {
-            error = "Stream Key is required.";
-            return false;
+            error = ValidateRecording(config);
+            if (error is not null) return false;
         }
 
-        if (config.StreamKey != config.StreamKey.Trim())
+        if (config.IsRecordOnly)
         {
-            error = "Stream Key must not include leading or trailing whitespace.";
-            return false;
+            error = ValidateEncoder(config.Encoder);
+            if (error is not null) return false;
+
+            error = ValidateBitrate(config.BitrateKbps);
+            return error is null;
+        }
+
+        error = ValidateUrl(config.ServerUrl, config.Protocol);
+        if (error is not null) return false;
+
+        if (config.Protocol is OutputProtocol.Rtmp or OutputProtocol.Srt)
+        {
+            if (string.IsNullOrWhiteSpace(config.StreamKey))
+            {
+                error = "Stream Key is required.";
+                return false;
+            }
+
+            if (config.StreamKey != config.StreamKey.Trim())
+            {
+                error = "Stream Key must not include leading or trailing whitespace.";
+                return false;
+            }
+        }
+        else if (config.Protocol == OutputProtocol.Whip)
+        {
+            // Bearer token is optional for open WHIP endpoints; whitespace-only is still invalid.
+            if (config.StreamKey.Length > 0 && config.StreamKey != config.StreamKey.Trim())
+            {
+                error = "WHIP token must not include leading or trailing whitespace.";
+                return false;
+            }
+
+            if (config.StreamKey.Length > MaxWhipTokenLength)
+            {
+                error = $"WHIP token must be at most {MaxWhipTokenLength} characters.";
+                return false;
+            }
+
+            if (config.StreamKey.Any(char.IsControl))
+            {
+                error = "WHIP token must not contain control characters.";
+                return false;
+            }
+
+            if (config.StreamKey.Length > 0 &&
+                Uri.TryCreate(config.ServerUrl, UriKind.Absolute, out var whipUri) &&
+                string.Equals(whipUri.Scheme, "http", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "WHIP token cannot be sent over plain http://.";
+                return false;
+            }
         }
 
         error = ValidateEncoder(config.Encoder);
@@ -42,7 +93,7 @@ public static class StreamConfigValidator
 
     public static string? ValidateRecording(StreamConfig config)
     {
-        if (!config.RecordLocally)
+        if (!config.RecordLocally && !config.IsRecordOnly)
         {
             return null;
         }
@@ -63,50 +114,89 @@ public static class StreamConfigValidator
             return "Local recording path contains invalid characters.";
         }
 
+        var extension = Path.GetExtension(config.LocalRecordingPath);
+        if (!string.Equals(extension, ".mp4", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Recording path must end with .mp4.";
+        }
+
         return null;
     }
 
     public static string? ValidateUrl(string? rawUrl)
+        => ValidateUrl(rawUrl, OutputProtocol.Rtmp);
+
+    public static string? ValidateUrl(string? rawUrl, OutputProtocol protocol)
     {
+        if (protocol == OutputProtocol.LocalFile)
+        {
+            return null;
+        }
+
         if (string.IsNullOrWhiteSpace(rawUrl))
         {
-            return "RTMP / RTMPS URL is required.";
+            return DestinationRequiredMessage(protocol);
         }
 
         if (rawUrl != rawUrl.Trim())
         {
-            return "RTMP / RTMPS URL must not include leading or trailing whitespace.";
+            return DestinationWhitespaceMessage(protocol);
         }
 
         if (rawUrl.Any(char.IsWhiteSpace))
         {
-            return "RTMP / RTMPS URL must not contain whitespace.";
+            return DestinationInnerWhitespaceMessage(protocol);
         }
 
         if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri))
         {
-            return "RTMP / RTMPS URL is not a valid absolute URI.";
+            return DestinationInvalidUriMessage(protocol);
         }
 
-        if (!string.Equals(uri.Scheme, "rtmp", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(uri.Scheme, "rtmps", StringComparison.OrdinalIgnoreCase))
+        if (!IsAllowedScheme(uri.Scheme, protocol))
         {
-            return "RTMP / RTMPS URL must use the rtmp:// or rtmps:// scheme.";
+            return DestinationSchemeMessage(protocol);
+        }
+
+        if (protocol == OutputProtocol.Whip &&
+            string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase) &&
+            !IsLocalWhipHost(uri.Host))
+        {
+            return "WHIP http:// URLs are allowed only for localhost.";
         }
 
         if (string.IsNullOrWhiteSpace(uri.Host))
         {
-            return "RTMP / RTMPS URL must include a host.";
+            return DestinationHostMessage(protocol);
         }
 
         if (uri.UserInfo.Length > 0)
         {
-            return "RTMP / RTMPS URL must not include userinfo credentials.";
+            return protocol switch
+            {
+                OutputProtocol.Srt => "SRT URL must not include userinfo credentials.",
+                OutputProtocol.Whip => "WHIP URL must not include userinfo credentials.",
+                _ => "RTMP / RTMPS URL must not include userinfo credentials."
+            };
         }
 
         if (!string.IsNullOrEmpty(uri.Fragment))
         {
-            return "RTMP / RTMPS URL must not include a fragment.";
+            return protocol switch
+            {
+                OutputProtocol.Srt => "SRT URL must not include a fragment.",
+                OutputProtocol.Whip => "WHIP URL must not include a fragment.",
+                _ => "RTMP / RTMPS URL must not include a fragment."
+            };
+        }
+
+        if (protocol == OutputProtocol.Srt)
+        {
+            var passphraseError = ValidateSrtPassphraseQuery(uri);
+            if (passphraseError is not null)
+            {
+                return passphraseError;
+            }
         }
 
         if (uri.IsDefaultPort)
@@ -116,7 +206,7 @@ public static class StreamConfigValidator
 
         if (uri.Port is < 1 or > 65535)
         {
-            return "RTMP / RTMPS URL port must be between 1 and 65535.";
+            return DestinationPortMessage(protocol);
         }
 
         return null;
@@ -144,13 +234,39 @@ public static class StreamConfigValidator
 
     /// <summary>
     /// Joins a validated server URL with a stream key using provider-compatible path rules.
-    /// The key is URI-escaped as a single path segment; query strings on the server URL are preserved.
+    /// RTMP: key is a path segment. SRT: key becomes streamid. WHIP: URL unchanged (Bearer separate).
     /// </summary>
-    public static string JoinDestination(string serverUrl, string streamKey)
+    public static string JoinDestination(string serverUrl, string streamKey, OutputProtocol protocol = OutputProtocol.Rtmp)
     {
+        if (protocol == OutputProtocol.LocalFile)
+        {
+            throw new InvalidOperationException("Local-file destinations do not join a publish URL.");
+        }
+
         if (string.IsNullOrWhiteSpace(serverUrl))
         {
             throw new ArgumentException("Server URL is required.", nameof(serverUrl));
+        }
+
+        var uri = new Uri(serverUrl, UriKind.Absolute);
+        if (protocol == OutputProtocol.Whip)
+        {
+            return uri.AbsoluteUri;
+        }
+
+        if (protocol == OutputProtocol.Srt)
+        {
+            var builder = new UriBuilder(uri) { Fragment = string.Empty };
+            if (!string.IsNullOrWhiteSpace(streamKey) && !QueryHasKey(builder.Query, "streamid"))
+            {
+                var escaped = Uri.EscapeDataString(streamKey.Trim());
+                var query = string.IsNullOrEmpty(builder.Query)
+                    ? "streamid=" + escaped
+                    : TrimQuery(builder.Query) + "&streamid=" + escaped;
+                builder.Query = query;
+            }
+
+            return builder.Uri.AbsoluteUri;
         }
 
         if (string.IsNullOrWhiteSpace(streamKey))
@@ -158,11 +274,123 @@ public static class StreamConfigValidator
             throw new ArgumentException("Stream key is required.", nameof(streamKey));
         }
 
-        var uri = new Uri(serverUrl, UriKind.Absolute);
         var escapedKey = Uri.EscapeDataString(streamKey);
-        var builder = new UriBuilder(uri) { Fragment = string.Empty };
-        var basePath = builder.Path.TrimEnd('/');
-        builder.Path = string.IsNullOrEmpty(basePath) ? "/" + escapedKey : basePath + "/" + escapedKey;
-        return builder.Uri.AbsoluteUri;
+        var rtmpBuilder = new UriBuilder(uri) { Fragment = string.Empty };
+        var basePath = rtmpBuilder.Path.TrimEnd('/');
+        rtmpBuilder.Path = string.IsNullOrEmpty(basePath) ? "/" + escapedKey : basePath + "/" + escapedKey;
+        return rtmpBuilder.Uri.AbsoluteUri;
     }
+
+    private static string? ValidateSrtPassphraseQuery(Uri uri)
+    {
+        if (string.IsNullOrEmpty(uri.Query))
+        {
+            return null;
+        }
+
+        foreach (var pair in TrimQuery(uri.Query).Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var name = eq >= 0 ? pair[..eq] : pair;
+            if (!string.Equals(Uri.UnescapeDataString(name), "passphrase", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var value = eq >= 0 ? Uri.UnescapeDataString(pair[(eq + 1)..]) : string.Empty;
+            if (value.Length is < MinSrtPassphraseLength or > MaxSrtPassphraseLength)
+            {
+                return $"SRT passphrase must be between {MinSrtPassphraseLength} and {MaxSrtPassphraseLength} characters.";
+            }
+        }
+
+        return null;
+    }
+
+    private static string TrimQuery(string query) => query.StartsWith('?') ? query[1..] : query;
+
+    private static bool QueryHasKey(string? query, string key)
+    {
+        if (string.IsNullOrEmpty(query))
+        {
+            return false;
+        }
+
+        foreach (var pair in TrimQuery(query).Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var name = eq >= 0 ? pair[..eq] : pair;
+            if (string.Equals(Uri.UnescapeDataString(name), key, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsLocalWhipHost(string host) =>
+        string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAllowedScheme(string scheme, OutputProtocol protocol) =>
+        protocol switch
+        {
+            OutputProtocol.Srt => string.Equals(scheme, "srt", StringComparison.OrdinalIgnoreCase),
+            OutputProtocol.Whip =>
+                string.Equals(scheme, "https", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(scheme, "http", StringComparison.OrdinalIgnoreCase),
+            _ => string.Equals(scheme, "rtmp", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(scheme, "rtmps", StringComparison.OrdinalIgnoreCase)
+        };
+
+    private static string DestinationRequiredMessage(OutputProtocol protocol) => protocol switch
+    {
+        OutputProtocol.Srt => "SRT URL is required.",
+        OutputProtocol.Whip => "WHIP URL is required.",
+        _ => "RTMP / RTMPS URL is required."
+    };
+
+    private static string DestinationWhitespaceMessage(OutputProtocol protocol) => protocol switch
+    {
+        OutputProtocol.Srt => "SRT URL must not include leading or trailing whitespace.",
+        OutputProtocol.Whip => "WHIP URL must not include leading or trailing whitespace.",
+        _ => "RTMP / RTMPS URL must not include leading or trailing whitespace."
+    };
+
+    private static string DestinationInnerWhitespaceMessage(OutputProtocol protocol) => protocol switch
+    {
+        OutputProtocol.Srt => "SRT URL must not contain whitespace.",
+        OutputProtocol.Whip => "WHIP URL must not contain whitespace.",
+        _ => "RTMP / RTMPS URL must not contain whitespace."
+    };
+
+    private static string DestinationInvalidUriMessage(OutputProtocol protocol) => protocol switch
+    {
+        OutputProtocol.Srt => "SRT URL is not a valid absolute URI.",
+        OutputProtocol.Whip => "WHIP URL is not a valid absolute URI.",
+        _ => "RTMP / RTMPS URL is not a valid absolute URI."
+    };
+
+    private static string DestinationSchemeMessage(OutputProtocol protocol) => protocol switch
+    {
+        OutputProtocol.Srt => "SRT URL must use the srt:// scheme.",
+        OutputProtocol.Whip => "WHIP URL must use the https:// scheme, or http:// on localhost.",
+        _ => "RTMP / RTMPS URL must use the rtmp:// or rtmps:// scheme."
+    };
+
+    private static string DestinationHostMessage(OutputProtocol protocol) => protocol switch
+    {
+        OutputProtocol.Srt => "SRT URL must include a host.",
+        OutputProtocol.Whip => "WHIP URL must include a host.",
+        _ => "RTMP / RTMPS URL must include a host."
+    };
+
+    private static string DestinationPortMessage(OutputProtocol protocol) => protocol switch
+    {
+        OutputProtocol.Srt => "SRT URL port must be between 1 and 65535.",
+        OutputProtocol.Whip => "WHIP URL port must be between 1 and 65535.",
+        _ => "RTMP / RTMPS URL port must be between 1 and 65535."
+    };
 }

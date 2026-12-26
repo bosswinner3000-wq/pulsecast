@@ -12,8 +12,10 @@ public static class FfmpegCommandBuilder
         ArgumentNullException.ThrowIfNull(config);
 
         var (encoder, preset) = ResolveEncoder(config);
+        var protocol = config.Protocol;
+        var recordOnly = config.IsRecordOnly;
+        var recordWithPublish = config.RecordLocally && !recordOnly;
 
-        var destination = StreamConfigValidator.JoinDestination(config.ServerUrl, config.StreamKey);
         // -nostdin is intentionally omitted: stdin stays open so Stop can send graceful 'q'.
         // -y is required with that open stdin. Without it, a second session (or reconnect)
         // that hits an existing MP4 makes FFmpeg prompt "Overwrite?" and hang on stdin.
@@ -57,6 +59,13 @@ public static class FfmpegCommandBuilder
             args.Add(preset);
         }
 
+        if (protocol == OutputProtocol.Whip)
+        {
+            // WHIP/WebRTC rejects H.264 B-frames (FFmpeg: "Unsupported B frames by RTC").
+            args.Add("-bf");
+            args.Add("0");
+        }
+
         args.Add("-pix_fmt");
         args.Add("yuv420p");
         args.Add("-g");
@@ -64,7 +73,7 @@ public static class FfmpegCommandBuilder
         args.Add("-b:v");
         args.Add($"{config.BitrateKbps}k");
         args.Add("-c:a");
-        args.Add("aac");
+        args.Add(protocol == OutputProtocol.Whip ? "libopus" : "aac");
         args.Add("-b:a");
         args.Add("128k");
         args.Add("-ar");
@@ -78,12 +87,33 @@ public static class FfmpegCommandBuilder
             args.Add("-shortest");
         }
 
-        if (!config.RecordLocally)
+        if (recordOnly)
         {
-            AppendTlsVerifyFlags(args, config, destination);
+            if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
+            {
+                throw new InvalidOperationException("Record to this PC requires LocalRecordingPath.");
+            }
+
             args.Add("-f");
-            args.Add("flv");
-            args.Add(destination);
+            args.Add("mp4");
+            args.Add(config.LocalRecordingPath);
+            return args;
+        }
+
+        var destination = StreamConfigValidator.JoinDestination(
+            config.ServerUrl,
+            config.StreamKey,
+            protocol);
+
+        if (!recordWithPublish)
+        {
+            if (protocol == OutputProtocol.Rtmp)
+            {
+                AppendTlsVerifyFlags(args, config, destination);
+            }
+
+            AppendWhipAuthorization(args, config);
+            AppendPublishOutput(args, protocol, destination);
             return args;
         }
 
@@ -92,20 +122,28 @@ public static class FfmpegCommandBuilder
             throw new InvalidOperationException("RecordLocally requires LocalRecordingPath.");
         }
 
-        // One encode, two muxers. A second -f mp4 after -f flv would encode again with
-        // FFmpeg defaults because codec options apply only to the next output.
+        // One encode, two muxers. Codec options stay on the parent so both slaves share packets.
+        // tee cannot auto-detect muxer needs such as global headers.
+        if (protocol == OutputProtocol.Whip)
+        {
+            args.Add("-flags");
+            args.Add("+global_header");
+        }
+
         args.Add("-f");
         args.Add("tee");
-        args.Add(BuildRecordingTeeSpec(config, destination));
+        args.Add(BuildRecordingTeeSpec(config, destination, protocol));
         return args;
     }
 
     /// <summary>
-    /// Tee slave list: RTMP/RTMPS FLV plus a local MP4. Codec options stay on the parent output
-    /// so both slaves receive the same encoded packets. <c>onfail=abort</c> keeps publish and
-    /// the local copy coupled (one failure stops both).
+    /// Tee slave list: publish muxer plus a local MP4. <c>onfail=abort</c> keeps publish and
+    /// the local copy coupled (one failure stops both). RTMPS TLS options stay on the FLV slave.
     /// </summary>
-    internal static string BuildRecordingTeeSpec(StreamConfig config, string destination)
+    internal static string BuildRecordingTeeSpec(
+        StreamConfig config,
+        string destination,
+        OutputProtocol protocol)
     {
         ArgumentNullException.ThrowIfNull(config);
         if (string.IsNullOrWhiteSpace(config.LocalRecordingPath))
@@ -113,12 +151,36 @@ public static class FfmpegCommandBuilder
             throw new InvalidOperationException("RecordLocally requires LocalRecordingPath.");
         }
 
-        var flvOptions = new StringBuilder("f=flv:onfail=abort");
-        AppendTeeTlsOptions(flvOptions, config, destination);
-        var flvSlave = "[" + flvOptions + "]" + NormalizeTeeTarget(destination);
+        string publishSlave;
+        if (protocol == OutputProtocol.Srt)
+        {
+            publishSlave = "[f=mpegts:onfail=abort]" + NormalizeTeeTarget(destination);
+        }
+        else if (protocol == OutputProtocol.Whip)
+        {
+            var whipOptions = new StringBuilder("f=whip:onfail=abort");
+            if (TryGetWhipAuthorization(config, destination, out var token))
+            {
+                whipOptions.Append(":authorization=");
+                whipOptions.Append(EscapeTeeOptionValue(token));
+            }
+
+            publishSlave = "[" + whipOptions + "]" + NormalizeTeeTarget(destination);
+        }
+        else
+        {
+            var flvOptions = new StringBuilder("f=flv:onfail=abort");
+            AppendTeeTlsOptions(flvOptions, config, destination);
+            publishSlave = "[" + flvOptions + "]" + NormalizeTeeTarget(destination);
+        }
+
         var mp4Slave = "[f=mp4:movflags=+faststart:onfail=abort]" + NormalizeTeeTarget(config.LocalRecordingPath);
-        return flvSlave + "|" + mp4Slave;
+        return publishSlave + "|" + mp4Slave;
     }
+
+    /// <summary>RTMP/RTMPS tee helper used by existing 1.5 tests.</summary>
+    internal static string BuildRecordingTeeSpec(StreamConfig config, string destination)
+        => BuildRecordingTeeSpec(config, destination, OutputProtocol.Rtmp);
 
     internal static (string EncoderId, string? Preset) ResolveEncoder(StreamConfig config)
     {
@@ -138,6 +200,52 @@ public static class FfmpegCommandBuilder
             "auto" => ("libx264", "veryfast"), // without a probe, Auto must not invent HW
             _ => ("libx264", "veryfast")
         };
+    }
+
+    private static void AppendPublishOutput(List<string> args, OutputProtocol protocol, string destination)
+    {
+        args.Add("-f");
+        args.Add(protocol switch
+        {
+            OutputProtocol.Srt => "mpegts",
+            OutputProtocol.Whip => "whip",
+            _ => "flv"
+        });
+        args.Add(destination);
+    }
+
+    /// <summary>
+    /// WHIP muxer Bearer token. Must be an output option after the inputs;
+    /// <c>-headers</c> before lavfi/rawvideo fails with "Option headers not found".
+    /// Never attach a token to a plain <c>http://</c> URL.
+    /// </summary>
+    private static void AppendWhipAuthorization(List<string> args, StreamConfig config)
+    {
+        if (!TryGetWhipAuthorization(config, config.ServerUrl, out var token))
+        {
+            return;
+        }
+
+        args.Add("-authorization");
+        args.Add(token);
+    }
+
+    private static bool TryGetWhipAuthorization(StreamConfig config, string destination, out string token)
+    {
+        token = string.Empty;
+        if (config.Protocol != OutputProtocol.Whip || string.IsNullOrWhiteSpace(config.StreamKey))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(destination, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        token = config.StreamKey.Trim();
+        return token.Length > 0;
     }
 
     /// <summary>
@@ -304,7 +412,34 @@ public static class FfmpegCommandBuilder
     {
         var args = BuildArgumentList(config);
         var joined = string.Join(' ', args.Select(QuoteIfNeeded));
-        return DiagnosticRedactor.Redact(joined, config.StreamKey);
+        return DiagnosticRedactor.Redact(joined, SecretsFor(config));
+    }
+
+    internal static string?[] SecretsFor(StreamConfig config)
+    {
+        var secrets = new List<string?> { config.StreamKey };
+        if (Uri.TryCreate(config.ServerUrl, UriKind.Absolute, out var uri) &&
+            !string.IsNullOrEmpty(uri.Query))
+        {
+            foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var eq = pair.IndexOf('=');
+                if (eq <= 0)
+                {
+                    continue;
+                }
+
+                var name = Uri.UnescapeDataString(pair[..eq]);
+                if (name.Equals("passphrase", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("token", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("password", StringComparison.OrdinalIgnoreCase))
+                {
+                    secrets.Add(Uri.UnescapeDataString(pair[(eq + 1)..]));
+                }
+            }
+        }
+
+        return secrets.ToArray();
     }
 
     private static string QuoteIfNeeded(string token)

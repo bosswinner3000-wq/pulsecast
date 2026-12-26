@@ -18,7 +18,11 @@ public static class ConfigurationService
         "stream_key",
         "streamkey",
         "Password",
-        "Secret"
+        "Secret",
+        "Passphrase",
+        "Bearer",
+        "Token",
+        "Authorization"
     };
 
     private static string ConfigPath => Path.Combine(AppContext.BaseDirectory, "pulsecast.json");
@@ -65,11 +69,19 @@ public static class ConfigurationService
             var prefs = obj.Deserialize<StreamPreferences>(SerializerOptions) ?? new StreamPreferences();
             prefs.Encoder = EncoderLabels.NormalizeSaved(prefs.Encoder);
             // Property initializers run before deserialize. A legacy pulsecast.json that omits
-            // Platform would otherwise keep the "Local test (MediaMTX)" initializer and skip
-            // InferFromServerUrl. Only infer when the file did not name a platform.
+            // Platform/Destination would otherwise keep the Local test initializer.
             if (!HasProperty(obj, "Platform") || string.IsNullOrWhiteSpace(prefs.Platform))
             {
                 prefs.Platform = StreamingPlatform.InferFromServerUrl(prefs.ServerUrl);
+            }
+
+            if (!HasProperty(obj, "Destination") || string.IsNullOrWhiteSpace(prefs.Destination))
+            {
+                prefs.Destination = OutputDestination.FromPlatform(prefs.Platform, prefs.ServerUrl);
+            }
+            else if (string.IsNullOrWhiteSpace(prefs.Platform) || !HasProperty(obj, "Platform"))
+            {
+                prefs.Platform = OutputDestination.ToPlatform(prefs.Destination);
             }
 
             preferences = prefs;
@@ -93,13 +105,21 @@ public static class ConfigurationService
     {
         ArgumentNullException.ThrowIfNull(preferences);
 
+        var destination = string.IsNullOrWhiteSpace(preferences.Destination)
+            ? OutputDestination.FromPlatform(preferences.Platform, preferences.ServerUrl)
+            : preferences.Destination.Trim();
+        var platform = string.IsNullOrWhiteSpace(preferences.Platform)
+            ? OutputDestination.ToPlatform(destination)
+            : preferences.Platform.Trim();
+
         var payload = new StreamPreferences
         {
-            // Strip query/fragment so provider tokens in the URL never hit disk.
+            // Strip query/fragment so provider tokens, SRT passphrases, and WHIP secrets never hit disk.
             ServerUrl = SanitizePersistedServerUrl(preferences.ServerUrl),
             Encoder = EncoderLabels.NormalizeSaved(preferences.Encoder),
             BitrateKbps = preferences.BitrateKbps,
-            Platform = string.IsNullOrWhiteSpace(preferences.Platform) ? "Custom" : preferences.Platform.Trim(),
+            Destination = destination,
+            Platform = platform,
             AdvancedSettingsVisible = preferences.AdvancedSettingsVisible,
             FirstRunCompleted = preferences.FirstRunCompleted,
             RecordLocally = preferences.RecordLocally,

@@ -27,4 +27,10 @@ public static class LocalRecordingPaths
 
         Directory.CreateDirectory(directory);
     }
+
+    public static string DefaultRecordingPath() =>
+        Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+            "PulseCast",
+            "recording.mp4");
 }

@@ -414,7 +414,7 @@ public sealed class StreamService : IAsyncDisposable
                 ClearSessionLaunchState();
                 if (Volatile.Read(ref _generation) == generation && Status != StreamStatus.Stopped)
                 {
-                    LastFailure = DiagnosticRedactor.RedactException(ex, config.StreamKey);
+                    LastFailure = DiagnosticRedactor.RedactException(ex, SessionSecrets(config));
                     SetStatus(StreamStatus.Failed);
                 }
             }
@@ -715,7 +715,7 @@ public sealed class StreamService : IAsyncDisposable
                 {
                     await CleanupCaptureAsync().ConfigureAwait(false);
                     ClearSessionLaunchState();
-                    LastFailure = DiagnosticRedactor.Redact(FfmpegExitMessage.Describe(code), streamKey);
+                    LastFailure = DiagnosticRedactor.Redact(FfmpegExitMessage.Describe(code), SessionSecrets(streamKey));
                     SetStatus(StreamStatus.Failed);
                 }
             }
@@ -773,7 +773,7 @@ public sealed class StreamService : IAsyncDisposable
                 return;
             }
 
-            LastFailure = DiagnosticRedactor.RedactException(ex, streamKey);
+            LastFailure = DiagnosticRedactor.RedactException(ex, SessionSecrets(streamKey));
             SetStatus(StreamStatus.Failed);
         }
     }
@@ -879,7 +879,7 @@ public sealed class StreamService : IAsyncDisposable
             ClearSessionLaunchState();
             LastFailure = DiagnosticRedactor.Redact(
                 FfmpegExitMessage.Describe(disconnectCode) + " Republish failed: " + ex.Message,
-                streamKey);
+                SessionSecrets(streamKey));
             SetStatus(StreamStatus.Failed);
         }
         finally
@@ -1282,11 +1282,12 @@ public sealed class StreamService : IAsyncDisposable
         CaptureFrameRate = config.CaptureFrameRate,
         CaptureVideoPipePath = config.CaptureVideoPipePath,
         CaptureAudioPipePath = config.CaptureAudioPipePath,
+        Destination = config.Destination,
+        Platform = config.Platform,
         TlsVerify = config.TlsVerify,
         TlsCaFilePath = config.TlsCaFilePath,
         RecordLocally = config.RecordLocally,
-        LocalRecordingPath = config.LocalRecordingPath,
-        Platform = config.Platform
+        LocalRecordingPath = config.LocalRecordingPath
     };
 
     private async Task DrainStdoutAsync(Process process)
@@ -1361,7 +1362,7 @@ public sealed class StreamService : IAsyncDisposable
             raw = _stderrCapture.ToString();
         }
 
-        LastStderrRedacted = DiagnosticRedactor.Redact(raw, streamKey);
+        LastStderrRedacted = DiagnosticRedactor.Redact(raw, SessionSecrets(streamKey));
     }
 
     private async Task CleanupProcessAsync(Process? process, string? secret)
@@ -1458,6 +1459,19 @@ public sealed class StreamService : IAsyncDisposable
         {
             return false;
         }
+    }
+
+    private string?[] SessionSecrets(StreamConfig config)
+        => FfmpegCommandBuilder.SecretsFor(config);
+
+    private string?[] SessionSecrets(string? streamKey)
+    {
+        if (_activeConfig is not null)
+        {
+            return FfmpegCommandBuilder.SecretsFor(_activeConfig);
+        }
+
+        return [streamKey];
     }
 
     private void SetStatus(StreamStatus status)

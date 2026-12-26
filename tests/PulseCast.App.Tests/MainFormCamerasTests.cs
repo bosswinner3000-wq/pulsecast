@@ -36,7 +36,8 @@ public class MainFormCamerasTests
             Assert.Contains("reports", modeBox.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
 
             Assert.NotNull(form.Controls.Find("recordLocallyCheckBox", true).FirstOrDefault());
-            Assert.NotNull(form.Controls.Find("platformComboBox", true).FirstOrDefault());
+            Assert.NotNull(form.Controls.Find("destinationComboBox", true).FirstOrDefault());
+            Assert.NotNull(form.Controls.Find("saveACopyCheckBox", true).FirstOrDefault());
             Assert.NotNull(form.Controls.Find("verticalCanvasToggle", true).FirstOrDefault());
         });
     }
