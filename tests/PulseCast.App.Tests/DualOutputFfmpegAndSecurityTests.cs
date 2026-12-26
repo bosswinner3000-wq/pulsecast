@@ -14,14 +14,15 @@ namespace PulseCast.App.Tests;
 public class DualOutputFfmpegAndSecurityTests
 {
     [Fact]
-    public void EscapeTeeOptionValue_DoublesEscapesForColonBracketPipeAndBackslash()
+    public void EscapeTeeOptionValue_DoublesEscapesForColonBracketAndBackslash_SingleEscapesPipe()
     {
         Assert.Equal("plain-token", FfmpegCommandBuilder.EscapeTeeOptionValue("plain-token"));
         Assert.Equal("tok\\\\:en", FfmpegCommandBuilder.EscapeTeeOptionValue("tok:en"));
         Assert.Equal("tok\\\\]en", FfmpegCommandBuilder.EscapeTeeOptionValue("tok]en"));
-        Assert.Equal("tok\\\\|en", FfmpegCommandBuilder.EscapeTeeOptionValue("tok|en"));
+        Assert.Equal("tok\\|en", FfmpegCommandBuilder.EscapeTeeOptionValue("tok|en"));
         Assert.Equal("tok\\\\\\\\en", FfmpegCommandBuilder.EscapeTeeOptionValue("tok\\en"));
         Assert.Equal("a\\\\:b\\\\]c", FfmpegCommandBuilder.EscapeTeeOptionValue("a:b]c"));
+        Assert.DoesNotContain("\\\\|", FfmpegCommandBuilder.EscapeTeeOptionValue("tok|en"), StringComparison.Ordinal);
     }
 
     [Fact]

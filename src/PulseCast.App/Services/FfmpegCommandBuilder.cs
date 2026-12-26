@@ -360,10 +360,12 @@ public static class FfmpegCommandBuilder
     }
 
     /// <summary>
-    /// Tee slave option values need two escape levels: <c>av_get_token</c> strips one
-    /// backslash when splitting slaves, then <c>av_opt_get_key_value</c> parses
-    /// <c>:</c> / <c>]</c>. A WHIP token colon therefore becomes <c>\\:</c> in the
-    /// tee spec. Backslash itself becomes <c>\\\\</c>.
+    /// Tee slave option values: <c>:</c> / <c>]</c> / <c>\</c> need two escape
+    /// levels (<c>\\:</c>, <c>\\]</c>, <c>\\\\</c>) because <c>av_get_token</c>
+    /// strips one backslash before slave-option parsing. <c>|</c> is only a
+    /// slave separator at the first level, so it is escaped once as <c>\|</c>.
+    /// Double-escaping <c>|</c> as <c>\\|</c> makes FFmpeg 8+ treat the leftover
+    /// backslash as literal and split the slave on <c>|</c>.
     /// </summary>
     internal static string EscapeTeeOptionValue(string value)
     {
@@ -377,9 +379,14 @@ public static class FfmpegCommandBuilder
                 builder.Append('\\');
                 builder.Append('\\');
             }
-            else if (c is ':' or '|' or ']')
+            else if (c is ':' or ']')
             {
                 builder.Append('\\');
+                builder.Append('\\');
+                builder.Append(c);
+            }
+            else if (c is '|')
+            {
                 builder.Append('\\');
                 builder.Append(c);
             }

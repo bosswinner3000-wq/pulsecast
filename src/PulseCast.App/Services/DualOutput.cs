@@ -13,10 +13,10 @@ public static class DualOutput
     public const string AlsoSendToLabel = "Also send to";
 
     /// <summary>
-    /// Live dual-destination receiver proof stays with PulseCast Dev soaks — not claimed green here.
+    /// Publisher path is wired; live dual-destination receiver testing is still pending.
     /// </summary>
     public const string ReceiverProofHonesty =
-        "Dual output (landscape + vertical) is wired in the publisher path; live receiver proof for both destinations is PulseCast Dev soak evidence — not claimed green here.";
+        "Dual output (landscape + vertical) is wired in the publisher path. Live dual-destination receiver testing is still pending.";
 
     /// <summary>Off first, then the same platform/protocol catalog as the primary picker.</summary>
     public static readonly string[] AlsoSendToChoices =

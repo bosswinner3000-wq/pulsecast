@@ -48,7 +48,8 @@ public class MainFormDualOutputTests
                 var honesty = form.Controls.Find("alsoSendToHonestyLabel", true).OfType<Label>().FirstOrDefault();
                 Assert.NotNull(honesty);
                 Assert.True(honesty!.Visible);
-                Assert.Contains("Dev", honesty.Text, StringComparison.Ordinal);
+                Assert.Contains("pending", honesty.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("PulseCast Dev", honesty.Text, StringComparison.Ordinal);
 
                 var alsoLane = form.Controls.Find("alsoLaneStatusLabel", true).OfType<Label>().FirstOrDefault();
                 Assert.NotNull(alsoLane);

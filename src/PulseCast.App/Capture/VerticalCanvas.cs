@@ -8,7 +8,7 @@ namespace PulseCast.App.Capture;
 public sealed class VerticalCanvas
 {
     public const string DualDestinationHonesty =
-        "Also send to routes this vertical canvas to a second destination; landscape stays on the primary. Live receiver proof is PulseCast Dev soak evidence.";
+        "Also send to routes this vertical canvas to a second destination; landscape stays on the primary. Live dual-destination receiver testing is still pending.";
 
     public const string RecordingHonesty =
         "Save a copy records the landscape canvas beside Go live. Vertical publish uses Also send to (Milestone 5.2); a separate vertical file is optional via Record to this PC on that lane later.";

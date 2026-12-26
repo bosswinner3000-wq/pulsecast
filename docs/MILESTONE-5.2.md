@@ -19,7 +19,7 @@ Add a second destination as **Also send to** (not a protocol class), route lands
 - FFmpeg synthetic vertical size (`1080x1920`) for the also lane
 - MainForm: **Also send to** picker, also URL/key, honesty, primary/also lane status, wrapping labels
 - Both lanes keep Milestone 5.1 FFmpeg 8+ rules: WHIP `-authorization` after inputs, `-bf 0`, `https://` (or localhost `http://` with no Bearer token), tee `authorization=` + `-flags +global_header` when Save a copy is on the primary lane
-- `EscapeTeeOptionValue` double-escapes `:`, `]`, `|`, and `\` so tee slave option values survive the muxer's first unescape pass
+- `EscapeTeeOptionValue` double-escapes `:`, `]`, and `\` (`\\:`, `\\]`, `\\\\`) and single-escapes `|` as `\|`. FFmpeg 8+ `av_get_token` treats a double-escaped `\\|` as a slave separator
 - Also-send-to validation reuses primary WHIP/SRT/RTMP rules, including SRT passphrase 10–79, WHIP CR/LF/control rejection, no Bearer token over plain `http://`, and rejection of `whip://` / `whips://`
 - Docs: this file; ARCHITECTURE notes dual destination
 
@@ -40,7 +40,7 @@ Add a second destination as **Also send to** (not a protocol class), route lands
 | One fail does not kill the other | **PASS** (unit) | `StreamServiceDualOutputTests`, lane set tests |
 | Independent reconnect | **PASS** (unit) | `StreamServiceDualOutputTests` also-lane republish |
 | Dual-lane WHIP/SRT/RTMP FFmpeg 8+ args | **PASS** (unit) | `DualOutputFfmpegAndSecurityTests` |
-| Tee option double-escape | **PASS** (unit) | `EscapeTeeOptionValue_DoublesEscapesForColonBracketPipeAndBackslash` |
+| Tee option escape (`\\:` / `\\]` / `\\\\`, `\|` for pipe) | **PASS** (unit) | `EscapeTeeOptionValue_DoublesEscapesForColonBracketAndBackslash_SingleEscapesPipe` |
 | Second-destination secret redaction | **PASS** (unit) | `DualOutputFfmpegAndSecurityTests` |
 | Receiver-proven dual | **PARTIAL** | honesty note; live soak still required |
 | Live dual ingest / SRT / WHIP / Dell | **NOT RUN** | deferred to post-5.5 pass |

@@ -4,9 +4,15 @@ namespace PulseCast.App.Services;
 /// Per-destination status for Milestone 5.2. One lane failing or reconnecting
 /// must not force the other lane to stop.
 /// </summary>
-public sealed class DestinationLaneSet
+public sealed class DestinationLaneSet : IDisposable
 {
-    public DestinationLaneState Primary { get; } = new(DestinationLaneId.Primary);
+    public DestinationLaneState Primary { get; }
+
+    public DestinationLaneSet()
+    {
+        Primary = new DestinationLaneState(DestinationLaneId.Primary);
+        Primary.Changed += OnLaneChanged;
+    }
 
     public DestinationLaneState? Also { get; private set; }
 
@@ -82,6 +88,15 @@ public sealed class DestinationLaneSet
     {
         Primary.Reset(StreamStatus.Stopped);
         Also?.Reset(StreamStatus.Stopped);
+    }
+
+    public void Dispose()
+    {
+        Primary.Changed -= OnLaneChanged;
+        if (Also is not null)
+        {
+            Also.Changed -= OnLaneChanged;
+        }
     }
 
     private void OnLaneChanged() => Changed?.Invoke();

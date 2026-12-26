@@ -214,16 +214,31 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         // client so the accept completes, then bound the pump wait and the dispose.
         var videoPipe = _videoPipe;
         var audioPipe = _audioPipe;
+        var verticalVideoPipe = _verticalVideoPipe;
+        var verticalAudioPipe = _verticalAudioPipe;
         UnblockAccept(videoPipe, _pipeLeafVideo);
         UnblockAccept(audioPipe, _pipeLeafAudio);
+        if (_pipeLeafVerticalVideo is not null)
+        {
+            UnblockAccept(verticalVideoPipe, _pipeLeafVerticalVideo);
+        }
+
+        if (_pipeLeafVerticalAudio is not null)
+        {
+            UnblockAccept(verticalAudioPipe, _pipeLeafVerticalAudio);
+        }
 
         await AwaitPumpsAsync(_videoTask, _audioTask).ConfigureAwait(false);
 
         DisposePipe(videoPipe);
         DisposePipe(audioPipe);
+        DisposePipe(verticalVideoPipe);
+        DisposePipe(verticalAudioPipe);
 
         _videoPipe = null;
         _audioPipe = null;
+        _verticalVideoPipe = null;
+        _verticalAudioPipe = null;
         try { _cts?.Dispose(); } catch { /* ignore */ }
         _cts = null;
         _videoTask = null;

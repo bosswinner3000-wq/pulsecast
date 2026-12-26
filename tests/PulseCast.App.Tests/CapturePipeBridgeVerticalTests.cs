@@ -281,6 +281,40 @@ public class CapturePipeBridgeVerticalTests
     }
 
     [Fact]
+    public async Task StopAsync_PublishVertical_CompletesWhenVerticalClientsNeverConnect()
+    {
+        await using var session = new CaptureSession(null, null, null);
+        session.Privacy.EnableCapture();
+
+        var layers = new PreviewLayerGraph();
+        var vertical = new VerticalCanvas(4, 8) { Enabled = true };
+        await using var bridge = new CapturePipeBridge(
+            session,
+            8,
+            4,
+            frameRate: 1,
+            layers: layers,
+            verticalCanvas: vertical,
+            verticalPreview: new PreviewFrameSlot(),
+            publishVertical: true);
+        bridge.BeginAccept();
+
+        Assert.True(bridge.PublishesVertical);
+        Assert.False(string.IsNullOrWhiteSpace(bridge.VerticalVideoPipePath));
+        Assert.False(string.IsNullOrWhiteSpace(bridge.VerticalAudioPipePath));
+
+        var stop = bridge.StopAsync();
+        var finished = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.True(
+            ReferenceEquals(finished, stop),
+            "CapturePipeBridge.StopAsync hung with publishVertical and no vertical clients connected.");
+        await stop;
+
+        Assert.ThrowsAny<Exception>(() => PipeTestIo.Connect(bridge.VerticalVideoPipePath!, timeoutMs: 400));
+        Assert.ThrowsAny<Exception>(() => PipeTestIo.Connect(bridge.VerticalAudioPipePath!, timeoutMs: 400));
+    }
+
+    [Fact]
     public async Task StopAsync_CompletesWhenNoPipeClientConnects()
     {
         await using var session = new CaptureSession(null, null, null);

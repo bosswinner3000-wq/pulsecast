@@ -164,12 +164,18 @@ public sealed class StreamService : IAsyncDisposable
 
     public string LaunchArgumentsRedacted { get; private set; } = string.Empty;
 
+    private string _primaryLaunchArgumentsRedacted = string.Empty;
+    private string _alsoLaunchArgumentsRedacted = string.Empty;
+
     public string? LastFailure { get; private set; }
 
     public FfmpegProgressSnapshot? LastProgress { get; private set; }
 
     /// <summary>Redacted stderr tail captured during the current/last session.</summary>
     public string LastStderrRedacted { get; private set; } = string.Empty;
+
+    /// <summary>Redacted also-send-to publisher stderr. Secrets are masked before this is stored.</summary>
+    public string LastAlsoStderrRedacted { get; private set; } = string.Empty;
 
     public StreamStatus Status { get; private set; } = StreamStatus.Stopped;
 
@@ -305,6 +311,10 @@ public sealed class StreamService : IAsyncDisposable
             LastFailure = null;
             LastProgress = null;
             LastStderrRedacted = string.Empty;
+            LastAlsoStderrRedacted = string.Empty;
+            _primaryLaunchArgumentsRedacted = string.Empty;
+            _alsoLaunchArgumentsRedacted = string.Empty;
+            LaunchArgumentsRedacted = string.Empty;
             LastCaptureBridgeSummary = null;
             _sessionStreamKey = config.StreamKey;
             _alsoStreamKey = config.HasAlsoSendTo ? config.AlsoStreamKey : null;
@@ -703,6 +713,7 @@ public sealed class StreamService : IAsyncDisposable
         try { await CameraFrames.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         Layouts.DetachCameras();
         Cameras.Dispose();
+        Lanes.Dispose();
         _gate.Dispose();
     }
 
@@ -1150,10 +1161,10 @@ public sealed class StreamService : IAsyncDisposable
             }
 
             var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
-            LaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
+            _primaryLaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
             if (LastEncoderSelection is { } enc)
             {
-                LaunchArgumentsRedacted += " | encoder=" + enc.SelectedLabel +
+                _primaryLaunchArgumentsRedacted += " | encoder=" + enc.SelectedLabel +
                                           " (" + enc.FfmpegId + ")" +
                                           (enc.FellBack ? " fallback" : string.Empty) +
                                           " — " + enc.Explanation;
@@ -1161,9 +1172,11 @@ public sealed class StreamService : IAsyncDisposable
 
             if (_captureSession is not null)
             {
-                LaunchArgumentsRedacted += " | " + _captureSession.Copies.SummarizeWith(
+                _primaryLaunchArgumentsRedacted += " | " + _captureSession.Copies.SummarizeWith(
                     _captureBridge?.Compositor.Telemetry);
             }
+
+            PublishLaunchArgumentsRedacted();
 
             var startInfo = new ProcessStartInfo
             {
@@ -1353,6 +1366,20 @@ public sealed class StreamService : IAsyncDisposable
         _resolvedFfmpegPath = null;
         _rtmpRetryCount = 0;
         _alsoRtmpRetryCount = 0;
+        _alsoLaunchArgumentsRedacted = string.Empty;
+    }
+
+    private void PublishLaunchArgumentsRedacted()
+    {
+        if (string.IsNullOrWhiteSpace(_alsoLaunchArgumentsRedacted))
+        {
+            LaunchArgumentsRedacted = _primaryLaunchArgumentsRedacted;
+            return;
+        }
+
+        LaunchArgumentsRedacted = string.IsNullOrWhiteSpace(_primaryLaunchArgumentsRedacted)
+            ? "also: " + _alsoLaunchArgumentsRedacted
+            : _primaryLaunchArgumentsRedacted + " | also: " + _alsoLaunchArgumentsRedacted;
     }
 
     private void PrepareLanes(StreamConfig config)
@@ -1429,10 +1456,8 @@ public sealed class StreamService : IAsyncDisposable
         {
             sessionToken.ThrowIfCancellationRequested();
             var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
-            var alsoSummary = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
-            LaunchArgumentsRedacted = string.IsNullOrWhiteSpace(LaunchArgumentsRedacted)
-                ? "also: " + alsoSummary
-                : LaunchArgumentsRedacted + " | also: " + alsoSummary;
+            _alsoLaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
+            PublishLaunchArgumentsRedacted();
 
             var startInfo = new ProcessStartInfo
             {
@@ -1540,7 +1565,7 @@ public sealed class StreamService : IAsyncDisposable
         {
             // Also-lane stderr stays off the primary LastStderrRedacted path so a
             // second-destination secret cannot mix into the landscape diagnostics.
-            _ = DiagnosticRedactor.Redact(capture.ToString(), SessionSecrets(streamKey));
+            LastAlsoStderrRedacted = DiagnosticRedactor.Redact(capture.ToString(), SessionSecrets(streamKey));
         }
     }
 
