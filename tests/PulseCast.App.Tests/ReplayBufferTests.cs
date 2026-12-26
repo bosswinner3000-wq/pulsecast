@@ -113,7 +113,7 @@ public class ReplayBufferTests
         buffer.AdmitSyntheticSeconds(2);
 
         Assert.False(buffer.TryResolveSavePath("../escape.mp4", out _, out var traversalError));
-        Assert.Contains("folder", traversalError, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("parent-directory", traversalError, StringComparison.OrdinalIgnoreCase);
 
         Assert.False(buffer.TryResolveSavePath("CON.mp4", out _, out var reservedError));
         Assert.Contains("reserved", reservedError, StringComparison.OrdinalIgnoreCase);

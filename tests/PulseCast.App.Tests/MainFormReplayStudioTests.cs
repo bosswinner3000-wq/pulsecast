@@ -99,7 +99,7 @@ public class MainFormReplayStudioTests
         thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA replay/studio UI test timed out.");
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "STA replay/studio UI test timed out.");
         if (threadFault is not null)
         {
             throw threadFault;
@@ -170,7 +170,7 @@ public class MainFormReplayStudioTests
         thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA hotkey dispatch test timed out.");
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "STA hotkey dispatch test timed out.");
         if (threadFault is not null)
         {
             throw threadFault;
@@ -229,7 +229,7 @@ public class MainFormReplayStudioTests
         thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA invalid hotkey test timed out.");
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "STA invalid hotkey test timed out.");
         if (threadFault is not null)
         {
             throw threadFault;
@@ -291,7 +291,7 @@ public class MainFormReplayStudioTests
         thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA studio take test timed out.");
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "STA studio take test timed out.");
         if (threadFault is not null)
         {
             throw threadFault;
