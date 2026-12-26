@@ -460,6 +460,8 @@ public class MainForm : Form
             _streamService.HealthChanged -= OnHealthChanged;
             _streamService.Layouts.Changed -= OnLayoutSessionChanged;
             _streamService.Cameras.Changed -= OnCameraHubChanged;
+            _hotkeyDispatcher?.Dispose();
+            _hotkeyDispatcher = null;
             foreach (var font in _fontCache.Values)
             {
                 font.Dispose();
@@ -1298,7 +1300,8 @@ public class MainForm : Form
 
         _replayStudioHonestyLabel = CreateLabel(
             ReplayBuffer.SoakHonesty + " " + VirtualCameraOutput.OsDriverHonesty + " "
-            + VirtualCameraOutput.SoakHonesty + " " + StudioMode.DefaultWindowHonesty,
+            + VirtualCameraOutput.SoakHonesty + " " + StudioMode.DefaultWindowHonesty + " "
+            + StudioHotkeys.FocusHonesty,
             "muted",
             8F,
             bold: false);
@@ -2413,6 +2416,12 @@ public class MainForm : Form
             Mute = string.IsNullOrWhiteSpace(_hotkeyMuteBox.Text) ? "F8" : _hotkeyMuteBox.Text.Trim(),
             LayoutSwitch = string.IsNullOrWhiteSpace(_hotkeyLayoutBox.Text) ? "F7" : _hotkeyLayoutBox.Text.Trim()
         };
+        _hotkeyDispatcher?.Dispose();
+        if (!StudioHotkeys.TryValidateSet(hotkeys, out _))
+        {
+            hotkeys = StudioHotkeys.CreateDefaults();
+        }
+
         _hotkeyDispatcher = new HotkeyDispatcher(hotkeys, new MainFormSessionCommands(this));
     }
 
@@ -2420,8 +2429,20 @@ public class MainForm : Form
     internal bool ProcessHotkeyForTests(Keys key, Keys modifiers) =>
         _hotkeyDispatcher?.TryHandle(key, modifiers) ?? false;
 
+    /// <summary>Test hook for the form ProcessCmdKey path, including typing-target suppression.</summary>
+    internal bool ProcessCmdKeyForTests(Keys keyData)
+    {
+        var msg = Message.Create(Handle, 0, IntPtr.Zero, IntPtr.Zero);
+        return ProcessCmdKey(ref msg, keyData);
+    }
+
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (IsDisposed || StudioHotkeys.IsTypingTarget(ActiveControl))
+        {
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         var key = keyData & Keys.KeyCode;
         var modifiers = keyData & (Keys.Control | Keys.Shift | Keys.Alt);
         if (_hotkeyDispatcher is not null && _hotkeyDispatcher.TryHandle(key, modifiers))

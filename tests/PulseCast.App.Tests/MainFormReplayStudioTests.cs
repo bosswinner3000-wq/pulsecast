@@ -73,6 +73,8 @@ public class MainFormReplayStudioTests
                 Assert.NotNull(honesty);
                 Assert.Contains("virtual", honesty!.Text, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains("soak", honesty.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("not claimed proven green", honesty.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("PulseCast Dev", honesty.Text, StringComparison.Ordinal);
             }
             catch (Exception ex)
             {
@@ -121,6 +123,15 @@ public class MainFormReplayStudioTests
                 var micMute = form.Controls.Find("micMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
                 Assert.NotNull(micMute);
                 Assert.True(micMute!.Checked);
+
+                var hotkeyBox = form.Controls.Find("hotkeyMuteTextBox", true).OfType<TextBox>().First();
+                hotkeyBox.Focus();
+                Application.DoEvents();
+                Assert.True(StudioHotkeys.IsTypingTarget(hotkeyBox));
+                var muteWhileTyping = micMute.Checked;
+                Assert.False(form.ProcessCmdKeyForTests(Keys.F8));
+                Application.DoEvents();
+                Assert.Equal(muteWhileTyping, micMute.Checked);
 
                 var layout = form.Controls.Find("layoutComboBox", true).OfType<ComboBox>().FirstOrDefault();
                 Assert.NotNull(layout);

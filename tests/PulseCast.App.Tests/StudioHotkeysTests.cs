@@ -32,6 +32,28 @@ public class StudioHotkeysTests
 
         Assert.False(StudioHotkeys.TryParse("not-a-key", out _));
         Assert.False(StudioHotkeys.TryParse("", out _));
+        Assert.False(StudioHotkeys.TryValidate("Alt+F4", out var reserved));
+        Assert.Contains("reserved", reserved, StringComparison.OrdinalIgnoreCase);
+        Assert.False(StudioHotkeys.TryValidate("Ctrl+C", out _));
+    }
+
+    [Fact]
+    public void Dispatcher_IgnoresKeysAfterDispose()
+    {
+        var commands = new RecordingSessionCommands();
+        var dispatcher = new HotkeyDispatcher(StudioHotkeys.CreateDefaults(), commands);
+        dispatcher.Dispose();
+        Assert.False(dispatcher.TryHandle(Keys.F9, Keys.None));
+        Assert.Equal(0, commands.GoLiveCount);
+    }
+
+    [Fact]
+    public void ValidateSet_RejectsDuplicateBindings()
+    {
+        var hotkeys = StudioHotkeys.CreateDefaults();
+        hotkeys.Stop = "F9";
+        Assert.False(StudioHotkeys.TryValidateSet(hotkeys, out var error));
+        Assert.Contains("different", error, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
