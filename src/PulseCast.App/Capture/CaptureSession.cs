@@ -202,11 +202,13 @@ public sealed class CaptureSession : IAsyncDisposable
 
             while (true)
             {
-                var micReady = !haveMic || micCarry.Length >= MixQuantumBytes;
-                var loopReady = !haveLoop || loopCarry.Length >= MixQuantumBytes;
-                // Emit when at least one active source has a quantum. TakeQuantum pads a
-                // quiet peer with silence so idle WASAPI loopback cannot stall mic audio.
-                if (!micReady && !loopReady)
+                var micHasQuantum = haveMic && micCarry.Length >= MixQuantumBytes;
+                var loopHasQuantum = haveLoop && loopCarry.Length >= MixQuantumBytes;
+                // Emit when at least one present source has a quantum. A missing mic or
+                // desktop device must not count as ready, or TakeQuantum would pad empty
+                // carry into a silence flood. When both sources exist, TakeQuantum still
+                // pads a quiet peer so idle WASAPI loopback cannot stall mic audio.
+                if (!micHasQuantum && !loopHasQuantum)
                 {
                     break;
                 }

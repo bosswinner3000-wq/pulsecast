@@ -282,7 +282,7 @@ public class AudioMixerTests
             mixer: mixer);
 
         await session.StartAsync();
-        var mixed = await DequeueMixedAsync(session);
+        var mixed = await DequeueMixedAsync(session, firstSample: 2000);
         Assert.Equal(2000, BitConverter.ToInt16(mixed, 0));
         Assert.True(mixer.Desktop.PeakLevel > 0);
         Assert.Equal(0f, mixer.Microphone.PeakLevel);
@@ -318,8 +318,31 @@ public class AudioMixerTests
             mixer: mixer);
 
         await session.StartAsync();
-        var mixed = await DequeueMixedAsync(session);
+        var mixed = await DequeueMixedAsync(session, firstSample: 4000);
         Assert.Equal(4000, BitConverter.ToInt16(mixed, 0));
+        await session.StopAsync();
+    }
+
+    [Fact]
+    public async Task CaptureSession_MissingMicrophone_DoesNotFloodSilenceBeforeDesktopAudio()
+    {
+        var mixer = new AudioMixer();
+        await using var loop = new ToneAudioSource(
+            AudioEndpointRole.Loopback,
+            amplitude: 8000,
+            firstChunkDelay: TimeSpan.FromMilliseconds(80));
+        await using var session = new CaptureSession(
+            video: null,
+            microphone: null,
+            loopback: loop,
+            mixer: mixer);
+
+        await session.StartAsync();
+        await Task.Delay(40);
+        Assert.Equal(0, session.MixedAudioQueue.Count);
+
+        var mixed = await DequeueMixedAsync(session, firstSample: 8000);
+        Assert.Equal(8000, BitConverter.ToInt16(mixed, 0));
         await session.StopAsync();
     }
 
@@ -347,7 +370,7 @@ public class AudioMixerTests
         Assert.Equal(0f, mixer.Desktop.PeakLevel);
     }
 
-    private static async Task<byte[]> DequeueMixedAsync(CaptureSession session)
+    private static async Task<byte[]> DequeueMixedAsync(CaptureSession session, short? firstSample = null)
     {
         var deadline = DateTime.UtcNow.AddSeconds(3);
         while (DateTime.UtcNow < deadline)
@@ -356,7 +379,11 @@ public class AudioMixerTests
             {
                 try
                 {
-                    return sample.Pcm.ToArray();
+                    var pcm = sample.Pcm.ToArray();
+                    if (firstSample is null || (pcm.Length >= 2 && BitConverter.ToInt16(pcm, 0) == firstSample.Value))
+                    {
+                        return pcm;
+                    }
                 }
                 finally
                 {
@@ -367,7 +394,7 @@ public class AudioMixerTests
             await Task.Delay(10);
         }
 
-        throw new TimeoutException("Mixer produced no mixed audio quantum before the wait deadline.");
+        throw new TimeoutException("Mixer produced no matching mixed audio quantum before the wait deadline.");
     }
 
     private static byte[] ToneS16Stereo(short amplitude, int frames)
@@ -410,10 +437,13 @@ public class AudioMixerTests
         private Task? _loop;
         private int _generation;
 
-        public ToneAudioSource(AudioEndpointRole role, short amplitude)
+        private readonly TimeSpan _firstChunkDelay;
+
+        public ToneAudioSource(AudioEndpointRole role, short amplitude, TimeSpan? firstChunkDelay = null)
         {
             Endpoint = new AudioEndpointInfo("fake/" + role, role.ToString(), role, IsDefault: true);
             _amplitude = amplitude;
+            _firstChunkDelay = firstChunkDelay ?? TimeSpan.Zero;
         }
 
         public AudioEndpointInfo Endpoint { get; }
@@ -435,6 +465,18 @@ public class AudioMixerTests
             var generation = Generation;
             _loop = Task.Run(async () =>
             {
+                if (_firstChunkDelay > TimeSpan.Zero)
+                {
+                    try
+                    {
+                        await Task.Delay(_firstChunkDelay, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+                }
+
                 long timestamp = 0;
                 while (!token.IsCancellationRequested)
                 {

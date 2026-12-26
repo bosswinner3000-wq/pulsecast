@@ -15,6 +15,7 @@ A slim mixer on the 1.3 WASAPI mic + desktop path: plain names, level, mute, opt
 - Level (0–100%), mute, optional monitoring mark per source (monitoring off by default)
 - Optional filters off until asked: **Reduce noise** (soft gate), **EQ** (gentle presence), **Compressor**
 - Mix path applies channel processing before mic+desktop sum in `CaptureSession`
+- A missing mic or desktop source waits for the remaining device instead of padding empty carry into silence
 - Shared mixer instance via `StreamService.Mixer` so controls work during a live session
 - Privacy off / stop still flushes queues and resets meters; level, mute, and monitor marks stay put
 - Default device pickers unchanged (`Default microphone` / `Default desktop audio`)
