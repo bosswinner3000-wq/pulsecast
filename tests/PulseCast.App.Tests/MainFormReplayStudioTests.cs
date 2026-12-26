@@ -20,6 +20,7 @@ public class MainFormReplayStudioTests
             {
                 Application.EnableVisualStyles();
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.Show();
@@ -86,6 +87,7 @@ public class MainFormReplayStudioTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA replay/studio UI test timed out.");
@@ -107,6 +109,7 @@ public class MainFormReplayStudioTests
             {
                 Application.EnableVisualStyles();
                 using var form = new MainForm();
+                form.SuppressFirstRunGuide = true;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Location = new Point(-4000, -4000);
                 form.Show();
@@ -155,6 +158,7 @@ public class MainFormReplayStudioTests
             }
         });
 
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         Assert.True(done.Wait(TimeSpan.FromSeconds(30)), "STA hotkey dispatch test timed out.");
