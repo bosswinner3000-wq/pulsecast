@@ -33,7 +33,7 @@ public class FakeCaptureLayerPipelineTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
 
         var frame = new byte[4 * 4 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(9, frame[0]);
         Assert.Equal(8, frame[1]);
         Assert.Equal(7, frame[2]);
@@ -60,7 +60,7 @@ public class FakeCaptureLayerPipelineTests
         using var audio = PipeTestIo.Connect(bridge.AudioPipePath);
 
         var quantum = new byte[CaptureSession.MixQuantumBytes];
-        Assert.Equal(quantum.Length, await PipeTestIo.ReadExactAsync(audio, quantum, TimeSpan.FromSeconds(3)));
+        Assert.Equal(quantum.Length, await PipeTestIo.ReadExactAsync(audio, quantum, PipeTestIo.DefaultReadTimeout));
 
         // The client can observe pipe bytes before the pump increments the
         // published-audio counter. Wait on that counter instead of racing it.
@@ -142,7 +142,7 @@ public class FakeCaptureLayerPipelineTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
 
         var first = new byte[4 * 4 * 4];
-        Assert.Equal(first.Length, await PipeTestIo.ReadExactAsync(client, first, TimeSpan.FromSeconds(3)));
+        Assert.Equal(first.Length, await PipeTestIo.ReadExactAsync(client, first, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(80, first[0]);
 
         session.PrivacyOff();

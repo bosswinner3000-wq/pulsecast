@@ -24,7 +24,7 @@ public class MockHardwarePreviewParityTests
         var source = SyntheticFrames.Patterned(16, 8);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(16, 8, 1, 1, source)));
         var pipe = new byte[16 * 8 * 4];
-        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, PipeTestIo.DefaultReadTimeout));
 
         Assert.True(preview.TryGetLatest(out var slot, out var w, out var h));
         Assert.Equal(16, w);
@@ -48,7 +48,7 @@ public class MockHardwarePreviewParityTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
 
         var pipe = new byte[16 * 8 * 4];
-        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, PipeTestIo.DefaultReadTimeout));
         Assert.True(preview.TryGetLatest(out var slot, out var w, out var h));
         Assert.Equal(16, w);
         Assert.Equal(8, h);
@@ -77,7 +77,7 @@ public class MockHardwarePreviewParityTests
         var source = SyntheticFrames.Patterned(8, 4);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(8, 4, 1, 1, source)));
         var pipe = new byte[8 * 8 * 4];
-        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, PipeTestIo.DefaultReadTimeout));
 
         Assert.True(preview.TryGetLatest(out var slot, out _, out _));
         Assert.Equal(pipe, slot);

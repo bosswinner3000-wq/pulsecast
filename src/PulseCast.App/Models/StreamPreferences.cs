@@ -16,6 +16,9 @@ public sealed class StreamPreferences
     public bool FirstRunCompleted { get; set; }
     public bool RecordLocally { get; set; }
     public string? LocalRecordingPath { get; set; }
+    /// <summary>Milestone 5.2 Also send to destination label (never includes the also stream key).</summary>
+    public string AlsoSendTo { get; set; } = DualOutput.Off;
+    public string AlsoServerUrl { get; set; } = string.Empty;
     public bool TlsVerify { get; set; } = true;
     public string? TlsCaFilePath { get; set; }
     public DateTime? LastSavedUtc { get; set; }

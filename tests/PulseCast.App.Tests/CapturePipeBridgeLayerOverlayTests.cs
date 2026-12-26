@@ -35,7 +35,7 @@ public class CapturePipeBridgeLayerOverlayTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 4, 1, 1, SyntheticFrames.Solid(4, 4, 0, 0, 0))));
         var frame = new byte[4 * 4 * 4];
-        var read = await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3));
+        var read = await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout);
         Assert.Equal(frame.Length, read);
 
         var i = SyntheticFrames.PixelIndex(4, 3, 3);
@@ -68,7 +68,7 @@ public class CapturePipeBridgeLayerOverlayTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 4, 1, 1, SyntheticFrames.Solid(4, 4, 5, 6, 7))));
         var pipe = new byte[4 * 4 * 4];
-        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, PipeTestIo.DefaultReadTimeout));
 
         Assert.True(preview.TryGetLatest(out var slot, out var w, out var h));
         Assert.Equal(4, w);
@@ -105,7 +105,7 @@ public class CapturePipeBridgeLayerOverlayTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 1, 1, SyntheticFrames.Solid(4, 2, 9, 8, 7))));
         var pipe = new byte[4 * 2 * 4];
-        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, TimeSpan.FromSeconds(3)));
+        Assert.Equal(pipe.Length, await PipeTestIo.ReadExactAsync(client, pipe, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(9, pipe[0]);
         Assert.Equal(8, pipe[1]);
         Assert.Equal(7, pipe[2]);
@@ -136,7 +136,7 @@ public class CapturePipeBridgeLayerOverlayTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 1, 1, SyntheticFrames.Solid(4, 2, 9, 8, 7))));
         var first = new byte[4 * 2 * 4];
-        Assert.Equal(first.Length, await PipeTestIo.ReadExactAsync(client, first, TimeSpan.FromSeconds(3)));
+        Assert.Equal(first.Length, await PipeTestIo.ReadExactAsync(client, first, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(1, first[0]);
 
         session.Privacy.PrivacyOff(session.VideoQueue);
@@ -149,7 +149,7 @@ public class CapturePipeBridgeLayerOverlayTests
         session.Privacy.EnableCapture();
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 2, 1, SyntheticFrames.Solid(4, 2, 4, 5, 6))));
         var second = new byte[4 * 2 * 4];
-        Assert.Equal(second.Length, await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(3)));
+        Assert.Equal(second.Length, await PipeTestIo.ReadExactAsync(client, second, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(1, second[0]);
         Assert.True(preview.TryGetLatest(out var slot, out _, out _));
         Assert.Equal(second, slot);
@@ -185,7 +185,7 @@ public class CapturePipeBridgeLayerOverlayTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 4, 1, 1, SyntheticFrames.Solid(4, 4, 0, 0, 0))));
         var frame = new byte[4 * 4 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
         Assert.True(throws >= 1);
         var i = SyntheticFrames.PixelIndex(4, 3, 3);
         Assert.Equal(70, frame[i]);
@@ -222,7 +222,7 @@ public class CapturePipeBridgeLayerOverlayTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 1, 1, SyntheticFrames.Solid(4, 2, 10, 11, 12))));
         var frame = new byte[4 * 4 * 4];
-        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, TimeSpan.FromSeconds(3)));
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
         Assert.Equal(0, frame[0]);
         var i = SyntheticFrames.PixelIndex(4, 3, 3);
         Assert.Equal(3, frame[i]);

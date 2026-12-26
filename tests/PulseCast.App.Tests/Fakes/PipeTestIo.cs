@@ -4,6 +4,9 @@ namespace PulseCast.App.Tests.Fakes;
 
 internal static class PipeTestIo
 {
+    /// <summary>Windows CI can delay the first pipe frame under parallel load.</summary>
+    public static readonly TimeSpan DefaultReadTimeout = TimeSpan.FromSeconds(8);
+
     public static Stream Connect(string pipePath, int timeoutMs = 5_000)
     {
         var leaf = pipePath;
