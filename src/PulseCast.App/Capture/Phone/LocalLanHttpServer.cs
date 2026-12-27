@@ -192,8 +192,8 @@ public sealed class LocalLanHttpServer : IDisposable
                         : router.Handle(request);
                 }
 
-                using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                writeCts.CancelAfter(DefaultReadTimeout);
+                // Independent of shutdown so a request released by Stop can still get its 503.
+                using var writeCts = new CancellationTokenSource(DefaultReadTimeout);
                 await WriteResponseAsync(stream, response, writeCts.Token).ConfigureAwait(false);
             }
         }

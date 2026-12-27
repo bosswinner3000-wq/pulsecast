@@ -21,6 +21,7 @@ internal sealed class UiThreadDispatcher
     private readonly int _uiThreadId;
     private readonly TimeSpan _wait;
     private readonly CancellationTokenSource _detached = new();
+    private int _waiting;
 
     public UiThreadDispatcher(Control owner, TimeSpan? wait = null)
     {
@@ -28,6 +29,8 @@ internal sealed class UiThreadDispatcher
         _uiThreadId = Environment.CurrentManagedThreadId;
         _wait = wait ?? DefaultWait;
     }
+
+    internal int WaitingCount => Volatile.Read(ref _waiting);
 
     public void Detach() => _detached.Cancel();
 
@@ -81,6 +84,7 @@ internal sealed class UiThreadDispatcher
             throw new RemoteControlUnavailableException("Remote is stopped.");
         }
 
+        Interlocked.Increment(ref _waiting);
         try
         {
             if (!completion.Task.Wait(_wait, detached))
@@ -104,6 +108,10 @@ internal sealed class UiThreadDispatcher
         catch (AggregateException)
         {
             // Rethrow the original exception below.
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
         }
 
         return completion.Task.GetAwaiter().GetResult();

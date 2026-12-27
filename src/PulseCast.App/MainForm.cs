@@ -1924,6 +1924,9 @@ public class MainForm : Form
     /// <summary>Test hook for the LAN remote router built from the current pairing session.</summary>
     internal LocalLanControlRouter? LanRouterForTests => _lanRouter;
 
+    /// <summary>Test hook for the dispatcher that moves remote requests onto the UI thread.</summary>
+    internal UiThreadDispatcher? RemoteDispatcherForTests => _remoteDispatcher;
+
     /// <summary>Test hook to set a plain-words 1.6-style load warning for remote status.</summary>
     internal void SetLoadWarningForTests(string? plain) => _loadWarning.PlainText = plain;
 

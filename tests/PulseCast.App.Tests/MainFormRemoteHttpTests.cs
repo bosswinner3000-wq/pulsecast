@@ -6,7 +6,6 @@ using System.Text;
 using System.Text.Json;
 using System.Windows.Forms;
 using PulseCast.App.Capture;
-using PulseCast.App.Capture.Phone;
 using PulseCast.App.Services;
 using PulseCast.App.UI;
 using Xunit;
@@ -150,7 +149,7 @@ public class MainFormRemoteHttpTests : IDisposable
             Assert.All(statusChanges, change => Assert.Equal(uiThreadId, change.ThreadId));
 
             // Stopping the remote while a request waits for the UI thread must not deadlock.
-            var router = OnUi(form, () => form.LanRouterForTests!);
+            var dispatcher = OnUi(form, () => form.RemoteDispatcherForTests!);
             using var blocked = new ManualResetEventSlim(false);
             using var release = new ManualResetEventSlim(false);
             var stopTask = Task.Run(() => OnUi(form, () =>
@@ -161,13 +160,13 @@ public class MainFormRemoteHttpTests : IDisposable
                 return true;
             }));
             Assert.True(blocked.Wait(TimeSpan.FromSeconds(10)));
-            var pending = Task.Run(() => router.Handle(new LocalLanRequest(
-                "GET", "/api/remote/status", "code=" + code, null, Host: "127.0.0.1")));
-            await Task.Delay(100);
+            var pending = http.GetAsync($"{baseUrl}/api/remote/status?code={code}");
+            await WaitUntil(() => dispatcher.WaitingCount > 0);
             release.Set();
             await stopTask.WaitAsync(TimeSpan.FromSeconds(10));
-            var stopped = await pending.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Contains(stopped.StatusCode, new[] { 403, 503 });
+            using var stopped = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, stopped.StatusCode);
+            Assert.Equal("Remote is stopped.", await stopped.Content.ReadAsStringAsync());
         }
         finally
         {
