@@ -62,7 +62,7 @@ public class MainFormRemoteTests
                     "GET",
                     "/api/remote/status",
                     "code=" + code,
-                    Body: null));
+                    Body: null, Host: "127.0.0.1"));
                 Assert.Equal(200, response.StatusCode);
                 using var doc = JsonDocument.Parse(response.BodyText);
                 Assert.Equal("Not streaming", doc.RootElement.GetProperty("streamStatus").GetString());

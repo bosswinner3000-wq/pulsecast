@@ -101,6 +101,7 @@ public class MainForm : Form
     private LocalControlSurface? _localControl;
     private LocalLanControlRouter? _lanRouter;
     private LocalLanHttpServer? _lanServer;
+    private UiThreadControlSurface? _remoteSurface;
     private readonly LoadWarningHolder _loadWarning = new();
     private ComboBox _platformBox = null!;
     private Label _destinationHonestyLabel = null!;
@@ -1879,9 +1880,11 @@ public class MainForm : Form
 
         var layoutLabels = NamedLayoutCatalog.Entries.Select(e => e.DisplayName).ToArray();
         var hosts = new List<string> { "127.0.0.1", "localhost", pairingHost(pairing) };
+        _remoteSurface?.Detach();
+        _remoteSurface = new UiThreadControlSurface(this, _localControl);
         _lanRouter = new LocalLanControlRouter(
             pairing,
-            _localControl,
+            _remoteSurface,
             phonePageHtml: PhoneWebAppPage.RenderHtml(new PhoneWebAppPageModel(
                 pairing.PairingCode,
                 new[] { "720p", "1080p", "Best the phone reports" })),
@@ -1905,6 +1908,8 @@ public class MainForm : Form
 
     private void StopLanRemote()
     {
+        _remoteSurface?.Detach();
+        _remoteSurface = null;
         try { _lanServer?.Stop(); } catch { /* ignore */ }
         _phonePairing?.Revoke();
         _lanRouter = null;

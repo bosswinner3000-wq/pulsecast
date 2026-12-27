@@ -13,19 +13,30 @@ public sealed class LocalLanHttpServer : IDisposable
 {
     public const int DefaultPort = 8787;
     public const int MaxHeaderBytes = 8 * 1024;
+    public const int DefaultMaxConnections = 16;
+    public static readonly TimeSpan DefaultReadTimeout = TimeSpan.FromSeconds(5);
 
     private readonly object _gate = new();
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _acceptLoop;
     private LocalLanControlRouter? _router;
+    private SemaphoreSlim? _connectionSlots;
     private bool _disposed;
 
     public bool IsRunning { get; private set; }
     public int Port { get; private set; }
     public string BindAddress { get; private set; } = "127.0.0.1";
+    public int MaxConnections { get; private set; } = DefaultMaxConnections;
 
-    public void Start(LocalLanControlRouter router, string bindAddress, int port)
+    internal int ActiveConnections => _connectionSlots is { } slots ? MaxConnections - slots.CurrentCount : 0;
+
+    public void Start(
+        LocalLanControlRouter router,
+        string bindAddress,
+        int port,
+        int maxConnections = DefaultMaxConnections,
+        TimeSpan? readTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(router);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -43,15 +54,25 @@ public sealed class LocalLanHttpServer : IDisposable
                 bindAddress = "127.0.0.1";
             }
 
+            var timeout = readTimeout ?? DefaultReadTimeout;
+            if (timeout <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(readTimeout));
+            }
+
             var listener = new TcpListener(ip, port);
             listener.Start();
             _listener = listener;
             _router = router;
             _cts = new CancellationTokenSource();
+            MaxConnections = Math.Max(1, maxConnections);
+            var slots = new SemaphoreSlim(MaxConnections, MaxConnections);
+            _connectionSlots = slots;
             Port = ((IPEndPoint)listener.LocalEndpoint).Port;
             BindAddress = bindAddress;
             IsRunning = true;
-            _acceptLoop = Task.Run(() => AcceptLoopAsync(_cts.Token));
+            var token = _cts.Token;
+            _acceptLoop = Task.Run(() => AcceptLoopAsync(slots, timeout, token));
         }
     }
 
@@ -74,6 +95,7 @@ public sealed class LocalLanHttpServer : IDisposable
             _cts = null;
             _acceptLoop = null;
             _router = null;
+            _connectionSlots = null;
             IsRunning = false;
         }
 
@@ -81,6 +103,7 @@ public sealed class LocalLanHttpServer : IDisposable
         try { listener?.Stop(); } catch { /* ignore */ }
         try { loop?.Wait(TimeSpan.FromSeconds(2)); } catch { /* ignore */ }
         try { cts?.Dispose(); } catch { /* ignore */ }
+        // In-flight handlers may still release their permit, so the semaphore is left to GC.
     }
 
     public void Dispose()
@@ -94,7 +117,7 @@ public sealed class LocalLanHttpServer : IDisposable
         _disposed = true;
     }
 
-    private async Task AcceptLoopAsync(CancellationToken cancellationToken)
+    private async Task AcceptLoopAsync(SemaphoreSlim slots, TimeSpan readTimeout, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -108,7 +131,17 @@ public sealed class LocalLanHttpServer : IDisposable
                 }
 
                 client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
-                _ = Task.Run(() => HandleClientAsync(client, cancellationToken), cancellationToken);
+                if (cancellationToken.IsCancellationRequested || !slots.Wait(0))
+                {
+                    client.Dispose();
+                    client = null;
+                    continue;
+                }
+
+                var accepted = client;
+                client = null;
+                // No token here: the handler must always run so it releases its permit.
+                _ = Task.Run(() => HandleClientAsync(accepted, slots, readTimeout, cancellationToken));
             }
             catch (OperationCanceledException)
             {
@@ -131,16 +164,21 @@ public sealed class LocalLanHttpServer : IDisposable
         }
     }
 
-    private async Task HandleClientAsync(TcpClient client, CancellationToken cancellationToken)
+    private async Task HandleClientAsync(
+        TcpClient client,
+        SemaphoreSlim slots,
+        TimeSpan readTimeout,
+        CancellationToken cancellationToken)
     {
-        using (client)
+        try
         {
-            try
+            using (client)
             {
-                client.ReceiveTimeout = 5000;
-                client.SendTimeout = 5000;
+                using var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                readCts.CancelAfter(readTimeout);
                 await using var stream = client.GetStream();
-                var request = await ReadRequestAsync(stream, cancellationToken).ConfigureAwait(false);
+                var clientIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString();
+                var request = await ReadRequestAsync(stream, clientIp, readCts.Token).ConfigureAwait(false);
                 LocalLanResponse response;
                 if (request is null)
                 {
@@ -154,16 +192,25 @@ public sealed class LocalLanHttpServer : IDisposable
                         : router.Handle(request);
                 }
 
-                await WriteResponseAsync(stream, response, cancellationToken).ConfigureAwait(false);
+                using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                writeCts.CancelAfter(DefaultReadTimeout);
+                await WriteResponseAsync(stream, response, writeCts.Token).ConfigureAwait(false);
             }
-            catch
-            {
-                // Drop the connection; do not leak pairing codes or exception text.
-            }
+        }
+        catch
+        {
+            // Drop the connection; do not leak pairing codes or exception text.
+        }
+        finally
+        {
+            slots.Release();
         }
     }
 
-    private static async Task<LocalLanRequest?> ReadRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private static async Task<LocalLanRequest?> ReadRequestAsync(
+        NetworkStream stream,
+        string? clientIp,
+        CancellationToken cancellationToken)
     {
         var buffer = new byte[MaxHeaderBytes + LocalLanControlRouter.MaxBodyBytes];
         var filled = 0;
@@ -187,7 +234,7 @@ public sealed class LocalLanHttpServer : IDisposable
 
         if (headerEnd < 0)
         {
-            return new LocalLanRequest("GET", "/", null, null, BodyByteCount: MaxHeaderBytes + 1);
+            return new LocalLanRequest("GET", "/", null, null, BodyByteCount: MaxHeaderBytes + 1, ClientIp: clientIp);
         }
 
         var headerText = Encoding.ASCII.GetString(buffer, 0, headerEnd);
@@ -240,7 +287,15 @@ public sealed class LocalLanHttpServer : IDisposable
 
         if (contentLength < 0 || contentLength > LocalLanControlRouter.MaxBodyBytes)
         {
-            return new LocalLanRequest(method, path, query, Body: null, host, origin, BodyByteCount: Math.Max(contentLength, LocalLanControlRouter.MaxBodyBytes + 1));
+            return new LocalLanRequest(
+                method,
+                path,
+                query,
+                Body: null,
+                host,
+                origin,
+                BodyByteCount: Math.Max(contentLength, LocalLanControlRouter.MaxBodyBytes + 1),
+                ClientIp: clientIp);
         }
 
         var bodyStart = headerEnd + 4;
@@ -265,7 +320,7 @@ public sealed class LocalLanHttpServer : IDisposable
         }
 
         var body = contentLength == 0 ? null : Encoding.UTF8.GetString(bodyBytes, 0, copied);
-        return new LocalLanRequest(method, path, query, body, host, origin, contentLength);
+        return new LocalLanRequest(method, path, query, body, host, origin, contentLength, clientIp);
     }
 
     private static int IndexOfHeaderEnd(byte[] buffer, int length)

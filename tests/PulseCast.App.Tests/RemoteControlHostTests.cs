@@ -66,10 +66,10 @@ public class RemoteControlHostTests
             phonePageHtml: "<html>phone</html>",
             remotePageHtml: RemoteControlPage.RenderHtml(new RemoteControlPageModel("AB12CD", new[] { "Screen" })));
 
-        var bad = router.Handle(new LocalLanRequest("GET", "/remote", "code=WRONG", Body: null));
+        var bad = router.Handle(new LocalLanRequest("GET", "/remote", "code=WRONG", Body: null, Host: "127.0.0.1"));
         Assert.Equal(403, bad.StatusCode);
 
-        var ok = router.Handle(new LocalLanRequest("GET", "/remote", "code=AB12CD", Body: null));
+        var ok = router.Handle(new LocalLanRequest("GET", "/remote", "code=AB12CD", Body: null, Host: "127.0.0.1"));
         Assert.Equal(200, ok.StatusCode);
         Assert.Contains("PulseCast Remote", ok.BodyText, StringComparison.Ordinal);
         Assert.Contains("text/html", ok.ContentType, StringComparison.OrdinalIgnoreCase);
@@ -85,8 +85,8 @@ public class RemoteControlHostTests
             phonePageHtml: "<html>camera</html>",
             remotePageHtml: "<html>remote</html>");
 
-        var phone = router.Handle(new LocalLanRequest("GET", "/phone", "code=SHARE1", Body: null));
-        var remote = router.Handle(new LocalLanRequest("GET", "/remote", "code=SHARE1", Body: null));
+        var phone = router.Handle(new LocalLanRequest("GET", "/phone", "code=SHARE1", Body: null, Host: "127.0.0.1"));
+        var remote = router.Handle(new LocalLanRequest("GET", "/remote", "code=SHARE1", Body: null, Host: "127.0.0.1"));
         Assert.Equal(200, phone.StatusCode);
         Assert.Equal(200, remote.StatusCode);
         Assert.Contains("camera", phone.BodyText, StringComparison.Ordinal);
@@ -114,7 +114,7 @@ public class RemoteControlHostTests
             phonePageHtml: "p",
             remotePageHtml: "r");
 
-        var status0 = router.Handle(new LocalLanRequest("GET", "/api/remote/status", "code=CMD001", Body: null));
+        var status0 = router.Handle(new LocalLanRequest("GET", "/api/remote/status", "code=CMD001", Body: null, Host: "127.0.0.1"));
         Assert.Equal(200, status0.StatusCode);
         using (var doc = JsonDocument.Parse(status0.BodyText))
         {
@@ -126,7 +126,7 @@ public class RemoteControlHostTests
             "POST",
             "/api/remote/command",
             "code=CMD001",
-            Body: """{"action":"go-live"}"""));
+            Body: """{"action":"go-live"}""", Host: "127.0.0.1"));
         Assert.Equal(200, goLive.StatusCode);
         Assert.True(streaming);
 
@@ -134,24 +134,24 @@ public class RemoteControlHostTests
             "POST",
             "/api/remote/command",
             "code=CMD001",
-            Body: """{"action":"set-mic-muted","muted":true}"""));
+            Body: """{"action":"set-mic-muted","muted":true}""", Host: "127.0.0.1"));
         Assert.True(mixer.Microphone.IsMuted);
 
         router.Handle(new LocalLanRequest(
             "POST",
             "/api/remote/command",
             "code=CMD001",
-            Body: """{"action":"set-desktop-muted","muted":true}"""));
+            Body: """{"action":"set-desktop-muted","muted":true}""", Host: "127.0.0.1"));
         Assert.True(mixer.Desktop.IsMuted);
 
         router.Handle(new LocalLanRequest(
             "POST",
             "/api/remote/command",
             "code=CMD001",
-            Body: """{"action":"apply-layout","layout":"Camera"}"""));
+            Body: """{"action":"apply-layout","layout":"Camera"}""", Host: "127.0.0.1"));
         Assert.Equal(NamedLayoutKind.Camera, layouts.Current);
 
-        var status1 = router.Handle(new LocalLanRequest("GET", "/api/remote/status", "code=CMD001", Body: null));
+        var status1 = router.Handle(new LocalLanRequest("GET", "/api/remote/status", "code=CMD001", Body: null, Host: "127.0.0.1"));
         using (var doc = JsonDocument.Parse(status1.BodyText))
         {
             Assert.True(doc.RootElement.GetProperty("streaming").GetBoolean());
@@ -166,7 +166,7 @@ public class RemoteControlHostTests
             "POST",
             "/api/remote/command",
             "code=CMD001",
-            Body: """{"action":"stop"}"""));
+            Body: """{"action":"stop"}""", Host: "127.0.0.1"));
         Assert.False(streaming);
     }
 
@@ -174,6 +174,8 @@ public class RemoteControlHostTests
     public void PlatformHonesty_Constants_StateNativeSeparate_BrowserCameraStays_LocalOnly()
     {
         Assert.Contains("separate product", PulseCastRemote.NativeAppHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("QR", PulseCastRemote.CombinedHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("pairing code", PulseCastRemote.NativeAppHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("no-install", PulseCastRemote.BrowserCameraHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("local network", PulseCastRemote.LocalNetworkHonesty, StringComparison.OrdinalIgnoreCase);
     }
