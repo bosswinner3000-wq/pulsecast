@@ -18,8 +18,8 @@ A local-network phone remote that controls PulseCast with live status, reusing 3
 - `RemoteControlPage` — no-install remote HTML (layouts, mute, privacy, save replay, take, Go live/Stop, status) with keyboard focus, reduced-motion, and disconnected/error copy
 - `LocalLanControlRouter` — GET pages + GET `/api/remote/status` + POST `/api/remote/command` (pairing-code gated); unauthenticated `/health` only
 - `LocalLanHttpServer` — opt-in TcpListener, off until **PulseCast Remote** is tapped; Stop remote / form close / dispose shut the socket down
-- Remote HTTP commands and status reads run on the WinForms UI thread; stopping the remote releases any waiting request
-- Failed pairing attempts are rate-limited per client IP and expire after a 30-second window; valid polls do not clear them
+- Each remote command and its status snapshot run together on the WinForms UI thread; stopping the remote releases any waiting request
+- Failed pairing attempts are rate-limited per client IP and expire after a 30-second window; valid polls do not clear them, and active lockouts are never evicted
 - The listener drops stalled requests after 5 seconds and caps simultaneous connections at 16
 - Missing or spoofed Host/Origin, path traversal, oversized bodies, numeric layouts, and malformed JSON are rejected
 - Pairing codes and remote URLs are scrubbed by `DiagnosticRedactor`

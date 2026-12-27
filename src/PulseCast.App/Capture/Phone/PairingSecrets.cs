@@ -49,6 +49,7 @@ public sealed class PairingAttemptLimiter
     private readonly object _gate = new();
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly Dictionary<string, ClientFailures> _clients = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ClientFailures _overflow = new();
 
     public PairingAttemptLimiter(Func<DateTimeOffset>? utcNow = null)
     {
@@ -60,13 +61,15 @@ public sealed class PairingAttemptLimiter
         lock (_gate)
         {
             var key = NormalizeClient(clientIp);
+            var now = _utcNow();
             if (!_clients.TryGetValue(key, out var state))
             {
-                return false;
+                Prune(_overflow, now);
+                return now < _overflow.LockedUntil;
             }
 
-            Prune(state, _utcNow());
-            return _utcNow() < state.LockedUntil;
+            Prune(state, now);
+            return now < state.LockedUntil;
         }
     }
 
@@ -79,9 +82,15 @@ public sealed class PairingAttemptLimiter
             var key = NormalizeClient(clientIp);
             if (!_clients.TryGetValue(key, out var state))
             {
-                EvictOldestIfFull();
-                state = new ClientFailures();
-                _clients[key] = state;
+                if (TryMakeRoom(now))
+                {
+                    state = new ClientFailures();
+                    _clients[key] = state;
+                }
+                else
+                {
+                    state = _overflow;
+                }
             }
 
             Prune(state, now);
@@ -117,13 +126,27 @@ public sealed class PairingAttemptLimiter
         }
     }
 
-    private void EvictOldestIfFull()
+    private bool TryMakeRoom(DateTimeOffset now)
     {
-        while (_clients.Count >= MaxTrackedClients)
+        if (_clients.Count < MaxTrackedClients)
         {
-            var oldest = _clients.MinBy(p => p.Value.LastSeen);
-            _clients.Remove(oldest.Key);
+            return true;
         }
+
+        // Active lockouts stay in the table. When every entry is locked out, new
+        // clients share the overflow counter instead of evicting one.
+        string? oldest = null;
+        var oldestSeen = DateTimeOffset.MaxValue;
+        foreach (var pair in _clients)
+        {
+            if (now >= pair.Value.LockedUntil && pair.Value.LastSeen <= oldestSeen)
+            {
+                oldest = pair.Key;
+                oldestSeen = pair.Value.LastSeen;
+            }
+        }
+
+        return oldest is not null && _clients.Remove(oldest);
     }
 
     private static void Prune(ClientFailures state, DateTimeOffset now)

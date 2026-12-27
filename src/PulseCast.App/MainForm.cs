@@ -101,7 +101,7 @@ public class MainForm : Form
     private LocalControlSurface? _localControl;
     private LocalLanControlRouter? _lanRouter;
     private LocalLanHttpServer? _lanServer;
-    private UiThreadControlSurface? _remoteSurface;
+    private UiThreadDispatcher? _remoteDispatcher;
     private readonly LoadWarningHolder _loadWarning = new();
     private ComboBox _platformBox = null!;
     private Label _destinationHonestyLabel = null!;
@@ -1880,18 +1880,20 @@ public class MainForm : Form
 
         var layoutLabels = NamedLayoutCatalog.Entries.Select(e => e.DisplayName).ToArray();
         var hosts = new List<string> { "127.0.0.1", "localhost", pairingHost(pairing) };
-        _remoteSurface?.Detach();
-        _remoteSurface = new UiThreadControlSurface(this, _localControl);
+        _remoteDispatcher?.Detach();
+        var dispatcher = new UiThreadDispatcher(this);
+        _remoteDispatcher = dispatcher;
         _lanRouter = new LocalLanControlRouter(
             pairing,
-            _remoteSurface,
+            _localControl,
             phonePageHtml: PhoneWebAppPage.RenderHtml(new PhoneWebAppPageModel(
                 pairing.PairingCode,
                 new[] { "720p", "1080p", "Best the phone reports" })),
             remotePageHtml: RemoteControlPage.RenderHtml(new RemoteControlPageModel(
                 pairing.PairingCode,
                 layoutLabels)),
-            allowedHosts: hosts);
+            allowedHosts: hosts,
+            dispatch: work => dispatcher.Invoke(work));
 
         static string pairingHost(PhonePairingSession session)
         {
@@ -1908,8 +1910,8 @@ public class MainForm : Form
 
     private void StopLanRemote()
     {
-        _remoteSurface?.Detach();
-        _remoteSurface = null;
+        _remoteDispatcher?.Detach();
+        _remoteDispatcher = null;
         try { _lanServer?.Stop(); } catch { /* ignore */ }
         _phonePairing?.Revoke();
         _lanRouter = null;

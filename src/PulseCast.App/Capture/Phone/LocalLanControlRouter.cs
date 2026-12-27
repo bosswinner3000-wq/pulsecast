@@ -31,6 +31,7 @@ public sealed class LocalLanControlRouter
     private readonly string _remotePageHtml;
     private readonly PairingAttemptLimiter _limiter;
     private readonly HashSet<string> _allowedHosts;
+    private readonly Func<Func<LocalLanResponse>, LocalLanResponse>? _dispatch;
 
     public LocalLanControlRouter(
         string pairingCode,
@@ -51,8 +52,10 @@ public sealed class LocalLanControlRouter
         string phonePageHtml,
         string remotePageHtml,
         PairingAttemptLimiter? limiter = null,
-        IEnumerable<string>? allowedHosts = null)
+        IEnumerable<string>? allowedHosts = null,
+        Func<Func<LocalLanResponse>, LocalLanResponse>? dispatch = null)
     {
+        _dispatch = dispatch;
         _pairing = pairing ?? throw new ArgumentNullException(nameof(pairing));
         if (string.IsNullOrWhiteSpace(pairing.PairingCode))
         {
@@ -132,6 +135,19 @@ public sealed class LocalLanControlRouter
             return Text(413, "Request body is too large.");
         }
 
+        if (_dispatch is null)
+        {
+            return HandleAuthenticated(request, path);
+        }
+
+        // One dispatch runs the command and its status snapshot together.
+        return _dispatch(() => _pairing.IsActive
+            ? HandleAuthenticated(request, path)
+            : Text(403, "Pairing expired or stopped. Start PulseCast Remote again."));
+    }
+
+    private LocalLanResponse HandleAuthenticated(LocalLanRequest request, string path)
+    {
         if (string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase))
         {
             if (path == "/phone")

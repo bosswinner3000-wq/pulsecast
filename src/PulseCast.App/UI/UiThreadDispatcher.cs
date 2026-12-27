@@ -1,64 +1,37 @@
 using System.Windows.Forms;
-using PulseCast.App.Capture;
 using PulseCast.App.Services;
 
 namespace PulseCast.App.UI;
 
 /// <summary>
-/// Runs every remote control call on the WinForms UI thread. Calls are posted with
-/// <see cref="Control.BeginInvoke(Delegate)"/> and the caller waits until the UI runs them,
+/// Runs remote control work on the WinForms UI thread. Work is posted with
+/// <see cref="Control.BeginInvoke(Delegate)"/> and the caller waits until the UI runs it,
 /// the remote is detached, or the wait times out. Detaching releases waiters, so stopping
 /// the listener from the UI thread cannot deadlock.
 /// </summary>
-internal sealed class UiThreadControlSurface : ILocalControlSurface
+internal sealed class UiThreadDispatcher
 {
     public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(4);
 
+    private const int Queued = 0;
+    private const int Running = 1;
+    private const int Abandoned = 2;
+
     private readonly Control _owner;
-    private readonly ILocalControlSurface _inner;
     private readonly int _uiThreadId;
     private readonly TimeSpan _wait;
     private readonly CancellationTokenSource _detached = new();
 
-    public UiThreadControlSurface(Control owner, ILocalControlSurface inner, TimeSpan? wait = null)
+    public UiThreadDispatcher(Control owner, TimeSpan? wait = null)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-        _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _uiThreadId = Environment.CurrentManagedThreadId;
         _wait = wait ?? DefaultWait;
     }
 
     public void Detach() => _detached.Cancel();
 
-    public void GoLive() => Run(_inner.GoLive);
-
-    public void Stop() => Run(_inner.Stop);
-
-    public void ToggleMute() => Run(_inner.ToggleMute);
-
-    public void SwitchLayout() => Run(_inner.SwitchLayout);
-
-    public void SaveReplay() => Run(_inner.SaveReplay);
-
-    public void Take() => Run(_inner.Take);
-
-    public void SetMicrophoneMuted(bool muted) => Run(() => _inner.SetMicrophoneMuted(muted));
-
-    public void SetDesktopAudioMuted(bool muted) => Run(() => _inner.SetDesktopAudioMuted(muted));
-
-    public void ApplyLayout(NamedLayoutKind kind) => Run(() => _inner.ApplyLayout(kind));
-
-    public void SetPrivacyOff(bool privacyOff) => Run(() => _inner.SetPrivacyOff(privacyOff));
-
-    public RemoteSessionStatus SnapshotStatus() => Invoke(_inner.SnapshotStatus);
-
-    private void Run(Action action) => Invoke(() =>
-    {
-        action();
-        return true;
-    });
-
-    private T Invoke<T>(Func<T> func)
+    public T Invoke<T>(Func<T> func)
     {
         var detached = _detached.Token;
         if (detached.IsCancellationRequested || _owner.IsDisposed || _owner.Disposing)
@@ -77,18 +50,19 @@ internal sealed class UiThreadControlSurface : ILocalControlSurface
         }
 
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var state = new int[1];
         try
         {
             _owner.BeginInvoke(() =>
             {
-                if (completion.Task.IsCompleted)
-                {
-                    return;
-                }
-
                 if (detached.IsCancellationRequested || _owner.IsDisposed || _owner.Disposing)
                 {
                     completion.TrySetException(new RemoteControlUnavailableException("Remote is stopped."));
+                    return;
+                }
+
+                if (Interlocked.CompareExchange(ref state[0], Running, Queued) != Queued)
+                {
                     return;
                 }
 
@@ -111,12 +85,19 @@ internal sealed class UiThreadControlSurface : ILocalControlSurface
         {
             if (!completion.Task.Wait(_wait, detached))
             {
-                Abandon(completion);
-                throw new RemoteControlUnavailableException("PulseCast is busy. Try again.");
+                if (Interlocked.CompareExchange(ref state[0], Abandoned, Queued) == Queued)
+                {
+                    Abandon(completion);
+                    throw new RemoteControlUnavailableException("PulseCast is busy. Try again.");
+                }
+
+                // The work already started, so report its real outcome.
+                completion.Task.Wait(detached);
             }
         }
         catch (OperationCanceledException) when (detached.IsCancellationRequested)
         {
+            Interlocked.CompareExchange(ref state[0], Abandoned, Queued);
             Abandon(completion);
             throw new RemoteControlUnavailableException("Remote is stopped.");
         }

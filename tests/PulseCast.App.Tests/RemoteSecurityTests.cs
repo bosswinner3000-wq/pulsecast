@@ -164,6 +164,70 @@ public class RemoteSecurityTests
         Assert.Equal(PairingAttemptLimiter.MaxTrackedClients, limiter.TrackedClientCount);
     }
 
+    [Fact]
+    public void PairingLimiter_KeepsActiveLockouts_WhenTableIsFull()
+    {
+        var now = new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero);
+        var limiter = new PairingAttemptLimiter(() => now);
+        for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
+        {
+            limiter.RecordFailure("10.0.0.1");
+        }
+
+        for (var i = 0; i < PairingAttemptLimiter.MaxTrackedClients + 20; i++)
+        {
+            now += TimeSpan.FromMilliseconds(1);
+            limiter.RecordFailure($"10.1.{i / 256}.{i % 256}");
+        }
+
+        Assert.True(limiter.IsLockedOut("10.0.0.1"));
+        Assert.Equal(PairingAttemptLimiter.MaxTrackedClients, limiter.TrackedClientCount);
+
+        var full = new PairingAttemptLimiter(() => now);
+        for (var i = 0; i < PairingAttemptLimiter.MaxTrackedClients; i++)
+        {
+            for (var j = 0; j < PairingSecrets.MaxFailedAttempts; j++)
+            {
+                full.RecordFailure($"10.2.{i / 256}.{i % 256}");
+            }
+        }
+
+        Assert.False(full.IsLockedOut("10.3.0.1"));
+        for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
+        {
+            full.RecordFailure($"10.3.0.{i + 1}");
+        }
+
+        Assert.True(full.IsLockedOut("10.2.0.0"));
+        Assert.True(full.IsLockedOut("10.3.0.99"));
+        Assert.Equal(PairingAttemptLimiter.MaxTrackedClients, full.TrackedClientCount);
+    }
+
+    [Fact]
+    public void Router_RechecksPairing_WhenDispatchedWorkRuns()
+    {
+        var pairing = PhonePairingSession.Start("127.0.0.1", 8787, () => "LATE01");
+        var goLives = 0;
+        var surface = new LocalControlSurface(
+            goLive: () => goLives++,
+            stop: () => { },
+            new AudioMixer(),
+            new LayoutSession(new PreviewLayerGraph()),
+            status: () => StreamStatus.Stopped,
+            loadWarningPlain: () => null);
+        var router = new LocalLanControlRouter(pairing, surface, "p", "r", dispatch: work =>
+        {
+            pairing.Revoke();
+            return work();
+        });
+
+        var response = router.Handle(new LocalLanRequest(
+            "POST", "/api/remote/command", "code=LATE01", Body: """{"action":"go-live"}""", Host: "127.0.0.1"));
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Equal(0, goLives);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

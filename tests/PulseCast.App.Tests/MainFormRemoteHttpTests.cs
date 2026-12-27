@@ -184,25 +184,16 @@ public class MainFormRemoteHttpTests : IDisposable
     }
 
     [Fact]
-    public async Task UiThreadControlSurface_RejectsCallsWithoutHandle_AndAfterDetach()
+    public async Task UiThreadDispatcher_RejectsCallsWithoutHandle_AndAfterDetach()
     {
-        var created = new TaskCompletionSource<(Control Owner, UiThreadControlSurface Surface)>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
+        var created = new TaskCompletionSource<UiThreadDispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var done = new ManualResetEventSlim(false);
         var calls = 0;
-        var surface = new LocalControlSurface(
-            goLive: () => Interlocked.Increment(ref calls),
-            stop: () => { },
-            new AudioMixer(),
-            new LayoutSession(new PreviewLayerGraph()),
-            status: () => StreamStatus.Stopped,
-            loadWarningPlain: () => null);
 
         var thread = new Thread(() =>
         {
             using var owner = new Control();
-            var wrapper = new UiThreadControlSurface(owner, surface);
-            created.SetResult((owner, wrapper));
+            created.SetResult(new UiThreadDispatcher(owner));
             done.Wait(TimeSpan.FromSeconds(10));
         });
         thread.SetApartmentState(ApartmentState.STA);
@@ -210,14 +201,63 @@ public class MainFormRemoteHttpTests : IDisposable
 
         try
         {
-            var (_, wrapper) = await created.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Throws<RemoteControlUnavailableException>(wrapper.GoLive);
-            wrapper.Detach();
-            Assert.Throws<RemoteControlUnavailableException>(() => wrapper.SnapshotStatus());
+            var dispatcher = await created.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Throws<RemoteControlUnavailableException>(() => dispatcher.Invoke(() => Interlocked.Increment(ref calls)));
+            dispatcher.Detach();
+            Assert.Throws<RemoteControlUnavailableException>(() => dispatcher.Invoke(() => Interlocked.Increment(ref calls)));
             Assert.Equal(0, calls);
         }
         finally
         {
+            done.Set();
+            thread.Join(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
+    public async Task UiThreadDispatcher_SkipsTimedOutWork_AndWaitsForStartedWork()
+    {
+        var created = new TaskCompletionSource<(Control Owner, UiThreadDispatcher Dispatcher)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        using var pump = new ManualResetEventSlim(false);
+        using var done = new ManualResetEventSlim(false);
+        var calls = 0;
+
+        var thread = new Thread(() =>
+        {
+            using var owner = new Control();
+            _ = owner.Handle;
+            created.SetResult((owner, new UiThreadDispatcher(owner, TimeSpan.FromMilliseconds(500))));
+            pump.Wait(TimeSpan.FromSeconds(10));
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+            while (!done.IsSet && DateTime.UtcNow < deadline)
+            {
+                Application.DoEvents();
+                Thread.Sleep(10);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+
+        try
+        {
+            var (owner, dispatcher) = await created.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Throws<RemoteControlUnavailableException>(() => dispatcher.Invoke(() => Interlocked.Increment(ref calls)));
+            pump.Set();
+            OnUi(owner, () => true);
+            Assert.Equal(0, calls);
+
+            var result = dispatcher.Invoke(() =>
+            {
+                Thread.Sleep(1000);
+                return 42;
+            });
+            Assert.Equal(42, result);
+        }
+        finally
+        {
+            pump.Set();
             done.Set();
             thread.Join(TimeSpan.FromSeconds(10));
         }
