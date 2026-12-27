@@ -101,6 +101,7 @@ public class MainForm : Form
     private LocalControlSurface? _localControl;
     private LocalLanControlRouter? _lanRouter;
     private LocalLanHttpServer? _lanServer;
+    private UiThreadDispatcher? _remoteDispatcher;
     private readonly LoadWarningHolder _loadWarning = new();
     private ComboBox _platformBox = null!;
     private Label _destinationHonestyLabel = null!;
@@ -1879,6 +1880,9 @@ public class MainForm : Form
 
         var layoutLabels = NamedLayoutCatalog.Entries.Select(e => e.DisplayName).ToArray();
         var hosts = new List<string> { "127.0.0.1", "localhost", pairingHost(pairing) };
+        _remoteDispatcher?.Detach();
+        var dispatcher = new UiThreadDispatcher(this);
+        _remoteDispatcher = dispatcher;
         _lanRouter = new LocalLanControlRouter(
             pairing,
             _localControl,
@@ -1888,7 +1892,8 @@ public class MainForm : Form
             remotePageHtml: RemoteControlPage.RenderHtml(new RemoteControlPageModel(
                 pairing.PairingCode,
                 layoutLabels)),
-            allowedHosts: hosts);
+            allowedHosts: hosts,
+            dispatch: work => dispatcher.Invoke(work));
 
         static string pairingHost(PhonePairingSession session)
         {
@@ -1905,6 +1910,8 @@ public class MainForm : Form
 
     private void StopLanRemote()
     {
+        _remoteDispatcher?.Detach();
+        _remoteDispatcher = null;
         try { _lanServer?.Stop(); } catch { /* ignore */ }
         _phonePairing?.Revoke();
         _lanRouter = null;
@@ -1916,6 +1923,9 @@ public class MainForm : Form
 
     /// <summary>Test hook for the LAN remote router built from the current pairing session.</summary>
     internal LocalLanControlRouter? LanRouterForTests => _lanRouter;
+
+    /// <summary>Test hook for the dispatcher that moves remote requests onto the UI thread.</summary>
+    internal UiThreadDispatcher? RemoteDispatcherForTests => _remoteDispatcher;
 
     /// <summary>Test hook to set a plain-words 1.6-style load warning for remote status.</summary>
     internal void SetLoadWarningForTests(string? plain) => _loadWarning.PlainText = plain;

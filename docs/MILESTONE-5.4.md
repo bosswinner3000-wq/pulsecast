@@ -6,7 +6,7 @@ Roadmap §5.4. GitHub pull request into `main` on `bosswinner3000-wq/pulsecast`.
 A local-network phone remote that controls PulseCast with live status, reusing 3.3 pairing codes and the 5.3 session command surface. Native store apps are a separate product; the 3.3 browser camera page stays the no-install camera path.
 
 ## Base
-- Branch: `feat/m54-remote-app`
+- Branch: `feat/m54-remote-app` (review fixes on `fix/m54-remote-review`)
 - Merged with: `main` (`417b00bb6fc10f93576dcfc440396965bbc012d3`, Milestones 1.1 through 5.3)
 - GitHub SoT: `bosswinner3000-wq/pulsecast`
 
@@ -18,7 +18,10 @@ A local-network phone remote that controls PulseCast with live status, reusing 3
 - `RemoteControlPage` — no-install remote HTML (layouts, mute, privacy, save replay, take, Go live/Stop, status) with keyboard focus, reduced-motion, and disconnected/error copy
 - `LocalLanControlRouter` — GET pages + GET `/api/remote/status` + POST `/api/remote/command` (pairing-code gated); unauthenticated `/health` only
 - `LocalLanHttpServer` — opt-in TcpListener, off until **PulseCast Remote** is tapped; Stop remote / form close / dispose shut the socket down
-- Failed pairing attempts are rate-limited; Host/Origin, path traversal, oversized bodies, and malformed JSON are rejected
+- Each remote command and its status snapshot run together on the WinForms UI thread; stopping the remote releases any waiting request
+- Failed pairing attempts are rate-limited per client IP and expire after a 30-second window; valid polls do not clear them, and active lockouts are never evicted
+- The listener drops stalled requests after 5 seconds and caps simultaneous connections at 16
+- Missing or spoofed Host/Origin, path traversal, oversized bodies, numeric layouts, and malformed JSON are rejected
 - Pairing codes and remote URLs are scrubbed by `DiagnosticRedactor`
 - MainForm **PulseCast Remote** button + pairing honesty label; settings keep M5.3 Advanced / Save a copy / TLS rows
 - Platform honesty: native app separate product; browser camera stays 3.3; local network only; camera + remote together
@@ -35,7 +38,7 @@ A local-network phone remote that controls PulseCast with live status, reusing 3
 
 | Criterion | Status | Evidence |
 | --- | --- | --- |
-| Pair by QR / code reusing 3.3 | **PASS** (unit) | `RemoteControlHostTests`, pairing RemoteUrl |
+| Pair by code and local URL reusing 3.3 | **PASS** (unit) | `RemoteControlHostTests`, pairing RemoteUrl |
 | Switch layouts / mute mic+desktop / Go live / Stop | **PASS** (unit) | router commands + `LocalControlSurfaceTests` |
 | Save replay / Take / Privacy off from remote | **PASS** (unit) | `RemoteSecurityTests.Router_SaveReplayTakeAndPrivacy_DriveSurface` |
 | Live status: streaming, 1.6 warning, 4.2 sync, 5.3 flags | **PASS** (unit) | status JSON + snapshot tests |
@@ -43,6 +46,7 @@ A local-network phone remote that controls PulseCast with live status, reusing 3
 | Reusable local control interface | **PASS** (unit) | `ILocalControlSurface` + hotkey reuse |
 | Crypto pairing, constant-time compare, expiry/revoke | **PASS** (unit) | `RemoteSecurityTests` |
 | Auth on control/state, rate-limit, host/origin, body/path limits | **PASS** (unit) | `RemoteSecurityTests` |
+| Remote HTTP commands reach a live MainForm on the UI thread | **PASS** (integration) | `MainFormRemoteHttpTests` |
 | Remote server off by default and stops cleanly | **PASS** (unit) | MainForm + `HttpServer_ServesRemote_ThenStopsCleanly` |
 | Settings layout at 1100×760 and 880×640 | **PASS** (unit) | `MainFormRemoteTests.RemoteControls_StayReachable_WithoutOverlap` |
 | Platform honesty | **PASS** (unit) | `PulseCastRemote` constants + MainForm label |

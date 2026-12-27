@@ -15,6 +15,15 @@ public interface ILocalControlSurface : ISessionCommands
     RemoteSessionStatus SnapshotStatus();
 }
 
+/// <summary>Raised when a remote call cannot reach the WinForms UI thread.</summary>
+public sealed class RemoteControlUnavailableException : Exception
+{
+    public RemoteControlUnavailableException(string message)
+        : base(message)
+    {
+    }
+}
+
 /// <summary>Live status snapshot for the remote UI (streaming, 1.6 warning, 4.2 sync, 5.3 session flags).</summary>
 public sealed record RemoteSessionStatus(
     bool IsStreaming,

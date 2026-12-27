@@ -5,7 +5,7 @@ public static class PulseCastRemote
 {
     public const string NativeAppHonesty =
         "A native PulseCast Remote store app is a separate product per store — this build ships the "
-        + "local-network control page that pairs by QR.";
+        + "local-network control page that pairs with a pairing code and local URL.";
 
     public const string BrowserCameraHonesty =
         "The Milestone 3.3 browser page stays the no-install phone-as-camera path; remote control is a "

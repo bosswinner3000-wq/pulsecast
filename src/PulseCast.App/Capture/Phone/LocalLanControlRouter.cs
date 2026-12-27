@@ -11,7 +11,8 @@ public sealed record LocalLanRequest(
     string? Body,
     string? Host = null,
     string? Origin = null,
-    int BodyByteCount = 0);
+    int BodyByteCount = 0,
+    string? ClientIp = null);
 
 public sealed record LocalLanResponse(int StatusCode, string ContentType, string BodyText);
 
@@ -30,6 +31,7 @@ public sealed class LocalLanControlRouter
     private readonly string _remotePageHtml;
     private readonly PairingAttemptLimiter _limiter;
     private readonly HashSet<string> _allowedHosts;
+    private readonly Func<Func<LocalLanResponse>, LocalLanResponse>? _dispatch;
 
     public LocalLanControlRouter(
         string pairingCode,
@@ -50,8 +52,10 @@ public sealed class LocalLanControlRouter
         string phonePageHtml,
         string remotePageHtml,
         PairingAttemptLimiter? limiter = null,
-        IEnumerable<string>? allowedHosts = null)
+        IEnumerable<string>? allowedHosts = null,
+        Func<Func<LocalLanResponse>, LocalLanResponse>? dispatch = null)
     {
+        _dispatch = dispatch;
         _pairing = pairing ?? throw new ArgumentNullException(nameof(pairing));
         if (string.IsNullOrWhiteSpace(pairing.PairingCode))
         {
@@ -78,8 +82,21 @@ public sealed class LocalLanControlRouter
     public LocalLanResponse Handle(LocalLanRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        try
+        {
+            return HandleCore(request);
+        }
+        catch (RemoteControlUnavailableException ex)
+        {
+            return Text(503, ex.Message);
+        }
+    }
 
-        if (!HostAllowed(request.Host) || !OriginAllowed(request.Origin, request.Host))
+    private LocalLanResponse HandleCore(LocalLanRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Host)
+            || !HostAllowed(request.Host)
+            || !OriginAllowed(request.Origin, request.Host))
         {
             return Text(403, "Host or origin is not allowed.");
         }
@@ -94,7 +111,7 @@ public sealed class LocalLanControlRouter
             return Json(200, """{"ok":true}""");
         }
 
-        if (_limiter.IsLockedOut)
+        if (_limiter.IsLockedOut(request.ClientIp))
         {
             return Text(429, "Too many pairing attempts. Wait and try again.");
         }
@@ -107,18 +124,30 @@ public sealed class LocalLanControlRouter
         var code = ReadQueryValue(request.Query, "code");
         if (!_pairing.Matches(code))
         {
-            _limiter.RecordFailure();
+            _limiter.RecordFailure(request.ClientIp);
             return Text(403, "Pairing code required or incorrect.");
         }
 
-        _limiter.RecordSuccess();
-
+        // Valid requests never clear failures; they expire with PairingSecrets.FailureWindow.
         if (request.BodyByteCount > MaxBodyBytes
             || (request.Body is not null && request.Body.Length > MaxBodyBytes))
         {
             return Text(413, "Request body is too large.");
         }
 
+        if (_dispatch is null)
+        {
+            return HandleAuthenticated(request, path);
+        }
+
+        // One dispatch runs the command and its status snapshot together.
+        return _dispatch(() => _pairing.IsActive
+            ? HandleAuthenticated(request, path)
+            : Text(403, "Pairing expired or stopped. Start PulseCast Remote again."));
+    }
+
+    private LocalLanResponse HandleAuthenticated(LocalLanRequest request, string path)
+    {
         if (string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase))
         {
             if (path == "/phone")
@@ -220,7 +249,12 @@ public sealed class LocalLanControlRouter
 
     private bool HostAllowed(string? host)
     {
-        if (_allowedHosts.Count == 0 || string.IsNullOrWhiteSpace(host))
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return false;
+        }
+
+        if (_allowedHosts.Count == 0)
         {
             return true;
         }
@@ -250,7 +284,7 @@ public sealed class LocalLanControlRouter
 
         if (string.IsNullOrWhiteSpace(host))
         {
-            return true;
+            return false;
         }
 
         var hostName = host.Trim();
@@ -279,16 +313,15 @@ public sealed class LocalLanControlRouter
             return false;
         }
 
+        // Match declared names only, so numeric values and comma lists never parse.
         var normalized = text.Trim().Replace(" ", string.Empty, StringComparison.Ordinal);
-        if (Enum.TryParse(normalized, ignoreCase: true, out layout))
+        foreach (var name in Enum.GetNames<NamedLayoutKind>())
         {
-            return true;
-        }
-
-        if (string.Equals(text, "Screen and camera", StringComparison.OrdinalIgnoreCase))
-        {
-            layout = NamedLayoutKind.ScreenAndCamera;
-            return true;
+            if (string.Equals(name, normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                layout = Enum.Parse<NamedLayoutKind>(name);
+                return true;
+            }
         }
 
         return false;

@@ -66,19 +66,19 @@ public class RemoteSecurityTests
     {
         var router = CreateRouter("SAFE01");
 
-        Assert.Equal(403, router.Handle(new LocalLanRequest("GET", "/api/remote/status", null, null)).StatusCode);
-        Assert.Equal(400, router.Handle(new LocalLanRequest("GET", "/../secret", "code=SAFE01", null)).StatusCode);
+        Assert.Equal(403, router.Handle(new LocalLanRequest("GET", "/api/remote/status", null, null, Host: "127.0.0.1")).StatusCode);
+        Assert.Equal(400, router.Handle(new LocalLanRequest("GET", "/../secret", "code=SAFE01", null, Host: "127.0.0.1")).StatusCode);
         Assert.Equal(413, router.Handle(new LocalLanRequest(
             "POST",
             "/api/remote/command",
             "code=SAFE01",
-            Body: new string('x', LocalLanControlRouter.MaxBodyBytes + 1))).StatusCode);
+            Body: new string('x', LocalLanControlRouter.MaxBodyBytes + 1), Host: "127.0.0.1")).StatusCode);
         Assert.Equal(400, router.Handle(new LocalLanRequest(
             "POST",
             "/api/remote/command",
             "code=SAFE01",
-            Body: "{not-json")).StatusCode);
-        Assert.Equal(200, router.Handle(new LocalLanRequest("GET", "/health", null, null)).StatusCode);
+            Body: "{not-json", Host: "127.0.0.1")).StatusCode);
+        Assert.Equal(200, router.Handle(new LocalLanRequest("GET", "/health", null, null, Host: "127.0.0.1")).StatusCode);
     }
 
     [Fact]
@@ -95,10 +95,202 @@ public class RemoteSecurityTests
 
         for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
         {
-            Assert.Equal(403, router.Handle(new LocalLanRequest("GET", "/remote", "code=WRONG1", null)).StatusCode);
+            Assert.Equal(403, router.Handle(new LocalLanRequest("GET", "/remote", "code=WRONG1", null, Host: "127.0.0.1")).StatusCode);
         }
 
-        Assert.Equal(429, router.Handle(new LocalLanRequest("GET", "/remote", "code=LIMIT1", null)).StatusCode);
+        Assert.Equal(429, router.Handle(new LocalLanRequest("GET", "/remote", "code=LIMIT1", null, Host: "127.0.0.1")).StatusCode);
+    }
+
+    [Fact]
+    public void Router_LocksOutOnlyTheFailingClientIp()
+    {
+        var router = CreateRouter("PERIP1");
+        for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
+        {
+            Assert.Equal(403, router.Handle(StatusRequest("WRONG1", "192.168.1.50")).StatusCode);
+        }
+
+        Assert.Equal(429, router.Handle(StatusRequest("PERIP1", "192.168.1.50")).StatusCode);
+        Assert.Equal(200, router.Handle(StatusRequest("PERIP1", "192.168.1.60")).StatusCode);
+    }
+
+    [Fact]
+    public void Router_ValidPolls_DoNotClearFailedAttempts()
+    {
+        var router = CreateRouter("POLL01");
+        for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
+        {
+            Assert.Equal(403, router.Handle(StatusRequest("WRONG1", "192.168.1.50")).StatusCode);
+            if (i < PairingSecrets.MaxFailedAttempts - 1)
+            {
+                Assert.Equal(200, router.Handle(StatusRequest("POLL01", "192.168.1.60")).StatusCode);
+                Assert.Equal(200, router.Handle(StatusRequest("POLL01", "192.168.1.50")).StatusCode);
+            }
+        }
+
+        Assert.Equal(429, router.Handle(StatusRequest("WRONG1", "192.168.1.50")).StatusCode);
+    }
+
+    [Fact]
+    public void PairingLimiter_ExpiresFailuresAfterWindow_AndBoundsTrackedClients()
+    {
+        var now = new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero);
+        var limiter = new PairingAttemptLimiter(() => now);
+
+        for (var i = 0; i < PairingSecrets.MaxFailedAttempts - 1; i++)
+        {
+            limiter.RecordFailure("10.0.0.1");
+        }
+
+        now += PairingSecrets.FailureWindow;
+        limiter.RecordFailure("10.0.0.1");
+        Assert.False(limiter.IsLockedOut("10.0.0.1"));
+
+        for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
+        {
+            limiter.RecordFailure("10.0.0.2");
+        }
+
+        Assert.True(limiter.IsLockedOut("10.0.0.2"));
+        now += PairingSecrets.LockoutDuration;
+        Assert.False(limiter.IsLockedOut("10.0.0.2"));
+
+        for (var i = 0; i < PairingAttemptLimiter.MaxTrackedClients + 20; i++)
+        {
+            now += TimeSpan.FromMilliseconds(1);
+            limiter.RecordFailure($"10.1.{i / 256}.{i % 256}");
+        }
+
+        Assert.Equal(PairingAttemptLimiter.MaxTrackedClients, limiter.TrackedClientCount);
+    }
+
+    [Fact]
+    public void PairingLimiter_KeepsActiveLockouts_WhenTableIsFull()
+    {
+        var now = new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero);
+        var limiter = new PairingAttemptLimiter(() => now);
+        for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
+        {
+            limiter.RecordFailure("10.0.0.1");
+        }
+
+        for (var i = 0; i < PairingAttemptLimiter.MaxTrackedClients + 20; i++)
+        {
+            now += TimeSpan.FromMilliseconds(1);
+            limiter.RecordFailure($"10.1.{i / 256}.{i % 256}");
+        }
+
+        Assert.True(limiter.IsLockedOut("10.0.0.1"));
+        Assert.Equal(PairingAttemptLimiter.MaxTrackedClients, limiter.TrackedClientCount);
+
+        var full = new PairingAttemptLimiter(() => now);
+        for (var i = 0; i < PairingAttemptLimiter.MaxTrackedClients; i++)
+        {
+            for (var j = 0; j < PairingSecrets.MaxFailedAttempts; j++)
+            {
+                full.RecordFailure($"10.2.{i / 256}.{i % 256}");
+            }
+        }
+
+        Assert.False(full.IsLockedOut("10.3.0.1"));
+        for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
+        {
+            full.RecordFailure($"10.3.0.{i + 1}");
+        }
+
+        Assert.True(full.IsLockedOut("10.2.0.0"));
+        Assert.True(full.IsLockedOut("10.3.0.99"));
+        Assert.Equal(PairingAttemptLimiter.MaxTrackedClients, full.TrackedClientCount);
+    }
+
+    [Fact]
+    public void Router_RechecksPairing_WhenDispatchedWorkRuns()
+    {
+        var pairing = PhonePairingSession.Start("127.0.0.1", 8787, () => "LATE01");
+        var goLives = 0;
+        var surface = new LocalControlSurface(
+            goLive: () => goLives++,
+            stop: () => { },
+            new AudioMixer(),
+            new LayoutSession(new PreviewLayerGraph()),
+            status: () => StreamStatus.Stopped,
+            loadWarningPlain: () => null);
+        var router = new LocalLanControlRouter(pairing, surface, "p", "r", dispatch: work =>
+        {
+            pairing.Revoke();
+            return work();
+        });
+
+        var response = router.Handle(new LocalLanRequest(
+            "POST", "/api/remote/command", "code=LATE01", Body: """{"action":"go-live"}""", Host: "127.0.0.1"));
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Equal(0, goLives);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Router_RejectsMissingHost(string? host)
+    {
+        var router = CreateRouter("NOHOST");
+        Assert.Equal(403, router.Handle(new LocalLanRequest("GET", "/remote", "code=NOHOST", null, Host: host)).StatusCode);
+        Assert.Equal(403, router.Handle(new LocalLanRequest("GET", "/health", null, null, Host: host)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("99")]
+    [InlineData("-1")]
+    [InlineData("+1")]
+    [InlineData("Screen,Camera")]
+    public void Router_RejectsNonNamedLayouts(string layout)
+    {
+        var layouts = new LayoutSession(new PreviewLayerGraph());
+        layouts.Apply(NamedLayoutKind.Camera);
+        var surface = new LocalControlSurface(
+            goLive: () => { },
+            stop: () => { },
+            new AudioMixer(),
+            layouts,
+            status: () => StreamStatus.Stopped,
+            loadWarningPlain: () => null);
+        var router = new LocalLanControlRouter("LAY001", surface, "p", "r");
+
+        var response = router.Handle(new LocalLanRequest(
+            "POST",
+            "/api/remote/command",
+            "code=LAY001",
+            Body: $$"""{"action":"apply-layout","layout":"{{layout}}"}""",
+            Host: "127.0.0.1"));
+
+        Assert.Equal(400, response.StatusCode);
+        Assert.Equal(NamedLayoutKind.Camera, layouts.Current);
+    }
+
+    [Fact]
+    public void Router_AcceptsLayoutDisplayName()
+    {
+        var layouts = new LayoutSession(new PreviewLayerGraph());
+        var surface = new LocalControlSurface(
+            goLive: () => { },
+            stop: () => { },
+            new AudioMixer(),
+            layouts,
+            status: () => StreamStatus.Stopped,
+            loadWarningPlain: () => null);
+        var router = new LocalLanControlRouter("LAY002", surface, "p", "r");
+
+        var response = router.Handle(new LocalLanRequest(
+            "POST",
+            "/api/remote/command",
+            "code=LAY002",
+            Body: """{"action":"apply-layout","layout":"Screen and camera"}""",
+            Host: "127.0.0.1"));
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Equal(NamedLayoutKind.ScreenAndCamera, layouts.Current);
     }
 
     [Fact]
@@ -152,11 +344,11 @@ public class RemoteSecurityTests
 
         var router = new LocalLanControlRouter("CMD542", surface, "p", "r");
         Assert.Equal(200, router.Handle(new LocalLanRequest(
-            "POST", "/api/remote/command", "code=CMD542", Body: """{"action":"save-replay"}""")).StatusCode);
+            "POST", "/api/remote/command", "code=CMD542", Body: """{"action":"save-replay"}""", Host: "127.0.0.1")).StatusCode);
         Assert.Equal(200, router.Handle(new LocalLanRequest(
-            "POST", "/api/remote/command", "code=CMD542", Body: """{"action":"take"}""")).StatusCode);
+            "POST", "/api/remote/command", "code=CMD542", Body: """{"action":"take"}""", Host: "127.0.0.1")).StatusCode);
         Assert.Equal(200, router.Handle(new LocalLanRequest(
-            "POST", "/api/remote/command", "code=CMD542", Body: """{"action":"set-privacy-off","privacyOff":true}""")).StatusCode);
+            "POST", "/api/remote/command", "code=CMD542", Body: """{"action":"set-privacy-off","privacyOff":true}""", Host: "127.0.0.1")).StatusCode);
         Assert.Equal(1, saved);
         Assert.Equal(1, taken);
         Assert.True(privacy);
@@ -198,6 +390,103 @@ public class RemoteSecurityTests
         using var probe = new TcpClient();
         await Assert.ThrowsAnyAsync<Exception>(() => probe.ConnectAsync("127.0.0.1", port));
     }
+
+    [Fact]
+    public async Task HttpServer_ClosesStalledClient_AfterReadTimeout()
+    {
+        using var server = new LocalLanHttpServer();
+        server.Start(CreateRouter("SLOW01"), "127.0.0.1", 0, readTimeout: TimeSpan.FromMilliseconds(300));
+
+        using var stalled = new TcpClient();
+        await stalled.ConnectAsync("127.0.0.1", server.Port);
+        var stream = stalled.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("GET /health HTTP/1.1\r\n"));
+
+        await AssertClosedByServer(stream, TimeSpan.FromSeconds(5));
+        await WaitUntil(() => server.ActiveConnections == 0);
+
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        var health = await client.GetAsync($"http://127.0.0.1:{server.Port}/health");
+        Assert.Equal(System.Net.HttpStatusCode.OK, health.StatusCode);
+    }
+
+    [Fact]
+    public async Task HttpServer_RejectsConnectionsAboveCap_AndReleasesPermits()
+    {
+        using var server = new LocalLanHttpServer();
+        server.Start(CreateRouter("CAP001"), "127.0.0.1", 0, maxConnections: 2, readTimeout: TimeSpan.FromSeconds(20));
+
+        using var first = new TcpClient();
+        using var second = new TcpClient();
+        await first.ConnectAsync("127.0.0.1", server.Port);
+        await second.ConnectAsync("127.0.0.1", server.Port);
+        await WaitUntil(() => server.ActiveConnections == 2);
+
+        using var excess = new TcpClient();
+        await excess.ConnectAsync("127.0.0.1", server.Port);
+        await AssertClosedByServer(excess.GetStream(), TimeSpan.FromSeconds(5));
+        Assert.Equal(2, server.ActiveConnections);
+
+        first.Close();
+        second.Close();
+        await WaitUntil(() => server.ActiveConnections == 0);
+
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        for (var i = 0; i < 5; i++)
+        {
+            var health = await client.GetAsync($"http://127.0.0.1:{server.Port}/health");
+            Assert.Equal(System.Net.HttpStatusCode.OK, health.StatusCode);
+            await WaitUntil(() => server.ActiveConnections == 0);
+        }
+    }
+
+    [Fact]
+    public async Task HttpServer_PassesClientIpToLimiter()
+    {
+        var limiter = new PairingAttemptLimiter();
+        var pairing = PhonePairingSession.Start("127.0.0.1", 8787, () => "IPTEST");
+        var router = new LocalLanControlRouter(pairing, CreateSurface(), "p", "r", limiter);
+        using var server = new LocalLanHttpServer();
+        server.Start(router, "127.0.0.1", 0);
+
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
+        {
+            var denied = await client.GetAsync($"http://127.0.0.1:{server.Port}/remote?code=WRONG1");
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+
+        Assert.True(limiter.IsLockedOut("127.0.0.1"));
+        Assert.False(limiter.IsLockedOut("unknown"));
+    }
+
+    private static async Task AssertClosedByServer(NetworkStream stream, TimeSpan within)
+    {
+        using var timeout = new CancellationTokenSource(within);
+        var buffer = new byte[64];
+        try
+        {
+            var read = await stream.ReadAsync(buffer, timeout.Token);
+            Assert.Equal(0, read);
+        }
+        catch (IOException)
+        {
+            // A reset also means the server closed the connection.
+        }
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out waiting for the listener state.");
+            await Task.Delay(20);
+        }
+    }
+
+    private static LocalLanRequest StatusRequest(string code, string clientIp) =>
+        new("GET", "/api/remote/status", "code=" + code, null, Host: "127.0.0.1", ClientIp: clientIp);
 
     private static LocalLanControlRouter CreateRouter(string code) =>
         new(code, CreateSurface(), "p", "r");

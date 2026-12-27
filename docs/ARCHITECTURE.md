@@ -16,4 +16,6 @@ flushes the replay buffer. Take currently cuts; timed Fade blend is deferred. OS
 install, other-app pickup, OS-global hotkey contention, and live encoder soak are not claimed proven green.
 Milestone 5.4 adds an opt-in local PulseCast Remote page and listener. The server stays off until
 PulseCast Remote is started, pairing codes are random and time-limited, and control/state endpoints
-require the pairing code. Trusted local HTTPS soak and real-phone LAN proof stay deferred.
+require the pairing code. Remote commands and status reads are marshaled onto the WinForms UI thread.
+Failed pairing attempts lock out only the offending client IP, and the listener enforces a read
+deadline and a concurrent connection cap. Trusted local HTTPS soak and real-phone LAN proof stay deferred.
