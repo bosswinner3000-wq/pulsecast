@@ -37,7 +37,10 @@ public class PhoneAsSourceTests
         Assert.DoesNotContain("8787", entry.HonestyNote, StringComparison.Ordinal);
         Assert.DoesNotContain("deferred", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("5.4", entry.HonestyNote, StringComparison.Ordinal);
+        Assert.Contains("together", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("separate product", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("not guaranteed", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("not this path", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

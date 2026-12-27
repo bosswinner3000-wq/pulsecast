@@ -17,6 +17,10 @@ public static class DiagnosticRedactor
         @"(?:rtmps?|srt|whip|https?)://[^\s""']+",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex PairingCodeQueryPattern = new(
+        @"([?&]code=)[^&\s""']+",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private static readonly Regex SecretQueryPattern = new(
         @"(?i)\b(?:passphrase|password|token|streamid|authorization|auth)=([^&\s""'|:\]]+)",
         RegexOptions.Compiled);
@@ -58,6 +62,7 @@ public static class DiagnosticRedactor
                 return eq >= 0 ? raw[..(eq + 1)] + Mask : Mask;
             });
             result = DestinationUriPattern.Replace(result, DestinationMask);
+            result = PairingCodeQueryPattern.Replace(result, "$1" + Mask);
             return result;
         }
         catch

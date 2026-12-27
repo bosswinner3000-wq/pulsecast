@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Windows.Forms;
 using PulseCast.App.Capture;
 using PulseCast.App.Capture.Camera;
@@ -93,6 +95,13 @@ public class MainForm : Form
     private Label _cameraHonestyLabel = null!;
     private Button _useMyPhoneButton = null!;
     private Label _phonePairingLabel = null!;
+    private PhonePairingSession? _phonePairing;
+    private Button _pulseCastRemoteButton = null!;
+    private Label _remotePairingLabel = null!;
+    private LocalControlSurface? _localControl;
+    private LocalLanControlRouter? _lanRouter;
+    private LocalLanHttpServer? _lanServer;
+    private readonly LoadWarningHolder _loadWarning = new();
     private ComboBox _platformBox = null!;
     private Label _destinationHonestyLabel = null!;
     private Label _keyLabel = null!;
@@ -119,6 +128,7 @@ public class MainForm : Form
     private ComboBox _layoutBox = null!;
     private Label _layoutHonestyLabel = null!;
     private bool _suppressCameraUi;
+    private bool _suppressLayoutUi;
     private GraphicsCaptureItem? _selectedCaptureItem;
     private string? _selectedCaptureName;
     private bool _isLightTheme;
@@ -444,6 +454,7 @@ public class MainForm : Form
         _stopInProgress = true;
         try
         {
+            StopLanRemote();
             await _streamService.StopAsync().ConfigureAwait(true);
         }
         catch
@@ -469,6 +480,7 @@ public class MainForm : Form
             _streamService.Cameras.Changed -= OnCameraHubChanged;
             _hotkeyDispatcher?.Dispose();
             _hotkeyDispatcher = null;
+            StopLanRemote();
             foreach (var font in _fontCache.Values)
             {
                 font.Dispose();
@@ -740,7 +752,7 @@ public class MainForm : Form
 
     private void OnLayoutSelectionChanged(object? sender, EventArgs e)
     {
-        if (_layoutBox.SelectedItem is not NamedLayoutCatalog.Entry entry)
+        if (_suppressLayoutUi || _layoutBox.SelectedItem is not NamedLayoutCatalog.Entry entry)
         {
             return;
         }
@@ -837,12 +849,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 39,
+            RowCount = 40,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 39; row++)
+        for (var row = 0; row < 40; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -1236,6 +1248,31 @@ public class MainForm : Form
         _phonePairingLabel.MaximumSize = new Size(360, 0);
         layout.Controls.Add(_phonePairingLabel, 1, 29);
 
+        _pulseCastRemoteButton = new Button
+        {
+            Text = "PulseCast Remote",
+            Name = "pulseCastRemoteButton",
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(140, 32),
+            Margin = new Padding(0, 8, 8, 4),
+            AccessibleName = "PulseCast Remote",
+            AccessibleDescription =
+                "Start the local-network remote so a phone on the same Wi-Fi can control layouts, mute, privacy, replay, and Go live. Off until you tap this."
+        };
+        _pulseCastRemoteButton.Click += (_, _) => OnPulseCastRemoteClicked();
+        layout.Controls.Add(_pulseCastRemoteButton, 0, 30);
+
+        _remotePairingLabel = CreateLabel(
+            PulseCastRemote.CombinedHonesty,
+            "muted",
+            8F,
+            bold: false);
+        _remotePairingLabel.Name = "remotePairingLabel";
+        _remotePairingLabel.Margin = new Padding(0, 10, 0, 0);
+        _remotePairingLabel.MaximumSize = new Size(360, 0);
+        layout.Controls.Add(_remotePairingLabel, 1, 30);
+
         _recordToggle = new CheckBox
         {
             Name = "recordLocallyCheckBox",
@@ -1256,12 +1293,12 @@ public class MainForm : Form
                 || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString());
             RefreshValidation();
         };
-        layout.Controls.Add(_recordToggle, 0, 30);
+        layout.Controls.Add(_recordToggle, 0, 31);
         layout.SetColumnSpan(_recordToggle, 2);
 
         _recordPathLabel = CreateLabel("RECORDING PATH (ADVANCED)", "muted", 8F, bold: true);
         _recordPathLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_recordPathLabel, 0, 31);
+        layout.Controls.Add(_recordPathLabel, 0, 32);
         layout.SetColumnSpan(_recordPathLabel, 2);
 
         _recordPathBox = new TextBox
@@ -1278,7 +1315,7 @@ public class MainForm : Form
                 "recording.mp4"),
             AccessibleName = "Local recording path"
         };
-        layout.Controls.Add(_recordPathBox, 0, 32);
+        layout.Controls.Add(_recordPathBox, 0, 33);
         layout.SetColumnSpan(_recordPathBox, 2);
 
         _tlsVerifyToggle = new CheckBox
@@ -1291,12 +1328,12 @@ public class MainForm : Form
             Tag = "surface",
             AccessibleName = "Verify RTMPS certificates"
         };
-        layout.Controls.Add(_tlsVerifyToggle, 0, 33);
+        layout.Controls.Add(_tlsVerifyToggle, 0, 34);
         layout.SetColumnSpan(_tlsVerifyToggle, 2);
 
         _tlsCaLabel = CreateLabel("TLS CA FILE (OPTIONAL)", "muted", 8F, bold: true);
         _tlsCaLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_tlsCaLabel, 0, 34);
+        layout.Controls.Add(_tlsCaLabel, 0, 35);
         layout.SetColumnSpan(_tlsCaLabel, 2);
 
         _tlsCaBox = new TextBox
@@ -1309,7 +1346,7 @@ public class MainForm : Form
             Tag = "input",
             AccessibleName = "TLS CA file path"
         };
-        layout.Controls.Add(_tlsCaBox, 0, 35);
+        layout.Controls.Add(_tlsCaBox, 0, 36);
         layout.SetColumnSpan(_tlsCaBox, 2);
 
         _advancedToggle = new CheckBox
@@ -1322,15 +1359,15 @@ public class MainForm : Form
             AccessibleName = "Show advanced settings"
         };
         _advancedToggle.CheckedChanged += (_, _) => ApplyAdvancedVisibility();
-        layout.Controls.Add(_advancedToggle, 0, 36);
+        layout.Controls.Add(_advancedToggle, 0, 37);
 
         _wgcStatusLabel = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         _wgcStatusLabel.Margin = new Padding(8, 10, 0, 0);
-        layout.Controls.Add(_wgcStatusLabel, 1, 36);
+        layout.Controls.Add(_wgcStatusLabel, 1, 37);
 
         _settingsAdvancedPanel = BuildSettingsAdvancedPanel();
         _settingsAdvancedPanel.Visible = false;
-        layout.Controls.Add(_settingsAdvancedPanel, 0, 37);
+        layout.Controls.Add(_settingsAdvancedPanel, 0, 38);
         layout.SetColumnSpan(_settingsAdvancedPanel, 2);
 
         _replayStudioHonestyLabel = CreateLabel(
@@ -1346,7 +1383,7 @@ public class MainForm : Form
         _replayStudioHonestyLabel.MaximumSize = new Size(420, 0);
         _replayStudioHonestyLabel.AutoSize = true;
         _replayStudioHonestyLabel.Visible = false;
-        layout.Controls.Add(_replayStudioHonestyLabel, 0, 38);
+        layout.Controls.Add(_replayStudioHonestyLabel, 0, 39);
         layout.SetColumnSpan(_replayStudioHonestyLabel, 2);
 
         card.Controls.Add(layout);
@@ -1776,10 +1813,10 @@ public class MainForm : Form
             var live = PhoneLayerHasLiveCapture(result.Device.Id);
             _phonePairingLabel.Text = live
                 ? $"{result.Device.PlainName} selected — USB webcam or Windows connected camera. "
-                  + "Remote control is Milestone 5.4."
+                  + "PulseCast Remote is a separate opt-in control page."
                 : $"{result.Device.PlainName} selected — listed by plain name; "
                   + $"{PreviewLayer.PreviewCaptureInactiveHonesty} (placeholder). "
-                  + "Remote control is Milestone 5.4.";
+                  + "PulseCast Remote is a separate opt-in control page.";
             _activityLabel.Text = live
                 ? $"Use my phone — {result.Device.PlainName}."
                 : $"Use my phone — {result.Device.PlainName} (placeholder; {PreviewLayer.PreviewCaptureInactiveHonesty}).";
@@ -1788,6 +1825,135 @@ public class MainForm : Form
 
         _phonePairingLabel.Text = SourceCatalog.PhoneBrowserPairingNotWiredHonesty;
         _activityLabel.Text = SourceCatalog.PhoneBrowserPairingNotWiredHonesty;
+    }
+
+    private void OnPulseCastRemoteClicked()
+    {
+        if (_lanServer is { IsRunning: true })
+        {
+            StopLanRemote();
+            _remotePairingLabel.Text = PulseCastRemote.CombinedHonesty + " Remote is off.";
+            _activityLabel.Text = "PulseCast Remote stopped.";
+            _pulseCastRemoteButton.Text = "PulseCast Remote";
+            return;
+        }
+
+        EnsureLocalControlSurface();
+        var host = TryGetLanIPv4() ?? "127.0.0.1";
+        _phonePairing = PhonePairingSession.Start(host, port: LocalLanHttpServer.DefaultPort);
+        EnsureLanRouter(_phonePairing);
+        try
+        {
+            _lanServer ??= new LocalLanHttpServer();
+            // Bind all interfaces so a phone on the same Wi-Fi can reach the LAN URL.
+            // Host-header checks still reject unexpected names.
+            _lanServer.Start(_lanRouter!, "0.0.0.0", LocalLanHttpServer.DefaultPort);
+        }
+        catch (Exception ex)
+        {
+            StopLanRemote();
+            _remotePairingLabel.Text =
+                "Could not start the local remote listener. "
+                + DiagnosticRedactor.RedactException(ex, _phonePairing?.PairingCode);
+            _activityLabel.Text = "PulseCast Remote did not start.";
+            return;
+        }
+
+        _pulseCastRemoteButton.Text = "Stop remote";
+        _remotePairingLabel.Text =
+            $"Code {_phonePairing.PairingCode} — open {_phonePairing.RemoteUrl}. "
+            + "Layouts, mute, privacy, replay, Take, and Go live from the phone. "
+            + "Local HTTP on this Wi-Fi; trusted HTTPS soak is deferred. "
+            + PulseCastRemote.CombinedHonesty;
+        _activityLabel.Text =
+            "PulseCast Remote started — same Wi-Fi pairing as Use my phone. Local network only.";
+    }
+
+    private void EnsureLanRouter(PhonePairingSession pairing)
+    {
+        EnsureLocalControlSurface();
+        if (_localControl is null)
+        {
+            return;
+        }
+
+        var layoutLabels = NamedLayoutCatalog.Entries.Select(e => e.DisplayName).ToArray();
+        var hosts = new List<string> { "127.0.0.1", "localhost", pairingHost(pairing) };
+        _lanRouter = new LocalLanControlRouter(
+            pairing,
+            _localControl,
+            phonePageHtml: PhoneWebAppPage.RenderHtml(new PhoneWebAppPageModel(
+                pairing.PairingCode,
+                new[] { "720p", "1080p", "Best the phone reports" })),
+            remotePageHtml: RemoteControlPage.RenderHtml(new RemoteControlPageModel(
+                pairing.PairingCode,
+                layoutLabels)),
+            allowedHosts: hosts);
+
+        static string pairingHost(PhonePairingSession session)
+        {
+            try
+            {
+                return new Uri(session.RemoteUrl).Host;
+            }
+            catch (UriFormatException)
+            {
+                return "127.0.0.1";
+            }
+        }
+    }
+
+    private void StopLanRemote()
+    {
+        try { _lanServer?.Stop(); } catch { /* ignore */ }
+        _phonePairing?.Revoke();
+        _lanRouter = null;
+        if (_pulseCastRemoteButton is not null)
+        {
+            _pulseCastRemoteButton.Text = "PulseCast Remote";
+        }
+    }
+
+    /// <summary>Test hook for the LAN remote router built from the current pairing session.</summary>
+    internal LocalLanControlRouter? LanRouterForTests => _lanRouter;
+
+    /// <summary>Test hook to set a plain-words 1.6-style load warning for remote status.</summary>
+    internal void SetLoadWarningForTests(string? plain) => _loadWarning.PlainText = plain;
+
+    /// <summary>Test hook for the reusable local control surface.</summary>
+    internal ILocalControlSurface? LocalControlForTests => _localControl;
+
+    /// <summary>Test hook for the opt-in LAN listener. Null until PulseCast Remote is started.</summary>
+    internal LocalLanHttpServer? LanServerForTests => _lanServer;
+
+    private static string? TryGetLanIPv4()
+    {
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up
+                    || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback)
+                {
+                    continue;
+                }
+
+                foreach (var addr in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (addr.Address.AddressFamily == AddressFamily.InterNetwork
+                        && !System.Net.IPAddress.IsLoopback(addr.Address))
+                    {
+                        return addr.Address.ToString();
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Honesty: fall back to loopback for pairing URL in constrained environments.
+        }
+
+        return null;
     }
 
     private void SelectCameraDevice(string deviceId)
@@ -2557,6 +2723,7 @@ public class MainForm : Form
 
     private void RebuildHotkeyDispatcher()
     {
+        EnsureLocalControlSurface();
         var hotkeys = new StudioHotkeys
         {
             GoLive = string.IsNullOrWhiteSpace(_hotkeyGoLiveBox.Text) ? "F9" : _hotkeyGoLiveBox.Text.Trim(),
@@ -2573,7 +2740,131 @@ public class MainForm : Form
             return;
         }
 
-        _hotkeyDispatcher = new HotkeyDispatcher(hotkeys, new MainFormSessionCommands(this));
+        EnsureLocalControlSurface();
+        _hotkeyDispatcher = new HotkeyDispatcher(hotkeys, _localControl!);
+    }
+
+    private void EnsureLocalControlSurface()
+    {
+        _localControl = new LocalControlSurface(
+            goLive: ExecuteGoLiveFromHotkey,
+            stop: ExecuteStopFromHotkey,
+            mixer: _streamService.Mixer,
+            layouts: _streamService.Layouts,
+            status: () => _streamService.Status,
+            loadWarningPlain: CurrentLoadWarningPlain,
+            afterMuteChanged: SyncMixerMuteUiFromControlSurface,
+            afterLayoutChanged: SyncLayoutUiFromControlSurface,
+            saveReplay: ExecuteSaveReplay,
+            take: ExecuteStudioTake,
+            setPrivacyOff: SetPrivacyOffFromRemote,
+            privacyOff: () => _streamService.Studio.IsPrivacyCoverVisible
+                || _streamService.Preview.IsPrivacyCoverVisible,
+            replayEnabled: () => _streamService.Replay.IsEnabled,
+            studioEnabled: () => _streamService.Studio.IsEnabled,
+            virtualCameraEnabled: () => _streamService.VirtualCamera.IsEnabled,
+            alsoSendToPlain: () => _alsoSendToBox?.SelectedItem?.ToString());
+    }
+
+    private string? CurrentLoadWarningPlain()
+    {
+        if (!string.IsNullOrWhiteSpace(_loadWarning.PlainText))
+        {
+            return _loadWarning.PlainText;
+        }
+
+        var warning = _streamService.HealthMonitor.ActiveWarning;
+        return warning is null ? null : warning.PlainStatus + " Next: " + warning.SuggestedAction + ".";
+    }
+
+    private void SetPrivacyOffFromRemote(bool privacyOff)
+    {
+        void Apply()
+        {
+            if (!privacyOff)
+            {
+                _activityLabel.Text = "Privacy stays off until the next Go live.";
+                return;
+            }
+
+            if (_streamService.Preview.IsPrivacyCoverVisible)
+            {
+                return;
+            }
+
+            _privacyOffButton.PerformClick();
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(Apply);
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    private void SyncMixerMuteUiFromControlSurface()
+    {
+        void Apply()
+        {
+            var micBox = Controls.Find("micMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
+            if (micBox is not null)
+            {
+                micBox.Checked = _streamService.Mixer.Microphone.IsMuted;
+            }
+
+            var desktopBox = Controls.Find("desktopMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
+            if (desktopBox is not null)
+            {
+                desktopBox.Checked = _streamService.Mixer.Desktop.IsMuted;
+            }
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(Apply);
+        }
+        else
+        {
+            Apply();
+        }
+    }
+
+    private void SyncLayoutUiFromControlSurface()
+    {
+        void Apply()
+        {
+            var current = _streamService.Layouts.Current;
+            _suppressLayoutUi = true;
+            try
+            {
+                for (var i = 0; i < _layoutBox.Items.Count; i++)
+                {
+                    if (_layoutBox.Items[i] is NamedLayoutCatalog.Entry entry && entry.Kind == current)
+                    {
+                        _layoutBox.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                _suppressLayoutUi = false;
+            }
+
+            _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(Apply);
+        }
+        else
+        {
+            Apply();
+        }
     }
 
     /// <summary>Test hook for Advanced hotkey dispatch without synthesizing Win32 key messages.</summary>
@@ -2622,26 +2913,14 @@ public class MainForm : Form
 
     private void ExecuteMuteToggleFromHotkey()
     {
-        var mic = _streamService.Mixer.Microphone;
-        mic.IsMuted = !mic.IsMuted;
-        var muteBox = Controls.Find("micMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
-        if (muteBox is not null)
-        {
-            muteBox.Checked = mic.IsMuted;
-        }
+        EnsureLocalControlSurface();
+        _localControl!.ToggleMute();
     }
 
     private void ExecuteLayoutSwitchFromHotkey()
     {
-        var next = StudioHotkeys.NextLayout(_streamService.Layouts.Current);
-        for (var i = 0; i < _layoutBox.Items.Count; i++)
-        {
-            if (_layoutBox.Items[i] is NamedLayoutCatalog.Entry entry && entry.Kind == next)
-            {
-                _layoutBox.SelectedIndex = i;
-                break;
-            }
-        }
+        EnsureLocalControlSurface();
+        _localControl!.SwitchLayout();
     }
 
     private async void ExecuteSaveReplay()

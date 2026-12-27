@@ -1,7 +1,8 @@
 namespace PulseCast.App.Capture.Phone;
 
 /// <summary>
-/// Local Wi-Fi pairing: short code + QR URL for the no-install browser page.
+/// Local Wi-Fi pairing: short code + QR URL for the no-install browser camera page
+/// and the PulseCast Remote control page (Milestone 5.4). Same code, same host.
 /// WebRTC ingest remains honest/partial until a live soak proves frames.
 /// </summary>
 public sealed class PhonePairingSession
@@ -9,23 +10,41 @@ public sealed class PhonePairingSession
     public const string WindowsMobileDevicesSettingsUri = "ms-settings:mobile-devices";
 
     public const string DefaultIngestHonesty =
-        "Wi-Fi browser pairing is not wired yet — no QR listener or WebRTC ingest is running. "
+        "Wi-Fi browser camera ingest is not wired yet — live frames stay partial until a trusted local HTTPS soak. "
         + "Android USB webcam mode and Windows connected camera still work as normal cameras when Windows lists them. "
-        + "Remote control is Milestone 5.4 — not this path.";
+        + "Phone-as-camera and PulseCast Remote can run together on the same phone. "
+        + PulseCastRemote.CombinedHonesty;
 
-    private PhonePairingSession(string pairingCode, string pairingUrl)
+    private readonly Func<DateTimeOffset> _utcNow;
+    private bool _revoked;
+
+    private PhonePairingSession(
+        string pairingCode,
+        string pairingUrl,
+        string remoteUrl,
+        DateTimeOffset expiresAtUtc,
+        Func<DateTimeOffset> utcNow)
     {
         PairingCode = pairingCode;
         PairingUrl = pairingUrl;
+        RemoteUrl = remoteUrl;
+        ExpiresAtUtc = expiresAtUtc;
+        _utcNow = utcNow;
         State = PhonePairingState.ShowingQr;
-        StatusLine = "Wi-Fi browser pairing is not wired yet — use USB webcam mode or Phone Link.";
+        StatusLine = "Scan the QR code on your phone — nothing to install.";
         QualityLabel = "Phone · best the phone reports";
         IngestHonestyNote = DefaultIngestHonesty;
     }
 
     public string PairingCode { get; }
     public string PairingUrl { get; }
+    public string RemoteUrl { get; }
     public string QrPayload => PairingUrl;
+    public string RemoteQrPayload => RemoteUrl;
+    public DateTimeOffset ExpiresAtUtc { get; }
+    public bool IsRevoked => _revoked;
+    public bool IsExpired => _utcNow() >= ExpiresAtUtc;
+    public bool IsActive => !_revoked && !IsExpired;
     public PhonePairingState State { get; private set; }
     public string StatusLine { get; private set; }
     public string? ConnectedPhoneLabel { get; private set; }
@@ -34,7 +53,13 @@ public sealed class PhonePairingSession
     public bool WebRtcIngestLive { get; private set; }
     public string IngestHonestyNote { get; private set; }
 
-    public static PhonePairingSession Start(string lanHost, int port, Func<string>? codeFactory = null)
+    public static PhonePairingSession Start(
+        string lanHost,
+        int port,
+        Func<string>? codeFactory = null,
+        TimeSpan? lifetime = null,
+        Func<DateTimeOffset>? utcNow = null,
+        bool useHttps = false)
     {
         if (string.IsNullOrWhiteSpace(lanHost))
         {
@@ -46,15 +71,31 @@ public sealed class PhonePairingSession
             throw new ArgumentOutOfRangeException(nameof(port), port, "Port must be 1–65535.");
         }
 
-        var code = (codeFactory?.Invoke() ?? GeneratePairingCode()).Trim().ToUpperInvariant();
+        var clock = utcNow ?? (() => DateTimeOffset.UtcNow);
+        var code = PairingSecrets.Normalize(codeFactory?.Invoke() ?? GeneratePairingCode());
         if (code.Length < 4)
         {
             throw new InvalidOperationException("Pairing code must be at least 4 characters.");
         }
 
-        var url = $"https://{lanHost.Trim()}:{port}/phone?code={Uri.EscapeDataString(code)}";
-        return new PhonePairingSession(code, url);
+        var host = lanHost.Trim();
+        var escaped = Uri.EscapeDataString(code);
+        var scheme = useHttps ? "https" : "http";
+        var phoneUrl = $"{scheme}://{host}:{port}/phone?code={escaped}";
+        var remoteUrl = $"{scheme}://{host}:{port}/remote?code={escaped}";
+        var ttl = lifetime ?? PairingSecrets.DefaultLifetime;
+        return new PhonePairingSession(code, phoneUrl, remoteUrl, clock() + ttl, clock);
     }
+
+    public void Revoke()
+    {
+        _revoked = true;
+        State = PhonePairingState.Idle;
+        StatusLine = "Remote pairing stopped.";
+    }
+
+    public bool Matches(string? presented) =>
+        IsActive && PairingSecrets.CodesEqual(presented, PairingCode);
 
     public void MarkBrowserConnected(string phoneLabel, string? reportedQuality = null)
     {
@@ -65,7 +106,6 @@ public sealed class PhonePairingSession
         QualityLabel = string.IsNullOrWhiteSpace(reportedQuality)
             ? "Phone · best the phone reports"
             : reportedQuality.Trim();
-        // Honest: page + session are live; MediaStream/WebRTC ingest not claimed yet.
         WebRtcIngestLive = false;
         IngestHonestyNote = DefaultIngestHonesty;
     }
@@ -81,15 +121,5 @@ public sealed class PhonePairingSession
         StatusLine = "Reconnecting";
     }
 
-    public static string GeneratePairingCode()
-    {
-        const string alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-        Span<char> chars = stackalloc char[6];
-        for (var i = 0; i < chars.Length; i++)
-        {
-            chars[i] = alphabet[Random.Shared.Next(alphabet.Length)];
-        }
-
-        return new string(chars);
-    }
+    public static string GeneratePairingCode() => PairingSecrets.GenerateCode();
 }

@@ -45,7 +45,9 @@ public static class SourceCatalog
         + "Android webcam mode and Windows connected camera are not guaranteed on every phone; "
         + "iPhone Continuity Camera is Mac-only. "
         + "Preview capture is not active until frames arrive — a listed phone stays a placeholder until then. "
-        + "Remote control is Milestone 5.4 — not this path.";
+        + "Wi-Fi browser camera ingest stays partial until a trusted local HTTPS soak. "
+        + "PulseCast Remote (5.4) is a separate opt-in control page on the same Wi-Fi and can run together with phone-as-camera; "
+        + "a native store remote app is a separate product — local network only.";
 
     public const string PhoneWaitingHonesty =
         "Waiting for Your phone — tap Use my phone after you plug in USB webcam mode "

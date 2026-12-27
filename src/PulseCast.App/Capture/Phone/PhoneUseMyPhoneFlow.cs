@@ -4,7 +4,8 @@ namespace PulseCast.App.Capture.Phone;
 
 /// <summary>
 /// Basic settings Use my phone: if a phone is already plugged or linked, select it;
-/// otherwise report that Wi-Fi browser pairing is not wired yet. Does not implement remote control (5.4).
+/// otherwise report that Wi-Fi browser camera pairing is not fully wired yet.
+/// PulseCast Remote (5.4) is a separate opt-in control page that can share pairing.
 /// </summary>
 public static class PhoneUseMyPhoneFlow
 {
