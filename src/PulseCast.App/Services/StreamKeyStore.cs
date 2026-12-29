@@ -250,11 +250,15 @@ internal static class StreamKeyStore
     {
         try
         {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-
+            File.Delete(path);
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            return true;
+        }
+        catch (DirectoryNotFoundException)
+        {
             return true;
         }
         catch (Exception)

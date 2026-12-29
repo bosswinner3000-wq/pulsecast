@@ -157,6 +157,7 @@ public static class RemoteControlPage
                   let micMuted = false;
                   let desktopMuted = false;
                   let busy = false;
+                  let commandGeneration = 0;
 
                   function setError(text) {
                     const box = document.getElementById('errorBox');
@@ -178,8 +179,7 @@ public static class RemoteControlPage
                       const url = path + (path.indexOf('?') >= 0 ? '&' : '?') + 'code=' + encodeURIComponent(code);
                       const opts = Object.assign({}, options || {}, { signal: controller.signal });
                       const res = await fetch(url, opts);
-                      let bodyText = '';
-                      try { bodyText = await res.text(); } catch (readErr) { bodyText = ''; }
+                      const bodyText = await res.text();
                       if (res.status === 403) throw new Error('Pairing expired or the code is wrong. Start PulseCast Remote on the PC again.');
                       if (res.status === 429) throw new Error('Too many pairing attempts. Wait and try again.');
                       if (res.status === 503) {
@@ -189,7 +189,7 @@ public static class RemoteControlPage
                         throw new Error('PulseCast Remote stopped. Start it again on the PC.');
                       }
                       if (!res.ok) throw new Error('The PC did not accept that request.');
-                      if (!bodyText) return {};
+                      if (!bodyText) throw new Error('The PC sent an empty response.');
                       return JSON.parse(bodyText);
                     } catch (e) {
                       if (e && e.name === 'AbortError') throw new Error('Request timed out. Check the PC and try again.');
@@ -207,9 +207,11 @@ public static class RemoteControlPage
                     });
                   }
 
-                  function paint(status) {
-                    setError('');
-                    document.getElementById('statusBox').setAttribute('aria-busy', 'false');
+                  function paint(status, clearError) {
+                    if (clearError !== false) {
+                      setError('');
+                    }
+                    document.getElementById('statusBox').setAttribute('aria-busy', busy ? 'true' : 'false');
                     document.getElementById('streamStatus').textContent = status.streamStatus || (status.streaming ? 'Streaming' : 'Not streaming');
                     const warn = document.getElementById('loadWarning');
                     if (status.loadWarning) {
@@ -225,6 +227,8 @@ public static class RemoteControlPage
                     desktopMuted = !!status.desktopMuted;
                     const micBtn = document.getElementById('muteMic');
                     const deskBtn = document.getElementById('muteDesktop');
+                    micBtn.textContent = micMuted ? 'Unmute mic' : 'Mute mic';
+                    deskBtn.textContent = desktopMuted ? 'Unmute desktop' : 'Mute desktop';
                     micBtn.setAttribute('aria-pressed', micMuted ? 'true' : 'false');
                     deskBtn.setAttribute('aria-pressed', desktopMuted ? 'true' : 'false');
                     document.getElementById('muteStatus').textContent =
@@ -244,10 +248,13 @@ public static class RemoteControlPage
 
                   async function refresh() {
                     if (busy) return;
+                    const generationAtStart = commandGeneration;
                     try {
                       const status = await api('/api/remote/status');
-                      paint(status);
+                      if (busy || generationAtStart !== commandGeneration) return;
+                      paint(status, false);
                     } catch (e) {
+                      if (busy || generationAtStart !== commandGeneration) return;
                       document.getElementById('statusBox').setAttribute('aria-busy', 'false');
                       document.getElementById('streamStatus').textContent = 'Disconnected — stay on the same Wi-Fi and keep PulseCast Remote started on the PC.';
                       setError(e && e.message ? e.message : 'Could not reach PulseCast.');
@@ -256,17 +263,26 @@ public static class RemoteControlPage
 
                   async function run(body) {
                     if (busy) return;
+                    const generation = ++commandGeneration;
                     setBusy(true);
                     try {
-                      paint(await command(body));
+                      const status = await command(body);
+                      if (generation !== commandGeneration) return;
+                      paint(status, true);
                     } catch (e) {
+                      if (generation !== commandGeneration) return;
                       setError(e && e.message ? e.message : 'Command failed.');
-                      setBusy(false);
-                      // Reconcile host status without replaying the command.
-                      await refresh();
-                      return;
+                      try {
+                        const status = await api('/api/remote/status');
+                        if (generation !== commandGeneration) return;
+                        paint(status, false);
+                      } catch (_) {
+                        // Keep the command error and last painted status.
+                      }
                     } finally {
-                      setBusy(false);
+                      if (generation === commandGeneration) {
+                        setBusy(false);
+                      }
                     }
                   }
 

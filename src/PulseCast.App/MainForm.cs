@@ -61,6 +61,8 @@ public class MainForm : Form
     private CheckBox _saveStreamKeyToggle = null!;
     private CheckBox _saveAlsoStreamKeyToggle = null!;
     private bool _suppressStreamKeyPersist;
+    private bool _primaryKeyRestoreUnresolved;
+    private bool _alsoKeyRestoreUnresolved;
     private Label _alsoSendToLabel = null!;
     private ComboBox _alsoSendToBox = null!;
     private Label _alsoHonestyLabel = null!;
@@ -2518,7 +2520,20 @@ public class MainForm : Form
 
     private void LoadPreferencesIntoUi()
     {
-        var preferences = ConfigurationService.Load();
+        if (!ConfigurationService.TryLoad(out var preferences))
+        {
+            preferences = new StreamPreferences();
+            _activityLabel.Text =
+                "Could not read preferences; using defaults. Saved stream keys were kept.";
+            ApplyLoadedPreferencesToUi(preferences, restoreStreamKeys: false);
+            return;
+        }
+
+        ApplyLoadedPreferencesToUi(preferences, restoreStreamKeys: true);
+    }
+
+    private void ApplyLoadedPreferencesToUi(StreamPreferences preferences, bool restoreStreamKeys)
+    {
         _urlBox.Text = string.IsNullOrWhiteSpace(preferences.ServerUrl)
             ? "rtmp://localhost/live"
             : preferences.ServerUrl;
@@ -2629,15 +2644,18 @@ public class MainForm : Form
         _tlsVerifyToggle.Checked = preferences.TlsVerify;
         _tlsCaBox.Text = preferences.TlsCaFilePath ?? string.Empty;
 
-        var restoreNotice = RestoreSavedStreamKeys(preferences);
+        if (restoreStreamKeys)
+        {
+            var restoreNotice = RestoreSavedStreamKeys(preferences);
 
-        if (!string.IsNullOrEmpty(restoreNotice))
-        {
-            _activityLabel.Text = restoreNotice;
-        }
-        else if (preferences.LastSavedUtc is { } saved)
-        {
-            _activityLabel.Text = $"Loaded preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
+            if (!string.IsNullOrEmpty(restoreNotice))
+            {
+                _activityLabel.Text = restoreNotice;
+            }
+            else if (preferences.LastSavedUtc is { } saved)
+            {
+                _activityLabel.Text = $"Loaded preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
+            }
         }
     }
 
@@ -2655,9 +2673,9 @@ public class MainForm : Form
             {
                 restoreNotice = RestoreSavedStreamKey(StreamKeySlot.Primary, _keyBox) ?? restoreNotice;
             }
-            else
+            else if (!StreamKeyStore.Delete(StreamKeySlot.Primary))
             {
-                StreamKeyStore.Delete(StreamKeySlot.Primary);
+                restoreNotice ??= "Could not clear the saved stream key.";
             }
 
             if (preferences.SaveAlsoKeyForReuse)
@@ -2665,9 +2683,9 @@ public class MainForm : Form
                 var alsoNotice = RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox);
                 restoreNotice ??= alsoNotice;
             }
-            else
+            else if (!StreamKeyStore.Delete(StreamKeySlot.Also))
             {
-                StreamKeyStore.Delete(StreamKeySlot.Also);
+                restoreNotice ??= "Could not clear the saved also-send-to key.";
             }
         }
         finally
@@ -2680,6 +2698,7 @@ public class MainForm : Form
 
     private string? RestoreSavedStreamKey(StreamKeySlot slot, TextBox box)
     {
+        SetKeyRestoreUnresolved(slot, false);
         var loaded = StreamKeyStore.TryLoad(slot);
         if (loaded.Found)
         {
@@ -2690,12 +2709,35 @@ public class MainForm : Form
         if (loaded.Unreadable)
         {
             box.Text = string.Empty;
+            if (File.Exists(StreamKeyStore.FilePath(slot)))
+            {
+                SetKeyRestoreUnresolved(slot, true);
+                return slot == StreamKeySlot.Also
+                    ? "Saved also-send-to key could not be read yet. It stays saved for the next try."
+                    : "Saved stream key could not be read yet. It stays saved for the next try.";
+            }
+
             return slot == StreamKeySlot.Also
                 ? "Saved also-send-to key could not be restored. Enter it again."
                 : "Saved stream key could not be restored. Enter it again.";
         }
 
         return null;
+    }
+
+    private bool IsKeyRestoreUnresolved(StreamKeySlot slot)
+        => slot == StreamKeySlot.Also ? _alsoKeyRestoreUnresolved : _primaryKeyRestoreUnresolved;
+
+    private void SetKeyRestoreUnresolved(StreamKeySlot slot, bool unresolved)
+    {
+        if (slot == StreamKeySlot.Also)
+        {
+            _alsoKeyRestoreUnresolved = unresolved;
+        }
+        else
+        {
+            _primaryKeyRestoreUnresolved = unresolved;
+        }
     }
 
     private void OnSaveStreamKeyToggleChanged(StreamKeySlot slot)
@@ -2769,11 +2811,20 @@ public class MainForm : Form
             : _saveStreamKeyToggle.Checked;
         var key = slot == StreamKeySlot.Also ? _alsoKeyBox.Text : _keyBox.Text;
 
+        if (enabled && string.IsNullOrEmpty(key) && IsKeyRestoreUnresolved(slot))
+        {
+            return;
+        }
+
         if (!enabled || string.IsNullOrEmpty(key))
         {
+            SetKeyRestoreUnresolved(slot, false);
+            var also = slot == StreamKeySlot.Also;
             if (!StreamKeyStore.Delete(slot))
             {
-                _activityLabel.Text = "Could not clear the saved stream key.";
+                _activityLabel.Text = also
+                    ? "Could not clear the saved also-send-to key."
+                    : "Could not clear the saved stream key.";
             }
 
             return;
@@ -2831,12 +2882,14 @@ public class MainForm : Form
         _urlBox.TextChanged += (_, _) => RefreshValidation();
         _keyBox.TextChanged += (_, _) =>
         {
+            SetKeyRestoreUnresolved(StreamKeySlot.Primary, false);
             PersistSavedStreamKey(StreamKeySlot.Primary);
             RefreshValidation();
         };
         _alsoUrlBox.TextChanged += (_, _) => RefreshValidation();
         _alsoKeyBox.TextChanged += (_, _) =>
         {
+            SetKeyRestoreUnresolved(StreamKeySlot.Also, false);
             PersistSavedStreamKey(StreamKeySlot.Also);
             RefreshValidation();
         };
