@@ -183,14 +183,14 @@ internal static class StreamKeyStore
     }
 
     /// <summary>
-    /// Deletes the encrypted blob for <paramref name="slot"/>.
-    /// Returns false when the main blob could not be removed (callers should surface that).
+    /// Deletes the encrypted blob and any leftover <c>.tmp</c> write for <paramref name="slot"/>.
+    /// Returns false when either file could not be removed (callers should surface that).
     /// </summary>
     public static bool Delete(StreamKeySlot slot)
     {
         var cleared = TryDeleteFile(FilePath(slot));
-        TryDeleteFile(FilePath(slot) + ".tmp");
-        return cleared;
+        var tempCleared = TryDeleteFile(FilePath(slot) + ".tmp");
+        return cleared && tempCleared;
     }
 
     public static void DeleteAll()

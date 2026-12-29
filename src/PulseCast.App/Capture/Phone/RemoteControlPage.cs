@@ -158,12 +158,18 @@ public static class RemoteControlPage
                   let desktopMuted = false;
                   let busy = false;
                   let commandGeneration = 0;
+                  let commandError = '';
+                  let pollError = '';
 
                   function setError(text) {
                     const box = document.getElementById('errorBox');
                     if (!text) { box.hidden = true; box.textContent = ''; return; }
                     box.hidden = false;
                     box.textContent = text;
+                  }
+
+                  function syncErrorBox() {
+                    setError(commandError || pollError);
                   }
 
                   function setBusy(next) {
@@ -207,10 +213,7 @@ public static class RemoteControlPage
                     });
                   }
 
-                  function paint(status, clearError) {
-                    if (clearError !== false) {
-                      setError('');
-                    }
+                  function paint(status) {
                     document.getElementById('statusBox').setAttribute('aria-busy', busy ? 'true' : 'false');
                     document.getElementById('streamStatus').textContent = status.streamStatus || (status.streaming ? 'Streaming' : 'Not streaming');
                     const warn = document.getElementById('loadWarning');
@@ -227,8 +230,6 @@ public static class RemoteControlPage
                     desktopMuted = !!status.desktopMuted;
                     const micBtn = document.getElementById('muteMic');
                     const deskBtn = document.getElementById('muteDesktop');
-                    micBtn.textContent = micMuted ? 'Unmute mic' : 'Mute mic';
-                    deskBtn.textContent = desktopMuted ? 'Unmute desktop' : 'Mute desktop';
                     micBtn.setAttribute('aria-pressed', micMuted ? 'true' : 'false');
                     deskBtn.setAttribute('aria-pressed', desktopMuted ? 'true' : 'false');
                     document.getElementById('muteStatus').textContent =
@@ -252,12 +253,15 @@ public static class RemoteControlPage
                     try {
                       const status = await api('/api/remote/status');
                       if (busy || generationAtStart !== commandGeneration) return;
-                      paint(status, false);
+                      pollError = '';
+                      syncErrorBox();
+                      paint(status);
                     } catch (e) {
                       if (busy || generationAtStart !== commandGeneration) return;
                       document.getElementById('statusBox').setAttribute('aria-busy', 'false');
                       document.getElementById('streamStatus').textContent = 'Disconnected — stay on the same Wi-Fi and keep PulseCast Remote started on the PC.';
-                      setError(e && e.message ? e.message : 'Could not reach PulseCast.');
+                      pollError = e && e.message ? e.message : 'Could not reach PulseCast.';
+                      syncErrorBox();
                     }
                   }
 
@@ -268,14 +272,18 @@ public static class RemoteControlPage
                     try {
                       const status = await command(body);
                       if (generation !== commandGeneration) return;
-                      paint(status, true);
+                      commandError = '';
+                      pollError = '';
+                      syncErrorBox();
+                      paint(status);
                     } catch (e) {
                       if (generation !== commandGeneration) return;
-                      setError(e && e.message ? e.message : 'Command failed.');
+                      commandError = e && e.message ? e.message : 'Command failed.';
+                      syncErrorBox();
                       try {
                         const status = await api('/api/remote/status');
                         if (generation !== commandGeneration) return;
-                        paint(status, false);
+                        paint(status);
                       } catch (_) {
                         // Reconcile status without replaying the failed command.
                       }
