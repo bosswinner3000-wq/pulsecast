@@ -42,8 +42,8 @@ public class StreamKeyStoreTests : IDisposable
     public void Preferences_SaveKeyFlags_DefaultOff()
     {
         var prefs = new StreamPreferences();
-        Assert.False(prefs.SaveStreamKeyForReuse);
-        Assert.False(prefs.SaveAlsoStreamKeyForReuse);
+        Assert.False(prefs.SaveKeyForReuse);
+        Assert.False(prefs.SaveAlsoKeyForReuse);
     }
 
     [Fact]
@@ -145,15 +145,15 @@ public class StreamKeyStoreTests : IDisposable
         ConfigurationService.Save(new StreamPreferences
         {
             ServerUrl = "rtmp://localhost/live",
-            SaveStreamKeyForReuse = true,
-            SaveAlsoStreamKeyForReuse = true
+            SaveKeyForReuse = true,
+            SaveAlsoKeyForReuse = true
         });
         Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Primary, "json-must-not-see-this", out _));
 
         var raw = File.ReadAllText(ConfigurationService.ConfigFilePath);
         Assert.DoesNotContain("json-must-not-see-this", raw, StringComparison.Ordinal);
         Assert.DoesNotContain("StreamKey", raw, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("SaveStreamKeyForReuse", raw, StringComparison.Ordinal);
+        Assert.Contains("SaveKeyForReuse", raw, StringComparison.Ordinal);
     }
 
     [Fact]

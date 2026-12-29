@@ -2632,12 +2632,12 @@ public class MainForm : Form
         _tlsVerifyToggle.Checked = preferences.TlsVerify;
         _tlsCaBox.Text = preferences.TlsCaFilePath ?? string.Empty;
 
-        RestoreSavedStreamKeys(preferences);
-
         if (preferences.LastSavedUtc is { } saved)
         {
             _activityLabel.Text = $"Loaded preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
         }
+
+        RestoreSavedStreamKeys(preferences);
     }
 
     private void RestoreSavedStreamKeys(StreamPreferences preferences)
@@ -2645,11 +2645,11 @@ public class MainForm : Form
         _suppressStreamKeyPersist = true;
         try
         {
-            _saveStreamKeyToggle.Checked = preferences.SaveStreamKeyForReuse;
-            _saveAlsoStreamKeyToggle.Checked = preferences.SaveAlsoStreamKeyForReuse;
+            _saveStreamKeyToggle.Checked = preferences.SaveKeyForReuse;
+            _saveAlsoStreamKeyToggle.Checked = preferences.SaveAlsoKeyForReuse;
             UpdateStreamKeyLabels();
 
-            if (preferences.SaveStreamKeyForReuse)
+            if (preferences.SaveKeyForReuse)
             {
                 RestoreSavedStreamKey(StreamKeySlot.Primary, _keyBox);
             }
@@ -2658,7 +2658,7 @@ public class MainForm : Form
                 StreamKeyStore.Delete(StreamKeySlot.Primary);
             }
 
-            if (preferences.SaveAlsoStreamKeyForReuse)
+            if (preferences.SaveAlsoKeyForReuse)
             {
                 RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox);
             }
@@ -2713,8 +2713,8 @@ public class MainForm : Form
                 return;
             }
 
-            prefs.SaveStreamKeyForReuse = _saveStreamKeyToggle.Checked;
-            prefs.SaveAlsoStreamKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
+            prefs.SaveKeyForReuse = _saveStreamKeyToggle.Checked;
+            prefs.SaveAlsoKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
             ConfigurationService.Save(prefs);
         }
         catch (Exception)
@@ -3319,8 +3319,8 @@ public class MainForm : Form
                 var prefs = config.ToPreferences();
                 prefs.AdvancedSettingsVisible = _advancedToggle.Checked;
                 prefs.FirstRunCompleted = true;
-                prefs.SaveStreamKeyForReuse = _saveStreamKeyToggle.Checked;
-                prefs.SaveAlsoStreamKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
+                prefs.SaveKeyForReuse = _saveStreamKeyToggle.Checked;
+                prefs.SaveAlsoKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
                 ConfigurationService.Save(prefs);
                 PersistSavedStreamKey(StreamKeySlot.Primary);
                 PersistSavedStreamKey(StreamKeySlot.Also);

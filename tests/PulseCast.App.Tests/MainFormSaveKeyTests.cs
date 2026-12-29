@@ -142,7 +142,7 @@ public class MainFormSaveKeyTests : IDisposable
         ConfigurationService.Save(new PulseCast.App.Models.StreamPreferences
         {
             FirstRunCompleted = true,
-            SaveStreamKeyForReuse = true
+            SaveKeyForReuse = true
         });
         File.WriteAllBytes(StreamKeyStore.FilePath(StreamKeySlot.Primary), "corrupt"u8.ToArray());
 

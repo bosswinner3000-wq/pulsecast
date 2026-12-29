@@ -16,9 +16,9 @@ public sealed class StreamPreferences
     public bool AdvancedSettingsVisible { get; set; }
     public bool FirstRunCompleted { get; set; }
     /// <summary>Milestone 5.5 — off until the user opts in. The key itself is never stored here.</summary>
-    public bool SaveStreamKeyForReuse { get; set; }
+    public bool SaveKeyForReuse { get; set; }
     /// <summary>Milestone 5.5 — off until the user opts in. The also-send-to key is never stored here.</summary>
-    public bool SaveAlsoStreamKeyForReuse { get; set; }
+    public bool SaveAlsoKeyForReuse { get; set; }
     public bool RecordLocally { get; set; }
     public string? LocalRecordingPath { get; set; }
     /// <summary>Milestone 5.2 Also send to destination label (never includes the also stream key).</summary>

@@ -124,8 +124,8 @@ public static class ConfigurationService
             Platform = platform,
             AdvancedSettingsVisible = preferences.AdvancedSettingsVisible,
             FirstRunCompleted = preferences.FirstRunCompleted,
-            SaveStreamKeyForReuse = preferences.SaveStreamKeyForReuse,
-            SaveAlsoStreamKeyForReuse = preferences.SaveAlsoStreamKeyForReuse,
+            SaveKeyForReuse = preferences.SaveKeyForReuse,
+            SaveAlsoKeyForReuse = preferences.SaveAlsoKeyForReuse,
             RecordLocally = preferences.RecordLocally,
             LocalRecordingPath = string.IsNullOrWhiteSpace(preferences.LocalRecordingPath)
                 ? null
@@ -192,8 +192,8 @@ public static class ConfigurationService
         var prefs = config.ToPreferences();
         prefs.FirstRunCompleted = existing.FirstRunCompleted;
         prefs.AdvancedSettingsVisible = existing.AdvancedSettingsVisible;
-        prefs.SaveStreamKeyForReuse = existing.SaveStreamKeyForReuse;
-        prefs.SaveAlsoStreamKeyForReuse = existing.SaveAlsoStreamKeyForReuse;
+        prefs.SaveKeyForReuse = existing.SaveKeyForReuse;
+        prefs.SaveAlsoKeyForReuse = existing.SaveAlsoKeyForReuse;
         Save(prefs);
     }
 
