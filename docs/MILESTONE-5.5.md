@@ -30,13 +30,13 @@ Make the desktop app and PulseCast Remote professional, consistent, and easy to 
 
 | Criterion | Status | Evidence |
 | --- | --- | --- |
-| Save key for reuse off by default | **PASS** (unit, pending CI) | `StreamKeyStoreTests`, `MainFormSaveKeyTests` |
-| DPAPI CurrentUser round-trip; ciphertext is not plaintext | **PASS** (unit, pending CI) | `StreamKeyStoreTests.SaveAndLoad_RoundTripsWithDpapi_AndCiphertextIsNotPlaintext` |
-| Disable toggle / clear key deletes blob | **PASS** (unit, pending CI) | store + MainForm tests |
-| Corrupt blob handled without crash | **PASS** (unit, pending CI) | `CorruptBlob_IsUnreadable_AndDeleted_WithoutThrowing` |
-| Encryption failure never writes plaintext | **PASS** (unit, pending CI) | `EncryptionFailure_DoesNotWritePlaintext` |
-| Keys stay out of `pulsecast.json` | **PASS** (unit, pending CI) | `SavePreferences_NeverWritesStreamKeys_EvenWhenReuseFlagsAreOn` |
-| Remote loading / focus / reduced motion / 360px | **PASS** (unit, pending CI) | `RemoteControlHostTests` |
+| Save key for reuse off by default | **PASS** (unit) | `StreamKeyStoreTests`, `MainFormSaveKeyTests` |
+| DPAPI CurrentUser round-trip; ciphertext is not plaintext | **PASS** (unit) | `StreamKeyStoreTests.SaveAndLoad_RoundTripsWithDpapi_AndCiphertextIsNotPlaintext` |
+| Disable toggle / clear key deletes blob | **PASS** (unit) | store + MainForm tests |
+| Corrupt blob handled without crash | **PASS** (unit) | `CorruptBlob_IsUnreadable_AndDeleted_WithoutThrowing` |
+| Encryption failure never writes plaintext | **PASS** (unit) | `EncryptionFailure_DoesNotWritePlaintext` |
+| Keys stay out of `pulsecast.json` | **PASS** (unit) | `SavePreferences_NeverWritesStreamKeys_EvenWhenReuseFlagsAreOn` |
+| Remote loading / focus / reduced motion / 360px | **PASS** (unit) | `RemoteControlHostTests` |
 | On-screen / DPI / real phone | **NOT RUN** | post-5.5 hardware pass |
 
 ## How to run unit tests
