@@ -43,6 +43,13 @@ public class RemoteControlHostTests
         Assert.Contains("Stop", html, StringComparison.Ordinal);
         Assert.Contains("Mute mic", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Mute desktop", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Unmute mic", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unmute desktop", html, StringComparison.Ordinal);
+        Assert.Contains("AbortController", html, StringComparison.Ordinal);
+        Assert.Contains("controller.abort()", html, StringComparison.Ordinal);
+        Assert.Contains("PulseCast is busy. Try again.", html, StringComparison.Ordinal);
+        Assert.Contains("Request timed out", html, StringComparison.Ordinal);
+        Assert.Contains("without replaying", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Privacy off", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Save replay", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Take", html, StringComparison.Ordinal);

@@ -24,6 +24,13 @@ internal static class StreamKeyStore
 {
     internal const int MaxKeyBytes = 8192;
 
+    /// <summary>
+    /// Substring plaintext scans are skipped for shorter keys — short UTF-8 sequences
+    /// can appear by chance inside valid ciphertext and must not reject a good save.
+    /// Exact ciphertext==plaintext copies are always rejected.
+    /// </summary>
+    internal const int MinPlaintextScanBytes = 8;
+
     private static readonly object Gate = new();
     private static ISecretProtector _protector = new WindowsDpapiSecretProtector();
     private static string? _storageDirectoryOverride;
@@ -56,7 +63,12 @@ internal static class StreamKeyStore
         var trimmed = key ?? string.Empty;
         if (trimmed.Length == 0)
         {
-            Delete(slot);
+            if (!Delete(slot))
+            {
+                error = "Could not clear the saved stream key.";
+                return false;
+            }
+
             return true;
         }
 
@@ -78,7 +90,7 @@ internal static class StreamKeyStore
                 return false;
             }
 
-            if (ContainsPlaintext(protectedBytes, plaintext))
+            if (LooksUnencrypted(protectedBytes, plaintext))
             {
                 error = "Could not encrypt the stream key. It was not saved.";
                 TryDeleteFile(FilePath(slot));
@@ -149,6 +161,15 @@ internal static class StreamKeyStore
 
             return new StreamKeyLoadResult(true, key, false);
         }
+        catch (IOException)
+        {
+            // Transient read failure — keep the blob for a later retry.
+            return StreamKeyLoadResult.UnreadableBlob;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return StreamKeyLoadResult.UnreadableBlob;
+        }
         catch (Exception)
         {
             Delete(slot);
@@ -161,10 +182,15 @@ internal static class StreamKeyStore
         }
     }
 
-    public static void Delete(StreamKeySlot slot)
+    /// <summary>
+    /// Deletes the encrypted blob for <paramref name="slot"/>.
+    /// Returns false when the main blob could not be removed (callers should surface that).
+    /// </summary>
+    public static bool Delete(StreamKeySlot slot)
     {
-        TryDeleteFile(FilePath(slot));
+        var cleared = TryDeleteFile(FilePath(slot));
         TryDeleteFile(FilePath(slot) + ".tmp");
+        return cleared;
     }
 
     public static void DeleteAll()
@@ -178,6 +204,18 @@ internal static class StreamKeyStore
         Protector = new WindowsDpapiSecretProtector();
         StorageDirectory = null!;
         DeleteAll();
+    }
+
+    private static bool LooksUnencrypted(byte[] protectedBytes, byte[] plaintext)
+    {
+        if (protectedBytes.AsSpan().SequenceEqual(plaintext))
+        {
+            return true;
+        }
+
+        // Short keys can appear by chance inside larger ciphertext; only scan longer needles.
+        return plaintext.Length >= MinPlaintextScanBytes
+               && ContainsPlaintext(protectedBytes, plaintext);
     }
 
     private static bool ContainsPlaintext(byte[] haystack, byte[] needle)
@@ -208,7 +246,7 @@ internal static class StreamKeyStore
         return false;
     }
 
-    private static void TryDeleteFile(string path)
+    private static bool TryDeleteFile(string path)
     {
         try
         {
@@ -216,10 +254,13 @@ internal static class StreamKeyStore
             {
                 File.Delete(path);
             }
+
+            return true;
         }
         catch (Exception)
         {
-            // Best-effort delete. Callers never log key material.
+            // Callers never log key material; surface via Delete's bool.
+            return false;
         }
     }
 

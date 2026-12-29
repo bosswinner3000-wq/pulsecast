@@ -153,6 +153,7 @@ public static class RemoteControlPage
                 (function () {
                   const params = new URLSearchParams(location.search);
                   const code = params.get('code') || '{{code}}';
+                  const requestTimeoutMs = 8000;
                   let micMuted = false;
                   let desktopMuted = false;
                   let busy = false;
@@ -171,13 +172,31 @@ public static class RemoteControlPage
                   }
 
                   async function api(path, options) {
-                    const url = path + (path.indexOf('?') >= 0 ? '&' : '?') + 'code=' + encodeURIComponent(code);
-                    const res = await fetch(url, options);
-                    if (res.status === 403) throw new Error('Pairing expired or the code is wrong. Start PulseCast Remote on the PC again.');
-                    if (res.status === 429) throw new Error('Too many pairing attempts. Wait and try again.');
-                    if (res.status === 503) throw new Error('PulseCast Remote stopped. Start it again on the PC.');
-                    if (!res.ok) throw new Error('The PC did not accept that request.');
-                    return res.json();
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(function () { controller.abort(); }, requestTimeoutMs);
+                    try {
+                      const url = path + (path.indexOf('?') >= 0 ? '&' : '?') + 'code=' + encodeURIComponent(code);
+                      const opts = Object.assign({}, options || {}, { signal: controller.signal });
+                      const res = await fetch(url, opts);
+                      let bodyText = '';
+                      try { bodyText = await res.text(); } catch (readErr) { bodyText = ''; }
+                      if (res.status === 403) throw new Error('Pairing expired or the code is wrong. Start PulseCast Remote on the PC again.');
+                      if (res.status === 429) throw new Error('Too many pairing attempts. Wait and try again.');
+                      if (res.status === 503) {
+                        if (bodyText && bodyText.toLowerCase().indexOf('busy') >= 0) {
+                          throw new Error('PulseCast is busy. Try again.');
+                        }
+                        throw new Error('PulseCast Remote stopped. Start it again on the PC.');
+                      }
+                      if (!res.ok) throw new Error('The PC did not accept that request.');
+                      if (!bodyText) return {};
+                      return JSON.parse(bodyText);
+                    } catch (e) {
+                      if (e && e.name === 'AbortError') throw new Error('Request timed out. Check the PC and try again.');
+                      throw e;
+                    } finally {
+                      clearTimeout(timeoutId);
+                    }
                   }
 
                   async function command(body) {
@@ -206,8 +225,6 @@ public static class RemoteControlPage
                     desktopMuted = !!status.desktopMuted;
                     const micBtn = document.getElementById('muteMic');
                     const deskBtn = document.getElementById('muteDesktop');
-                    micBtn.textContent = micMuted ? 'Unmute mic' : 'Mute mic';
-                    deskBtn.textContent = desktopMuted ? 'Unmute desktop' : 'Mute desktop';
                     micBtn.setAttribute('aria-pressed', micMuted ? 'true' : 'false');
                     deskBtn.setAttribute('aria-pressed', desktopMuted ? 'true' : 'false');
                     document.getElementById('muteStatus').textContent =
@@ -244,6 +261,10 @@ public static class RemoteControlPage
                       paint(await command(body));
                     } catch (e) {
                       setError(e && e.message ? e.message : 'Command failed.');
+                      setBusy(false);
+                      // Reconcile host status without replaying the command.
+                      await refresh();
+                      return;
                     } finally {
                       setBusy(false);
                     }

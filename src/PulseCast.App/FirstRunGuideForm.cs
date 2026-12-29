@@ -45,13 +45,13 @@ public sealed class FirstRunGuideForm : Form
         _stepLabel.Size = new Size(470, 28);
         _stepLabel.Font = new Font("Segoe UI", 11F, FontStyle.Bold, GraphicsUnit.Point);
         _stepLabel.ForeColor = Color.FromArgb(51, 211, 192);
-        _stepLabel.AccessibleName = "First-run step";
+        // Leave AccessibleName unset so screen readers hear the live step title Text.
 
         _bodyLabel.AutoSize = false;
         _bodyLabel.Location = new Point(24, 56);
         _bodyLabel.Size = new Size(470, 88);
         _bodyLabel.ForeColor = Color.FromArgb(157, 174, 185);
-        _bodyLabel.AccessibleName = "First-run instructions";
+        // Leave AccessibleName unset so screen readers hear the live instructions Text.
 
         _micBox.DropDownStyle = ComboBoxStyle.DropDownList;
         _micBox.Location = new Point(24, 140);

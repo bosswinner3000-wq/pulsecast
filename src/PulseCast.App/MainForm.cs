@@ -2099,9 +2099,6 @@ public class MainForm : Form
         _urlLabel.Text = recordOnly
             ? "SERVER URL (NOT USED)"
             : $"SERVER URL · {protocolLabel}";
-        _keyLabel.Text = protocol == OutputProtocol.Whip
-            ? "WHIP TOKEN (OPTIONAL, NOT SAVED)"
-            : "STREAM KEY (NOT SAVED)";
         _urlBox.Enabled = editing && !recordOnly;
         _keyBox.Enabled = editing && !recordOnly;
         _destinationHonestyLabel.Visible = protocol is OutputProtocol.Srt or OutputProtocol.Whip;
@@ -2159,9 +2156,9 @@ public class MainForm : Form
         {
             var protocol = OutputDestination.ProtocolLabel(also);
             _alsoUrlLabel.Text = $"ALSO SERVER URL · {protocol}";
-            UpdateStreamKeyLabels();
         }
 
+        UpdateStreamKeyLabels();
         UpdateLaneStatusLabels();
     }
 
@@ -2665,7 +2662,8 @@ public class MainForm : Form
 
             if (preferences.SaveAlsoKeyForReuse)
             {
-                restoreNotice ??= RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox);
+                var alsoNotice = RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox);
+                restoreNotice ??= alsoNotice;
             }
             else
             {
@@ -2707,28 +2705,55 @@ public class MainForm : Form
             return;
         }
 
+        if (!PersistSaveKeyPreferences())
+        {
+            _suppressStreamKeyPersist = true;
+            try
+            {
+                if (slot == StreamKeySlot.Also)
+                {
+                    _saveAlsoStreamKeyToggle.Checked = !_saveAlsoStreamKeyToggle.Checked;
+                }
+                else
+                {
+                    _saveStreamKeyToggle.Checked = !_saveStreamKeyToggle.Checked;
+                }
+
+                UpdateStreamKeyLabels();
+            }
+            finally
+            {
+                _suppressStreamKeyPersist = false;
+            }
+
+            RefreshValidation();
+            return;
+        }
+
         UpdateStreamKeyLabels();
-        PersistSaveKeyPreferences();
         PersistSavedStreamKey(slot);
         RefreshValidation();
     }
 
-    private void PersistSaveKeyPreferences()
+    private bool PersistSaveKeyPreferences()
     {
         try
         {
             if (!ConfigurationService.TryLoad(out var prefs))
             {
-                return;
+                _activityLabel.Text = "Could not save the Save key for reuse setting.";
+                return false;
             }
 
             prefs.SaveKeyForReuse = _saveStreamKeyToggle.Checked;
             prefs.SaveAlsoKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
             ConfigurationService.Save(prefs);
+            return true;
         }
         catch (Exception)
         {
             _activityLabel.Text = "Could not save the Save key for reuse setting.";
+            return false;
         }
     }
 
@@ -2746,7 +2771,11 @@ public class MainForm : Form
 
         if (!enabled || string.IsNullOrEmpty(key))
         {
-            StreamKeyStore.Delete(slot);
+            if (!StreamKeyStore.Delete(slot))
+            {
+                _activityLabel.Text = "Could not clear the saved stream key.";
+            }
+
             return;
         }
 
@@ -2761,9 +2790,20 @@ public class MainForm : Form
 
     private void UpdateStreamKeyLabels()
     {
-        _keyLabel.Text = _saveStreamKeyToggle.Checked
-            ? "STREAM KEY (SAVED ENCRYPTED)"
-            : "STREAM KEY (NOT SAVED)";
+        var destination = _platformBox?.SelectedItem?.ToString() ?? OutputDestination.LocalTest;
+        var primaryWhip = OutputDestination.ResolveProtocol(destination) == OutputProtocol.Whip;
+        if (_saveStreamKeyToggle is { Checked: true })
+        {
+            _keyLabel.Text = primaryWhip
+                ? "WHIP TOKEN (OPTIONAL, REUSE ON)"
+                : "STREAM KEY (REUSE ON)";
+        }
+        else
+        {
+            _keyLabel.Text = primaryWhip
+                ? "WHIP TOKEN (OPTIONAL, NOT SAVED)"
+                : "STREAM KEY (NOT SAVED)";
+        }
 
         if (_alsoKeyLabel is null)
         {
@@ -2775,8 +2815,8 @@ public class MainForm : Form
         if (_saveAlsoStreamKeyToggle is { Checked: true })
         {
             _alsoKeyLabel.Text = whip
-                ? "ALSO WHIP TOKEN (OPTIONAL, SAVED ENCRYPTED)"
-                : "ALSO STREAM KEY (SAVED ENCRYPTED)";
+                ? "ALSO WHIP TOKEN (OPTIONAL, REUSE ON)"
+                : "ALSO STREAM KEY (REUSE ON)";
         }
         else
         {

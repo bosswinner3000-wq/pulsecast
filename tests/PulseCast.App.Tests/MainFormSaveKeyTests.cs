@@ -157,6 +157,58 @@ public class MainFormSaveKeyTests : IDisposable
         });
     }
 
+    [Fact]
+    public void RestoredReuseToggle_KeepsReuseOnLabel_NotNotSaved()
+    {
+        const string secret = "label-reuse-on-key";
+        RunSta(() =>
+        {
+            using (var form = CreateForm())
+            {
+                var save = (CheckBox)form.Controls.Find("saveStreamKeyCheckBox", true)[0];
+                var key = (TextBox)form.Controls.Find("streamKeyTextBox", true)[0];
+                key.Text = secret;
+                save.Checked = true;
+                Application.DoEvents();
+            }
+
+            using var relaunched = CreateForm();
+            var label = relaunched.Controls.Find("streamKeyLabel", true).FirstOrDefault() as Label
+                        ?? relaunched.Controls.OfType<Label>().FirstOrDefault(l =>
+                            l.Text.Contains("STREAM KEY", StringComparison.OrdinalIgnoreCase));
+            Assert.NotNull(label);
+            Assert.Contains("REUSE ON", label!.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("NOT SAVED", label.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("SAVED ENCRYPTED", label.Text, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void FailedPrimaryRestore_StillRestoresAlsoKey()
+    {
+        const string alsoSecret = "also-survives-primary-fail";
+        ConfigurationService.Save(new PulseCast.App.Models.StreamPreferences
+        {
+            FirstRunCompleted = true,
+            SaveKeyForReuse = true,
+            SaveAlsoKeyForReuse = true,
+            AlsoSendTo = PulseCast.App.Services.OutputDestination.YouTube
+        });
+        File.WriteAllBytes(StreamKeyStore.FilePath(StreamKeySlot.Primary), "corrupt"u8.ToArray());
+        Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Also, alsoSecret, out _));
+
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            var primary = (TextBox)form.Controls.Find("streamKeyTextBox", true)[0];
+            var also = (TextBox)form.Controls.Find("alsoStreamKeyTextBox", true)[0];
+            var activity = form.Controls.Find("activityLabel", true)[0];
+            Assert.Equal(string.Empty, primary.Text);
+            Assert.Equal(alsoSecret, also.Text);
+            Assert.Contains("could not be restored", activity.Text, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
     private static MainForm CreateForm()
     {
         Application.EnableVisualStyles();

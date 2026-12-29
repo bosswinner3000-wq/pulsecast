@@ -112,7 +112,6 @@ public static class PhoneWebAppPage
                   document.getElementById('mute').addEventListener('click', function () {
                     mutedMic = !mutedMic;
                     if (stream) { stream.getAudioTracks().forEach(t => { t.enabled = !mutedMic; }); }
-                    this.textContent = mutedMic ? 'Unmute mic' : 'Mute mic';
                     this.setAttribute('aria-pressed', mutedMic ? 'true' : 'false');
                   });
 

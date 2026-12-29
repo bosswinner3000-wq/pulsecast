@@ -140,6 +140,49 @@ public class StreamKeyStoreTests : IDisposable
     }
 
     [Fact]
+    public void ShortKey_AccidentalCiphertextSubstring_IsStillSaved()
+    {
+        StreamKeyStore.Protector = new PrefixingProtector();
+        const string key = "ab";
+        Assert.True(key.Length < StreamKeyStore.MinPlaintextScanBytes);
+        Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Primary, key, out var error), error);
+        var loaded = StreamKeyStore.TryLoad(StreamKeySlot.Primary);
+        Assert.True(loaded.Found);
+        Assert.Equal(key, loaded.Key);
+    }
+
+    [Fact]
+    public void LongerKey_EmbeddedInCiphertext_IsRejected()
+    {
+        StreamKeyStore.Protector = new PrefixingProtector();
+        const string key = "long-enough-key";
+        Assert.True(Encoding.UTF8.GetByteCount(key) >= StreamKeyStore.MinPlaintextScanBytes);
+        Assert.False(StreamKeyStore.TrySave(StreamKeySlot.Primary, key, out var error));
+        Assert.Contains("encrypt", error, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)));
+    }
+
+    [Fact]
+    public void TransientReadFailure_KeepsBlobForRetry()
+    {
+        var path = StreamKeyStore.FilePath(StreamKeySlot.Primary);
+        Directory.CreateDirectory(path);
+
+        var loaded = StreamKeyStore.TryLoad(StreamKeySlot.Primary);
+        Assert.False(loaded.Found);
+        Assert.True(loaded.Unreadable);
+        Assert.True(Directory.Exists(path));
+    }
+
+    [Fact]
+    public void Delete_ReportsSuccessWhenFileRemoved()
+    {
+        Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Primary, "delete-ok", out _));
+        Assert.True(StreamKeyStore.Delete(StreamKeySlot.Primary));
+        Assert.False(File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)));
+    }
+
+    [Fact]
     public void SavePreferences_NeverWritesStreamKeys_EvenWhenReuseFlagsAreOn()
     {
         ConfigurationService.Save(new StreamPreferences
@@ -178,5 +221,25 @@ public class StreamKeyStoreTests : IDisposable
         public byte[] Protect(byte[] plaintext) => plaintext.ToArray();
 
         public byte[] Unprotect(byte[] protectedBytes) => protectedBytes.ToArray();
+    }
+
+    /// <summary>Ciphertext embeds plaintext as a substring but is not an exact copy.</summary>
+    private sealed class PrefixingProtector : ISecretProtector
+    {
+        public byte[] Protect(byte[] plaintext)
+        {
+            var result = new byte[plaintext.Length + 2];
+            result[0] = 0xA5;
+            Buffer.BlockCopy(plaintext, 0, result, 1, plaintext.Length);
+            result[^1] = 0x5A;
+            return result;
+        }
+
+        public byte[] Unprotect(byte[] protectedBytes)
+        {
+            var plaintext = new byte[protectedBytes.Length - 2];
+            Buffer.BlockCopy(protectedBytes, 1, plaintext, 0, plaintext.Length);
+            return plaintext;
+        }
     }
 }
