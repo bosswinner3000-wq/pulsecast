@@ -152,7 +152,7 @@ public class StreamKeyStoreTests : IDisposable
 
         var raw = File.ReadAllText(ConfigurationService.ConfigFilePath);
         Assert.DoesNotContain("json-must-not-see-this", raw, StringComparison.Ordinal);
-        Assert.DoesNotContain("StreamKey", raw, StringComparison.OrdinalIgnoreCase);
+        PersistedPreferencesAssertions.AssertNoPersistedStreamSecrets(raw);
         Assert.Contains("SaveKeyForReuse", raw, StringComparison.Ordinal);
     }
 

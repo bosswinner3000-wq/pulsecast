@@ -2632,16 +2632,21 @@ public class MainForm : Form
         _tlsVerifyToggle.Checked = preferences.TlsVerify;
         _tlsCaBox.Text = preferences.TlsCaFilePath ?? string.Empty;
 
-        if (preferences.LastSavedUtc is { } saved)
+        var restoreNotice = RestoreSavedStreamKeys(preferences);
+
+        if (!string.IsNullOrEmpty(restoreNotice))
+        {
+            _activityLabel.Text = restoreNotice;
+        }
+        else if (preferences.LastSavedUtc is { } saved)
         {
             _activityLabel.Text = $"Loaded preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
         }
-
-        RestoreSavedStreamKeys(preferences);
     }
 
-    private void RestoreSavedStreamKeys(StreamPreferences preferences)
+    private string? RestoreSavedStreamKeys(StreamPreferences preferences)
     {
+        string? restoreNotice = null;
         _suppressStreamKeyPersist = true;
         try
         {
@@ -2651,7 +2656,7 @@ public class MainForm : Form
 
             if (preferences.SaveKeyForReuse)
             {
-                RestoreSavedStreamKey(StreamKeySlot.Primary, _keyBox);
+                restoreNotice = RestoreSavedStreamKey(StreamKeySlot.Primary, _keyBox) ?? restoreNotice;
             }
             else
             {
@@ -2660,7 +2665,7 @@ public class MainForm : Form
 
             if (preferences.SaveAlsoKeyForReuse)
             {
-                RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox);
+                restoreNotice ??= RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox);
             }
             else
             {
@@ -2671,24 +2676,28 @@ public class MainForm : Form
         {
             _suppressStreamKeyPersist = false;
         }
+
+        return restoreNotice;
     }
 
-    private void RestoreSavedStreamKey(StreamKeySlot slot, TextBox box)
+    private string? RestoreSavedStreamKey(StreamKeySlot slot, TextBox box)
     {
         var loaded = StreamKeyStore.TryLoad(slot);
         if (loaded.Found)
         {
             box.Text = loaded.Key;
-            return;
+            return null;
         }
 
         if (loaded.Unreadable)
         {
             box.Text = string.Empty;
-            _activityLabel.Text = slot == StreamKeySlot.Also
+            return slot == StreamKeySlot.Also
                 ? "Saved also-send-to key could not be restored. Enter it again."
                 : "Saved stream key could not be restored. Enter it again.";
         }
+
+        return null;
     }
 
     private void OnSaveStreamKeyToggleChanged(StreamKeySlot slot)

@@ -64,7 +64,7 @@ public class ConfigurationServiceTests : IDisposable
 
         var raw = File.ReadAllText(configPath);
         Assert.DoesNotContain("ephemeral-key", raw, StringComparison.Ordinal);
-        Assert.DoesNotContain("StreamKey", raw, StringComparison.OrdinalIgnoreCase);
+        PersistedPreferencesAssertions.AssertNoPersistedStreamSecrets(raw);
         Assert.DoesNotContain("should-not-survive", raw, StringComparison.Ordinal);
 
         using var doc = JsonDocument.Parse(raw);
@@ -174,7 +174,7 @@ public class ConfigurationServiceTests : IDisposable
         Assert.Equal(4500, loaded.BitrateKbps);
         Assert.Equal("rtmp://localhost/live", loaded.ServerUrl);
         var raw = File.ReadAllText(ConfigurationService.ConfigFilePath);
-        Assert.DoesNotContain("StreamKey", raw, StringComparison.OrdinalIgnoreCase);
+        PersistedPreferencesAssertions.AssertNoPersistedStreamSecrets(raw);
         Assert.DoesNotContain("unit-test-key", raw, StringComparison.Ordinal);
     }
 

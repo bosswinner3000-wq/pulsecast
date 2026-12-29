@@ -152,7 +152,7 @@ public class DualOutputFfmpegAndSecurityTests
         var raw = File.ReadAllText(ConfigurationService.ConfigFilePath);
         Assert.DoesNotContain("also-do-not-persist", raw, StringComparison.Ordinal);
         Assert.DoesNotContain("passphrase=", raw, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("AlsoStreamKey", raw, StringComparison.OrdinalIgnoreCase);
+        PersistedPreferencesAssertions.AssertNoPersistedStreamSecrets(raw);
         Assert.Contains("srt://also.example:9000", raw, StringComparison.OrdinalIgnoreCase);
 
         try

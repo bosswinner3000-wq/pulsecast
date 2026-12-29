@@ -37,7 +37,7 @@ public class LayoutPersistenceTests : IDisposable
 
         var raw = File.ReadAllText(ConfigurationService.ConfigFilePath);
         Assert.DoesNotContain("must-not-persist", raw, StringComparison.Ordinal);
-        Assert.DoesNotContain("StreamKey", raw, StringComparison.OrdinalIgnoreCase);
+        PersistedPreferencesAssertions.AssertNoPersistedStreamSecrets(raw);
         Assert.DoesNotContain("NamedLayout", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("ScreenAndCamera", raw, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Your phone", raw, StringComparison.OrdinalIgnoreCase);
