@@ -4,7 +4,8 @@ using PulseCast.App.Services;
 namespace PulseCast.App.Models;
 
 /// <summary>
-/// Full in-memory session configuration. <see cref="StreamKey"/> is never persisted.
+/// Full in-memory session configuration. <see cref="StreamKey"/> is never written to
+/// <c>pulsecast.json</c>. Optional reuse uses DPAPI-encrypted storage only.
 /// </summary>
 public sealed class StreamConfig
 {
@@ -73,7 +74,7 @@ public sealed class StreamConfig
     /// <summary>Server URL for the also-send-to destination (not persisted with the stream key).</summary>
     public string AlsoServerUrl { get; set; } = string.Empty;
 
-    /// <summary>Ephemeral also-send-to stream key — never persisted.</summary>
+    /// <summary>Also-send-to stream key. Never written to <c>pulsecast.json</c>.</summary>
     public string AlsoStreamKey { get; set; } = string.Empty;
 
     /// <summary>Which canvas this config publishes (primary=landscape, also=vertical).</summary>

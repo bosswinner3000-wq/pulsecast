@@ -32,56 +32,69 @@ public sealed class FirstRunGuideForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(480, 320);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(520, 360);
+        MinimumSize = new Size(480, 340);
         BackColor = Color.FromArgb(17, 24, 31);
         ForeColor = Color.FromArgb(235, 242, 246);
         Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+        KeyPreview = true;
 
         _stepLabel.AutoSize = false;
         _stepLabel.Location = new Point(24, 20);
-        _stepLabel.Size = new Size(430, 24);
+        _stepLabel.Size = new Size(470, 28);
         _stepLabel.Font = new Font("Segoe UI", 11F, FontStyle.Bold, GraphicsUnit.Point);
         _stepLabel.ForeColor = Color.FromArgb(51, 211, 192);
+        _stepLabel.AccessibleName = "First-run step";
 
         _bodyLabel.AutoSize = false;
         _bodyLabel.Location = new Point(24, 56);
-        _bodyLabel.Size = new Size(430, 72);
+        _bodyLabel.Size = new Size(470, 88);
         _bodyLabel.ForeColor = Color.FromArgb(157, 174, 185);
+        _bodyLabel.AccessibleName = "First-run instructions";
 
         _micBox.DropDownStyle = ComboBoxStyle.DropDownList;
         _micBox.Location = new Point(24, 140);
-        _micBox.Size = new Size(430, 28);
+        _micBox.Size = new Size(470, 28);
         _micBox.Visible = false;
         _micBox.FlatStyle = FlatStyle.Flat;
         _micBox.BackColor = Color.FromArgb(15, 23, 30);
         _micBox.ForeColor = Color.FromArgb(235, 242, 246);
+        _micBox.AccessibleName = "Microphone";
+        _micBox.TabIndex = 0;
         PopulateMics();
 
         _platformBox.DropDownStyle = ComboBoxStyle.DropDownList;
         _platformBox.Location = new Point(24, 140);
-        _platformBox.Size = new Size(430, 28);
+        _platformBox.Size = new Size(470, 28);
         _platformBox.Visible = false;
         _platformBox.FlatStyle = FlatStyle.Flat;
         _platformBox.BackColor = Color.FromArgb(15, 23, 30);
         _platformBox.ForeColor = Color.FromArgb(235, 242, 246);
+        _platformBox.AccessibleName = "Destination";
+        _platformBox.TabIndex = 0;
         _platformBox.Items.AddRange(StreamingPlatform.All.Cast<object>().ToArray());
         _platformBox.SelectedItem = StreamingPlatform.LocalTest;
 
         _primaryButton.Text = "Next";
-        _primaryButton.Location = new Point(250, 260);
+        _primaryButton.Location = new Point(280, 300);
         _primaryButton.Size = new Size(100, 36);
         _primaryButton.FlatStyle = FlatStyle.Flat;
         _primaryButton.BackColor = Color.FromArgb(51, 211, 192);
         _primaryButton.ForeColor = Color.FromArgb(8, 34, 35);
         _primaryButton.FlatAppearance.BorderSize = 0;
+        _primaryButton.AccessibleName = "Continue first-run setup";
+        _primaryButton.TabIndex = 1;
         _primaryButton.Click += (_, _) => OnPrimary();
 
         _skipButton.Text = "Skip guide";
-        _skipButton.Location = new Point(130, 260);
+        _skipButton.Location = new Point(160, 300);
         _skipButton.Size = new Size(100, 36);
         _skipButton.FlatStyle = FlatStyle.Flat;
         _skipButton.BackColor = Color.FromArgb(33, 46, 57);
         _skipButton.ForeColor = Color.FromArgb(235, 242, 246);
+        _skipButton.AccessibleName = "Skip first-run guide";
+        _skipButton.TabIndex = 2;
         _skipButton.Click += (_, _) =>
         {
             Completed = false;
@@ -95,6 +108,8 @@ public sealed class FirstRunGuideForm : Form
         Controls.Add(_platformBox);
         Controls.Add(_skipButton);
         Controls.Add(_primaryButton);
+        AcceptButton = _primaryButton;
+        CancelButton = _skipButton;
         ShowStep(0);
     }
 
@@ -146,7 +161,8 @@ public sealed class FirstRunGuideForm : Form
             default:
                 _stepLabel.Text = "4 · Go live";
                 _bodyLabel.Text =
-                    "Paste your stream key on the main window (it is never saved), then press Go live.\r\n" +
+                    "Paste your stream key on the main window, then press Go live.\r\n" +
+                    "The key stays off disk unless you turn on Save key for reuse.\r\n" +
                     "Video quality and Auto encoder are already set.";
                 _primaryButton.Text = "Open main window";
                 break;

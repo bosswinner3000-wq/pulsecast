@@ -58,6 +58,9 @@ public class MainForm : Form
     private readonly Label _healthStatus = new();
     private TextBox _urlBox = null!;
     private TextBox _keyBox = null!;
+    private CheckBox _saveStreamKeyToggle = null!;
+    private CheckBox _saveAlsoStreamKeyToggle = null!;
+    private bool _suppressStreamKeyPersist;
     private Label _alsoSendToLabel = null!;
     private ComboBox _alsoSendToBox = null!;
     private Label _alsoHonestyLabel = null!;
@@ -542,7 +545,7 @@ public class MainForm : Form
         title.AutoEllipsis = true;
         title.TextAlign = ContentAlignment.MiddleLeft;
         title.Margin = new Padding(0);
-        var subtitle = CreateLabel("NATIVE WINFORMS  ·  MILESTONE 1.5", "muted", 8F, bold: true);
+        var subtitle = CreateLabel("SIMPLE STREAMING FOR WINDOWS", "muted", 8F, bold: true);
         subtitle.Dock = DockStyle.Fill;
         subtitle.AutoSize = false;
         subtitle.TextAlign = ContentAlignment.MiddleLeft;
@@ -550,7 +553,7 @@ public class MainForm : Form
         brand.Controls.Add(title, 0, 0);
         brand.Controls.Add(subtitle, 0, 1);
 
-        var note = CreateLabel("One-click Go live · Basic / Advanced · ephemeral key", "accent", 9F, bold: true);
+        var note = CreateLabel("Pick a destination · Paste a key · Go live", "accent", 9F, bold: true);
         note.Dock = DockStyle.Fill;
         note.AutoSize = false;
         note.AutoEllipsis = true;
@@ -850,12 +853,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 40,
+            RowCount = 42,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 40; row++)
+        for (var row = 0; row < 42; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -913,12 +916,12 @@ public class MainForm : Form
             Tag = "input",
             TabIndex = 0,
             AccessibleName = "Server URL",
-            AccessibleDescription = "Protocol URL for the chosen destination. Stream keys stay ephemeral and are not persisted."
+            AccessibleDescription = "Protocol URL for the chosen destination. Stream keys stay masked."
         };
         layout.Controls.Add(_urlBox, 0, 5);
         layout.SetColumnSpan(_urlBox, 2);
 
-        _keyLabel = CreateLabel("STREAM KEY (NOT SAVED)", "muted", 8F, bold: true);
+        _keyLabel = CreateLabel("STREAM KEY", "muted", 8F, bold: true);
         _keyLabel.Name = "streamKeyLabel";
         _keyLabel.Margin = new Padding(0, 2, 0, 3);
         layout.Controls.Add(_keyLabel, 0, 6);
@@ -931,20 +934,36 @@ public class MainForm : Form
             Dock = DockStyle.Fill,
             Height = 30,
             BorderStyle = BorderStyle.FixedSingle,
-            Margin = new Padding(0, 0, 0, 5),
+            Margin = new Padding(0, 0, 0, 3),
             Tag = "input",
             TabIndex = 1,
             AccessibleName = "Stream key, masked",
-            AccessibleDescription = "The stream key remains masked, is never persisted, and is never shown in status text."
+            AccessibleDescription = "The stream key stays masked and is never shown in status text. It is saved only if Save key for reuse is on."
         };
         layout.Controls.Add(_keyBox, 0, 7);
         layout.SetColumnSpan(_keyBox, 2);
+
+        _saveStreamKeyToggle = new CheckBox
+        {
+            Name = "saveStreamKeyCheckBox",
+            Text = "Save key for reuse",
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "surface",
+            TabIndex = 2,
+            AccessibleName = "Save key for reuse",
+            AccessibleDescription =
+                "Off by default. When on, PulseCast stores this stream key encrypted for the current Windows user and restores it next launch."
+        };
+        _saveStreamKeyToggle.CheckedChanged += (_, _) => OnSaveStreamKeyToggleChanged(StreamKeySlot.Primary);
+        layout.Controls.Add(_saveStreamKeyToggle, 0, 8);
+        layout.SetColumnSpan(_saveStreamKeyToggle, 2);
 
         _alsoSendToLabel = CreateLabel("ALSO SEND TO", "muted", 8F, bold: true);
         _alsoSendToLabel.Name = "alsoSendToLabel";
         _alsoSendToLabel.Margin = new Padding(0, 8, 0, 3);
         _alsoSendToLabel.AutoSize = true;
-        layout.Controls.Add(_alsoSendToLabel, 0, 8);
+        layout.Controls.Add(_alsoSendToLabel, 0, 9);
         layout.SetColumnSpan(_alsoSendToLabel, 2);
 
         _alsoSendToBox = new ComboBox
@@ -962,7 +981,7 @@ public class MainForm : Form
         _alsoSendToBox.Items.AddRange(DualOutput.AlsoSendToChoices.Cast<object>().ToArray());
         _alsoSendToBox.SelectedItem = DualOutput.Off;
         _alsoSendToBox.SelectedIndexChanged += (_, _) => OnAlsoSendToChanged();
-        layout.Controls.Add(_alsoSendToBox, 0, 9);
+        layout.Controls.Add(_alsoSendToBox, 0, 10);
         layout.SetColumnSpan(_alsoSendToBox, 2);
 
         _alsoHonestyLabel = CreateLabel(DualOutput.ReceiverProofHonesty, "muted", 8F, bold: false);
@@ -971,7 +990,7 @@ public class MainForm : Form
         _alsoHonestyLabel.MaximumSize = new Size(420, 0);
         _alsoHonestyLabel.AutoSize = true;
         _alsoHonestyLabel.Visible = false;
-        layout.Controls.Add(_alsoHonestyLabel, 0, 10);
+        layout.Controls.Add(_alsoHonestyLabel, 0, 11);
         layout.SetColumnSpan(_alsoHonestyLabel, 2);
 
         _alsoUrlLabel = CreateLabel("ALSO SERVER URL", "muted", 8F, bold: true);
@@ -979,7 +998,7 @@ public class MainForm : Form
         _alsoUrlLabel.Margin = new Padding(0, 2, 0, 3);
         _alsoUrlLabel.AutoSize = true;
         _alsoUrlLabel.Visible = false;
-        layout.Controls.Add(_alsoUrlLabel, 0, 11);
+        layout.Controls.Add(_alsoUrlLabel, 0, 12);
         layout.SetColumnSpan(_alsoUrlLabel, 2);
 
         _alsoUrlBox = new TextBox
@@ -993,15 +1012,15 @@ public class MainForm : Form
             AccessibleName = "Also send to server URL",
             AccessibleDescription = "Protocol URL for the Also send to destination. Stream keys stay ephemeral."
         };
-        layout.Controls.Add(_alsoUrlBox, 0, 12);
+        layout.Controls.Add(_alsoUrlBox, 0, 13);
         layout.SetColumnSpan(_alsoUrlBox, 2);
 
-        _alsoKeyLabel = CreateLabel("ALSO STREAM KEY (NOT SAVED)", "muted", 8F, bold: true);
+        _alsoKeyLabel = CreateLabel("ALSO STREAM KEY", "muted", 8F, bold: true);
         _alsoKeyLabel.Name = "alsoStreamKeyLabel";
         _alsoKeyLabel.Margin = new Padding(0, 2, 0, 3);
         _alsoKeyLabel.AutoSize = true;
         _alsoKeyLabel.Visible = false;
-        layout.Controls.Add(_alsoKeyLabel, 0, 13);
+        layout.Controls.Add(_alsoKeyLabel, 0, 14);
         layout.SetColumnSpan(_alsoKeyLabel, 2);
 
         _alsoKeyBox = new TextBox
@@ -1014,17 +1033,34 @@ public class MainForm : Form
             Margin = new Padding(0, 0, 0, 5),
             Tag = "input",
             AccessibleName = "Also send to stream key, masked",
-            AccessibleDescription = "Also-send-to stream key remains masked and is never persisted."
+            AccessibleDescription = "Also-send-to stream key stays masked. It is saved only if Save key for reuse is on.",
+            Visible = false
         };
-        layout.Controls.Add(_alsoKeyBox, 0, 14);
+        layout.Controls.Add(_alsoKeyBox, 0, 15);
         layout.SetColumnSpan(_alsoKeyBox, 2);
+
+        _saveAlsoStreamKeyToggle = new CheckBox
+        {
+            Name = "saveAlsoStreamKeyCheckBox",
+            Text = "Save key for reuse",
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "surface",
+            Visible = false,
+            AccessibleName = "Save also-send-to key for reuse",
+            AccessibleDescription =
+                "Off by default. When on, PulseCast stores the second destination key encrypted for the current Windows user."
+        };
+        _saveAlsoStreamKeyToggle.CheckedChanged += (_, _) => OnSaveStreamKeyToggleChanged(StreamKeySlot.Also);
+        layout.Controls.Add(_saveAlsoStreamKeyToggle, 0, 16);
+        layout.SetColumnSpan(_saveAlsoStreamKeyToggle, 2);
 
         _primaryLaneStatusLabel = CreateLabel("Primary (Landscape): Stopped", "muted", 8F, bold: false);
         _primaryLaneStatusLabel.Name = "primaryLaneStatusLabel";
         _primaryLaneStatusLabel.Margin = new Padding(0, 2, 0, 2);
         _primaryLaneStatusLabel.AutoSize = true;
         _primaryLaneStatusLabel.MaximumSize = new Size(420, 0);
-        layout.Controls.Add(_primaryLaneStatusLabel, 0, 15);
+        layout.Controls.Add(_primaryLaneStatusLabel, 0, 17);
         layout.SetColumnSpan(_primaryLaneStatusLabel, 2);
 
         _alsoLaneStatusLabel = CreateLabel("Also send to (Vertical): Off", "muted", 8F, bold: false);
@@ -1033,15 +1069,15 @@ public class MainForm : Form
         _alsoLaneStatusLabel.AutoSize = true;
         _alsoLaneStatusLabel.MaximumSize = new Size(420, 0);
         _alsoLaneStatusLabel.Visible = false;
-        layout.Controls.Add(_alsoLaneStatusLabel, 0, 16);
+        layout.Controls.Add(_alsoLaneStatusLabel, 0, 18);
         layout.SetColumnSpan(_alsoLaneStatusLabel, 2);
 
         _encoderLabel = CreateLabel("ENCODER (ADVANCED)", "muted", 8F, bold: true);
         _encoderLabel.Margin = new Padding(0, 2, 8, 3);
         var bitrateLabel = CreateLabel("VIDEO QUALITY (KBPS)", "muted", 8F, bold: true);
         bitrateLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_encoderLabel, 0, 17);
-        layout.Controls.Add(bitrateLabel, 1, 17);
+        layout.Controls.Add(_encoderLabel, 0, 19);
+        layout.Controls.Add(bitrateLabel, 1, 19);
 
         _encoderBox = new ComboBox
         {
@@ -1051,7 +1087,7 @@ public class MainForm : Form
             FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 0, 8, 0),
             Tag = "input",
-            TabIndex = 2,
+            TabIndex = 3,
             AccessibleName = "Encoder",
             AccessibleDescription = "Auto prefers NVENC, then QSV, AMF, then x264."
         };
@@ -1070,16 +1106,16 @@ public class MainForm : Form
             TextAlign = HorizontalAlignment.Right,
             Margin = new Padding(0),
             Tag = "input",
-            TabIndex = 3,
+            TabIndex = 4,
             AccessibleName = "Video quality bitrate in kilobits per second",
             AccessibleDescription = "Choose a bitrate from 500 through 50,000 kilobits per second."
         };
-        layout.Controls.Add(_encoderBox, 0, 18);
-        layout.Controls.Add(_bitrateBox, 1, 18);
+        layout.Controls.Add(_encoderBox, 0, 20);
+        layout.Controls.Add(_bitrateBox, 1, 20);
 
         _inputLabel = CreateLabel("INPUT (ADVANCED)", "muted", 8F, bold: true);
         _inputLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(_inputLabel, 0, 19);
+        layout.Controls.Add(_inputLabel, 0, 21);
         layout.SetColumnSpan(_inputLabel, 2);
 
         _inputKindBox = new ComboBox
@@ -1096,12 +1132,12 @@ public class MainForm : Form
         _inputKindBox.Items.AddRange(new object[] { "Synthetic (lavfi)", "Your screen (Windows Capture)" });
         _inputKindBox.SelectedIndex = 1;
         _inputKindBox.SelectedIndexChanged += (_, _) => RefreshValidation();
-        layout.Controls.Add(_inputKindBox, 0, 20);
+        layout.Controls.Add(_inputKindBox, 0, 22);
         layout.SetColumnSpan(_inputKindBox, 2);
 
         _captureSourceLabel = CreateLabel("Your screen: (none)", "muted", 8F, bold: false);
         _captureSourceLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_captureSourceLabel, 0, 21);
+        layout.Controls.Add(_captureSourceLabel, 0, 23);
         layout.SetColumnSpan(_captureSourceLabel, 2);
 
         _pickSourceButton = new Button
@@ -1116,7 +1152,7 @@ public class MainForm : Form
             AccessibleDescription = "Opens the Windows Graphics Capture picker. Cancel and deny are handled explicitly."
         };
         _pickSourceButton.Click += async (_, _) => await PickCaptureSourceAsync();
-        layout.Controls.Add(_pickSourceButton, 0, 22);
+        layout.Controls.Add(_pickSourceButton, 0, 24);
 
         _privacyOffButton = new Button
         {
@@ -1137,14 +1173,14 @@ public class MainForm : Form
                     ? string.Empty
                     : " " + _streamService.LastCaptureBridgeSummary);
         };
-        layout.Controls.Add(_privacyOffButton, 1, 22);
+        layout.Controls.Add(_privacyOffButton, 1, 24);
 
         var micLabel = CreateLabel("YOUR MIC", "muted", 8F, bold: true);
         micLabel.Margin = new Padding(0, 2, 8, 3);
         var loopLabel = CreateLabel("DESKTOP AUDIO", "muted", 8F, bold: true);
         loopLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(micLabel, 0, 23);
-        layout.Controls.Add(loopLabel, 1, 23);
+        layout.Controls.Add(micLabel, 0, 25);
+        layout.Controls.Add(loopLabel, 1, 25);
 
         _micBox = new ComboBox
         {
@@ -1167,23 +1203,23 @@ public class MainForm : Form
             AccessibleName = "Desktop audio loopback"
         };
         PopulateAudioEndpoints();
-        layout.Controls.Add(_micBox, 0, 24);
-        layout.Controls.Add(_loopbackBox, 1, 24);
+        layout.Controls.Add(_micBox, 0, 26);
+        layout.Controls.Add(_loopbackBox, 1, 26);
 
         _audioMixerStrip = new AudioMixerStripPanel(_streamService.Mixer)
         {
             Dock = DockStyle.Top,
             Margin = new Padding(0, 4, 0, 4)
         };
-        layout.Controls.Add(_audioMixerStrip, 0, 25);
+        layout.Controls.Add(_audioMixerStrip, 0, 27);
         layout.SetColumnSpan(_audioMixerStrip, 2);
 
         var cameraLabel = CreateLabel("CAMERA", "muted", 8F, bold: true);
         cameraLabel.Margin = new Padding(0, 8, 8, 3);
         var modeLabel = CreateLabel("CAMERA MODE", "muted", 8F, bold: true);
         modeLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(cameraLabel, 0, 26);
-        layout.Controls.Add(modeLabel, 1, 26);
+        layout.Controls.Add(cameraLabel, 0, 28);
+        layout.Controls.Add(modeLabel, 1, 28);
 
         _cameraBox = new ComboBox
         {
@@ -1219,9 +1255,9 @@ public class MainForm : Form
         _cameraModeBox.SelectedIndexChanged += OnCameraModeChanged;
         PopulateCameraDevices();
         _streamService.Cameras.Changed += OnCameraHubChanged;
-        layout.Controls.Add(_cameraBox, 0, 27);
-        layout.Controls.Add(_cameraModeBox, 1, 27);
-        layout.Controls.Add(_cameraHonestyLabel, 0, 28);
+        layout.Controls.Add(_cameraBox, 0, 29);
+        layout.Controls.Add(_cameraModeBox, 1, 29);
+        layout.Controls.Add(_cameraHonestyLabel, 0, 30);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
         _useMyPhoneButton = new Button
@@ -1237,7 +1273,7 @@ public class MainForm : Form
                 "Select a plugged-in or Windows-connected phone. Wi-Fi browser pairing is not wired yet."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
-        layout.Controls.Add(_useMyPhoneButton, 0, 29);
+        layout.Controls.Add(_useMyPhoneButton, 0, 31);
 
         _phonePairingLabel = CreateLabel(
             SourceCatalog.PhoneWaitingHonesty,
@@ -1247,7 +1283,7 @@ public class MainForm : Form
         _phonePairingLabel.Name = "phonePairingLabel";
         _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
         _phonePairingLabel.MaximumSize = new Size(360, 0);
-        layout.Controls.Add(_phonePairingLabel, 1, 29);
+        layout.Controls.Add(_phonePairingLabel, 1, 31);
 
         _pulseCastRemoteButton = new Button
         {
@@ -1262,7 +1298,7 @@ public class MainForm : Form
                 "Start the local-network remote so a phone on the same Wi-Fi can control layouts, mute, privacy, replay, and Go live. Off until you tap this."
         };
         _pulseCastRemoteButton.Click += (_, _) => OnPulseCastRemoteClicked();
-        layout.Controls.Add(_pulseCastRemoteButton, 0, 30);
+        layout.Controls.Add(_pulseCastRemoteButton, 0, 32);
 
         _remotePairingLabel = CreateLabel(
             PulseCastRemote.CombinedHonesty,
@@ -1272,7 +1308,7 @@ public class MainForm : Form
         _remotePairingLabel.Name = "remotePairingLabel";
         _remotePairingLabel.Margin = new Padding(0, 10, 0, 0);
         _remotePairingLabel.MaximumSize = new Size(360, 0);
-        layout.Controls.Add(_remotePairingLabel, 1, 30);
+        layout.Controls.Add(_remotePairingLabel, 1, 32);
 
         _recordToggle = new CheckBox
         {
@@ -1294,12 +1330,12 @@ public class MainForm : Form
                 || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString());
             RefreshValidation();
         };
-        layout.Controls.Add(_recordToggle, 0, 31);
+        layout.Controls.Add(_recordToggle, 0, 33);
         layout.SetColumnSpan(_recordToggle, 2);
 
         _recordPathLabel = CreateLabel("RECORDING PATH (ADVANCED)", "muted", 8F, bold: true);
         _recordPathLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_recordPathLabel, 0, 32);
+        layout.Controls.Add(_recordPathLabel, 0, 34);
         layout.SetColumnSpan(_recordPathLabel, 2);
 
         _recordPathBox = new TextBox
@@ -1316,7 +1352,7 @@ public class MainForm : Form
                 "recording.mp4"),
             AccessibleName = "Local recording path"
         };
-        layout.Controls.Add(_recordPathBox, 0, 33);
+        layout.Controls.Add(_recordPathBox, 0, 35);
         layout.SetColumnSpan(_recordPathBox, 2);
 
         _tlsVerifyToggle = new CheckBox
@@ -1329,12 +1365,12 @@ public class MainForm : Form
             Tag = "surface",
             AccessibleName = "Verify RTMPS certificates"
         };
-        layout.Controls.Add(_tlsVerifyToggle, 0, 34);
+        layout.Controls.Add(_tlsVerifyToggle, 0, 36);
         layout.SetColumnSpan(_tlsVerifyToggle, 2);
 
         _tlsCaLabel = CreateLabel("TLS CA FILE (OPTIONAL)", "muted", 8F, bold: true);
         _tlsCaLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_tlsCaLabel, 0, 35);
+        layout.Controls.Add(_tlsCaLabel, 0, 37);
         layout.SetColumnSpan(_tlsCaLabel, 2);
 
         _tlsCaBox = new TextBox
@@ -1347,7 +1383,7 @@ public class MainForm : Form
             Tag = "input",
             AccessibleName = "TLS CA file path"
         };
-        layout.Controls.Add(_tlsCaBox, 0, 36);
+        layout.Controls.Add(_tlsCaBox, 0, 38);
         layout.SetColumnSpan(_tlsCaBox, 2);
 
         _advancedToggle = new CheckBox
@@ -1360,15 +1396,15 @@ public class MainForm : Form
             AccessibleName = "Show advanced settings"
         };
         _advancedToggle.CheckedChanged += (_, _) => ApplyAdvancedVisibility();
-        layout.Controls.Add(_advancedToggle, 0, 37);
+        layout.Controls.Add(_advancedToggle, 0, 39);
 
         _wgcStatusLabel = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
         _wgcStatusLabel.Margin = new Padding(8, 10, 0, 0);
-        layout.Controls.Add(_wgcStatusLabel, 1, 37);
+        layout.Controls.Add(_wgcStatusLabel, 1, 39);
 
         _settingsAdvancedPanel = BuildSettingsAdvancedPanel();
         _settingsAdvancedPanel.Visible = false;
-        layout.Controls.Add(_settingsAdvancedPanel, 0, 38);
+        layout.Controls.Add(_settingsAdvancedPanel, 0, 40);
         layout.SetColumnSpan(_settingsAdvancedPanel, 2);
 
         _replayStudioHonestyLabel = CreateLabel(
@@ -1384,7 +1420,7 @@ public class MainForm : Form
         _replayStudioHonestyLabel.MaximumSize = new Size(420, 0);
         _replayStudioHonestyLabel.AutoSize = true;
         _replayStudioHonestyLabel.Visible = false;
-        layout.Controls.Add(_replayStudioHonestyLabel, 0, 39);
+        layout.Controls.Add(_replayStudioHonestyLabel, 0, 41);
         layout.SetColumnSpan(_replayStudioHonestyLabel, 2);
 
         card.Controls.Add(layout);
@@ -2114,16 +2150,16 @@ public class MainForm : Form
         _alsoUrlBox.Visible = enabled;
         _alsoKeyLabel.Visible = enabled;
         _alsoKeyBox.Visible = enabled;
+        _saveAlsoStreamKeyToggle.Visible = enabled;
         _alsoLaneStatusLabel.Visible = enabled;
         _alsoUrlBox.Enabled = editing && enabled;
         _alsoKeyBox.Enabled = editing && enabled;
+        _saveAlsoStreamKeyToggle.Enabled = editing && enabled;
         if (enabled)
         {
             var protocol = OutputDestination.ProtocolLabel(also);
             _alsoUrlLabel.Text = $"ALSO SERVER URL · {protocol}";
-            _alsoKeyLabel.Text = OutputDestination.ResolveProtocol(also) == OutputProtocol.Whip
-                ? "ALSO WHIP TOKEN (OPTIONAL, NOT SAVED)"
-                : "ALSO STREAM KEY (NOT SAVED)";
+            UpdateStreamKeyLabels();
         }
 
         UpdateLaneStatusLabels();
@@ -2288,7 +2324,7 @@ public class MainForm : Form
         title.Margin = new Padding(0, 0, 0, 5);
         layout.Controls.Add(title, 0, 0);
 
-        _sessionBadge.Text = "SERVICE WIRED · KEY EPHEMERAL";
+        _sessionBadge.Text = "READY TO GO LIVE";
         _sessionBadge.Name = "sessionBadgeLabel";
         _sessionBadge.AutoSize = true;
         _sessionBadge.UseMnemonic = false;
@@ -2298,7 +2334,7 @@ public class MainForm : Form
         _sessionBadge.Margin = new Padding(0, 0, 0, 5);
         layout.Controls.Add(_sessionBadge, 0, 1);
 
-        _sessionStatus.Text = "Ready — enter a stream key to start.";
+        _sessionStatus.Text = "Ready — enter a stream key, pick your screen, then Go live.";
         _sessionStatus.Name = "sessionStatusLabel";
         _sessionStatus.Dock = DockStyle.Top;
         _sessionStatus.AutoSize = false;
@@ -2340,7 +2376,7 @@ public class MainForm : Form
         _startButton.Margin = new Padding(0, 0, 8, 0);
         _startButton.TabIndex = 0;
         _startButton.AccessibleName = "Go live";
-        _startButton.AccessibleDescription = "Validates inputs and starts publishing or local recording. Stream keys are never persisted.";
+        _startButton.AccessibleDescription = "Validates inputs and starts publishing or local recording. Stream keys stay masked.";
         _startButton.Click += async (_, _) => await StartStreamAsync();
 
         _saveACopyToggle = new CheckBox
@@ -2433,7 +2469,7 @@ public class MainForm : Form
         buttons.Controls.Add(_stepDownButton);
         layout.Controls.Add(buttons, 0, 4);
 
-        _footerLabel.Text = "Non-secret preferences are saved; stream keys are never written to disk.";
+        _footerLabel.Text = "Preferences are saved. Stream keys stay off disk unless Save key for reuse is on.";
         _footerLabel.AutoSize = true;
         _footerLabel.Dock = DockStyle.Top;
         _footerLabel.MaximumSize = new Size(220, 0);
@@ -2596,18 +2632,165 @@ public class MainForm : Form
         _tlsVerifyToggle.Checked = preferences.TlsVerify;
         _tlsCaBox.Text = preferences.TlsCaFilePath ?? string.Empty;
 
+        RestoreSavedStreamKeys(preferences);
+
         if (preferences.LastSavedUtc is { } saved)
         {
-            _activityLabel.Text = $"Loaded non-secret preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
+            _activityLabel.Text = $"Loaded preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
+        }
+    }
+
+    private void RestoreSavedStreamKeys(StreamPreferences preferences)
+    {
+        _suppressStreamKeyPersist = true;
+        try
+        {
+            _saveStreamKeyToggle.Checked = preferences.SaveStreamKeyForReuse;
+            _saveAlsoStreamKeyToggle.Checked = preferences.SaveAlsoStreamKeyForReuse;
+            UpdateStreamKeyLabels();
+
+            if (preferences.SaveStreamKeyForReuse)
+            {
+                RestoreSavedStreamKey(StreamKeySlot.Primary, _keyBox);
+            }
+            else
+            {
+                StreamKeyStore.Delete(StreamKeySlot.Primary);
+            }
+
+            if (preferences.SaveAlsoStreamKeyForReuse)
+            {
+                RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox);
+            }
+            else
+            {
+                StreamKeyStore.Delete(StreamKeySlot.Also);
+            }
+        }
+        finally
+        {
+            _suppressStreamKeyPersist = false;
+        }
+    }
+
+    private void RestoreSavedStreamKey(StreamKeySlot slot, TextBox box)
+    {
+        var loaded = StreamKeyStore.TryLoad(slot);
+        if (loaded.Found)
+        {
+            box.Text = loaded.Key;
+            return;
+        }
+
+        if (loaded.Unreadable)
+        {
+            box.Text = string.Empty;
+            _activityLabel.Text = slot == StreamKeySlot.Also
+                ? "Saved also-send-to key could not be restored. Enter it again."
+                : "Saved stream key could not be restored. Enter it again.";
+        }
+    }
+
+    private void OnSaveStreamKeyToggleChanged(StreamKeySlot slot)
+    {
+        if (_suppressStreamKeyPersist)
+        {
+            return;
+        }
+
+        UpdateStreamKeyLabels();
+        PersistSaveKeyPreferences();
+        PersistSavedStreamKey(slot);
+        RefreshValidation();
+    }
+
+    private void PersistSaveKeyPreferences()
+    {
+        try
+        {
+            if (!ConfigurationService.TryLoad(out var prefs))
+            {
+                return;
+            }
+
+            prefs.SaveStreamKeyForReuse = _saveStreamKeyToggle.Checked;
+            prefs.SaveAlsoStreamKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
+            ConfigurationService.Save(prefs);
+        }
+        catch (Exception)
+        {
+            _activityLabel.Text = "Could not save the Save key for reuse setting.";
+        }
+    }
+
+    private void PersistSavedStreamKey(StreamKeySlot slot)
+    {
+        if (_suppressStreamKeyPersist)
+        {
+            return;
+        }
+
+        var enabled = slot == StreamKeySlot.Also
+            ? _saveAlsoStreamKeyToggle.Checked
+            : _saveStreamKeyToggle.Checked;
+        var key = slot == StreamKeySlot.Also ? _alsoKeyBox.Text : _keyBox.Text;
+
+        if (!enabled || string.IsNullOrEmpty(key))
+        {
+            StreamKeyStore.Delete(slot);
+            return;
+        }
+
+        if (!StreamKeyStore.TrySave(slot, key, out var error))
+        {
+            StreamKeyStore.Delete(slot);
+            _activityLabel.Text = string.IsNullOrWhiteSpace(error)
+                ? "Could not save the stream key encrypted. It stays in this session only."
+                : error;
+        }
+    }
+
+    private void UpdateStreamKeyLabels()
+    {
+        _keyLabel.Text = _saveStreamKeyToggle.Checked
+            ? "STREAM KEY (SAVED ENCRYPTED)"
+            : "STREAM KEY (NOT SAVED)";
+
+        if (_alsoKeyLabel is null)
+        {
+            return;
+        }
+
+        var also = _alsoSendToBox?.SelectedItem?.ToString();
+        var whip = OutputDestination.ResolveProtocol(also) == OutputProtocol.Whip;
+        if (_saveAlsoStreamKeyToggle is { Checked: true })
+        {
+            _alsoKeyLabel.Text = whip
+                ? "ALSO WHIP TOKEN (OPTIONAL, SAVED ENCRYPTED)"
+                : "ALSO STREAM KEY (SAVED ENCRYPTED)";
+        }
+        else
+        {
+            _alsoKeyLabel.Text = whip
+                ? "ALSO WHIP TOKEN (OPTIONAL, NOT SAVED)"
+                : "ALSO STREAM KEY (NOT SAVED)";
         }
     }
 
     private void WireValidation()
     {
         _urlBox.TextChanged += (_, _) => RefreshValidation();
-        _keyBox.TextChanged += (_, _) => RefreshValidation();
+        _keyBox.TextChanged += (_, _) =>
+        {
+            PersistSavedStreamKey(StreamKeySlot.Primary);
+            RefreshValidation();
+        };
         _alsoUrlBox.TextChanged += (_, _) => RefreshValidation();
-        _alsoKeyBox.TextChanged += (_, _) => RefreshValidation();
+        _alsoKeyBox.TextChanged += (_, _) =>
+        {
+            PersistSavedStreamKey(StreamKeySlot.Also);
+            RefreshValidation();
+        };
         _encoderBox.SelectedIndexChanged += (_, _) => RefreshValidation();
         _bitrateBox.ValueChanged += (_, _) => RefreshValidation();
         _recordPathBox.TextChanged += (_, _) => RefreshValidation();
@@ -3136,7 +3319,11 @@ public class MainForm : Form
                 var prefs = config.ToPreferences();
                 prefs.AdvancedSettingsVisible = _advancedToggle.Checked;
                 prefs.FirstRunCompleted = true;
+                prefs.SaveStreamKeyForReuse = _saveStreamKeyToggle.Checked;
+                prefs.SaveAlsoStreamKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
                 ConfigurationService.Save(prefs);
+                PersistSavedStreamKey(StreamKeySlot.Primary);
+                PersistSavedStreamKey(StreamKeySlot.Also);
             }
             catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
             {
@@ -3197,7 +3384,7 @@ public class MainForm : Form
         catch (Exception ex)
         {
             if (generation != _uiGeneration) return;
-            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, _keyBox.Text);
+            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, _keyBox.Text, _alsoKeyBox.Text);
         }
 
         if (generation != _uiGeneration) return;
@@ -3317,6 +3504,8 @@ public class MainForm : Form
     {
         _urlBox.Enabled = enabled;
         _keyBox.Enabled = enabled;
+        _saveStreamKeyToggle.Enabled = enabled;
+        _saveAlsoStreamKeyToggle.Enabled = enabled && DualOutput.IsEnabled(_alsoSendToBox.SelectedItem?.ToString());
         _replayBufferToggle.Enabled = enabled;
         _virtualCameraToggle.Enabled = enabled;
         _studioModeToggle.Enabled = enabled;
@@ -3352,6 +3541,8 @@ public class MainForm : Form
         {
             _urlBox.Enabled = false;
             _keyBox.Enabled = false;
+            _saveStreamKeyToggle.Enabled = false;
+            _saveAlsoStreamKeyToggle.Enabled = false;
             _alsoUrlBox.Enabled = false;
             _alsoKeyBox.Enabled = false;
             _replaySecondsBox.Enabled = false;

@@ -8,7 +8,7 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | Milestone | Status |
 | --- | --- |
 | 1.1–5.4 | Merged on `main` (`c37ef884a3b71108c9b54f1f032bd65938b08c9e`) |
-| **5.5 Publish-ready UI/UX polish** | **In progress** on `feat/m55-ui-ux-polish` |
+| **5.5 Publish-ready UI/UX polish** | **Implemented on `feat/m55-ui-ux-polish`; Windows CI pending** |
 | Phase 6 | Not started |
 
 ## Milestone 5.5 notes

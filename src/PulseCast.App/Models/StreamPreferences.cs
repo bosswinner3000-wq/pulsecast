@@ -3,7 +3,8 @@ using PulseCast.App.Services;
 namespace PulseCast.App.Models;
 
 /// <summary>
-/// Allowlisted non-secret values persisted to disk. Stream keys stay ephemeral in-session only.
+/// Allowlisted non-secret values persisted to disk. Stream keys stay out of this file.
+/// Optional reuse stores keys only in DPAPI-encrypted blobs, never here.
 /// </summary>
 public sealed class StreamPreferences
 {
@@ -14,6 +15,10 @@ public sealed class StreamPreferences
     public string Platform { get; set; } = StreamingPlatform.LocalTest;
     public bool AdvancedSettingsVisible { get; set; }
     public bool FirstRunCompleted { get; set; }
+    /// <summary>Milestone 5.5 — off until the user opts in. The key itself is never stored here.</summary>
+    public bool SaveStreamKeyForReuse { get; set; }
+    /// <summary>Milestone 5.5 — off until the user opts in. The also-send-to key is never stored here.</summary>
+    public bool SaveAlsoStreamKeyForReuse { get; set; }
     public bool RecordLocally { get; set; }
     public string? LocalRecordingPath { get; set; }
     /// <summary>Milestone 5.2 Also send to destination label (never includes the also stream key).</summary>

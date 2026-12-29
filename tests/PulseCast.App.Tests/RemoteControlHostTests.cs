@@ -48,6 +48,11 @@ public class RemoteControlHostTests
         Assert.Contains("Take", html, StringComparison.Ordinal);
         Assert.Contains("prefers-reduced-motion", html, StringComparison.Ordinal);
         Assert.Contains("focus-visible", html, StringComparison.Ordinal);
+        Assert.Contains("max-width: 360px", html, StringComparison.Ordinal);
+        Assert.Contains("Loading status", html, StringComparison.Ordinal);
+        Assert.Contains("Skip to status", html, StringComparison.Ordinal);
+        Assert.Contains("aria-pressed", html, StringComparison.Ordinal);
+        Assert.Contains("role=\"alert\"", html, StringComparison.Ordinal);
         Assert.Contains("Screen", html, StringComparison.Ordinal);
         Assert.Contains("streaming", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("sync", html, StringComparison.OrdinalIgnoreCase);

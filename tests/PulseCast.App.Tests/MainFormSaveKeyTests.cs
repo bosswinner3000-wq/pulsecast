@@ -1,0 +1,216 @@
+using System.Drawing;
+using System.Windows.Forms;
+using PulseCast.App.Services;
+using Xunit;
+
+namespace PulseCast.App.Tests;
+
+[Collection("PulseCastConfigFile")]
+public class MainFormSaveKeyTests : IDisposable
+{
+    public MainFormSaveKeyTests()
+    {
+        StreamKeyStore.ResetForTests();
+        TryDeleteConfig();
+    }
+
+    public void Dispose()
+    {
+        StreamKeyStore.ResetForTests();
+        TryDeleteConfig();
+    }
+
+    [Fact]
+    public void SaveKeyToggles_AreOffByDefault_AndKeysStayMasked()
+    {
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            var save = form.Controls.Find("saveStreamKeyCheckBox", true).FirstOrDefault() as CheckBox;
+            var alsoSave = form.Controls.Find("saveAlsoStreamKeyCheckBox", true).FirstOrDefault() as CheckBox;
+            var key = form.Controls.Find("streamKeyTextBox", true).FirstOrDefault() as TextBox;
+            Assert.NotNull(save);
+            Assert.NotNull(alsoSave);
+            Assert.NotNull(key);
+            Assert.False(save!.Checked);
+            Assert.False(alsoSave!.Checked);
+            Assert.Equal("Save key for reuse", save.Text);
+            Assert.True(key!.UseSystemPasswordChar);
+            Assert.False(File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)));
+        });
+    }
+
+    [Fact]
+    public void EnablingSave_PersistsEncryptedKey_AndDisablingDeletesIt()
+    {
+        const string secret = "mainform-save-key-secret";
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            var save = (CheckBox)form.Controls.Find("saveStreamKeyCheckBox", true)[0];
+            var key = (TextBox)form.Controls.Find("streamKeyTextBox", true)[0];
+            key.Text = secret;
+            save.Checked = true;
+            Application.DoEvents();
+
+            var path = StreamKeyStore.FilePath(StreamKeySlot.Primary);
+            Assert.True(File.Exists(path));
+            var blob = File.ReadAllText(path);
+            Assert.DoesNotContain(secret, blob, StringComparison.Ordinal);
+            Assert.DoesNotContain(secret, File.ReadAllText(ConfigurationService.ConfigFilePath), StringComparison.Ordinal);
+
+            save.Checked = false;
+            Application.DoEvents();
+            Assert.False(File.Exists(path));
+        });
+    }
+
+    [Fact]
+    public void ClearingKey_DeletesSavedEncryptedBlob()
+    {
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            var save = (CheckBox)form.Controls.Find("saveStreamKeyCheckBox", true)[0];
+            var key = (TextBox)form.Controls.Find("streamKeyTextBox", true)[0];
+            key.Text = "clear-me-key";
+            save.Checked = true;
+            Application.DoEvents();
+            Assert.True(File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)));
+
+            key.Text = string.Empty;
+            Application.DoEvents();
+            Assert.False(File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)));
+        });
+    }
+
+    [Fact]
+    public void NextLaunch_RestoresKey_WhenReuseWasEnabled()
+    {
+        const string secret = "restore-on-launch-key";
+        RunSta(() =>
+        {
+            using (var form = CreateForm())
+            {
+                var save = (CheckBox)form.Controls.Find("saveStreamKeyCheckBox", true)[0];
+                var key = (TextBox)form.Controls.Find("streamKeyTextBox", true)[0];
+                key.Text = secret;
+                save.Checked = true;
+                Application.DoEvents();
+            }
+
+            using var relaunched = CreateForm();
+            var restoredToggle = (CheckBox)relaunched.Controls.Find("saveStreamKeyCheckBox", true)[0];
+            var restoredKey = (TextBox)relaunched.Controls.Find("streamKeyTextBox", true)[0];
+            Assert.True(restoredToggle.Checked);
+            Assert.Equal(secret, restoredKey.Text);
+            Assert.DoesNotContain(secret, relaunched.Controls.Find("activityLabel", true)[0].Text, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void AlsoSendTo_SaveKeyToggle_EncryptsSecondDestinationKey()
+    {
+        const string secret = "also-destination-secret";
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            var alsoBox = (ComboBox)form.Controls.Find("alsoSendToComboBox", true)[0];
+            alsoBox.SelectedItem = PulseCast.App.Services.OutputDestination.YouTube;
+            Application.DoEvents();
+
+            var save = (CheckBox)form.Controls.Find("saveAlsoStreamKeyCheckBox", true)[0];
+            var key = (TextBox)form.Controls.Find("alsoStreamKeyTextBox", true)[0];
+            Assert.True(save.Visible);
+            key.Text = secret;
+            save.Checked = true;
+            Application.DoEvents();
+
+            var path = StreamKeyStore.FilePath(StreamKeySlot.Also);
+            Assert.True(File.Exists(path));
+            Assert.DoesNotContain(secret, File.ReadAllText(path), StringComparison.Ordinal);
+
+            save.Checked = false;
+            Application.DoEvents();
+            Assert.False(File.Exists(path));
+        });
+    }
+
+    [Fact]
+    public void CorruptSavedKey_DoesNotCrash_AndAsksForKeyAgain()
+    {
+        ConfigurationService.Save(new PulseCast.App.Models.StreamPreferences
+        {
+            FirstRunCompleted = true,
+            SaveStreamKeyForReuse = true
+        });
+        File.WriteAllBytes(StreamKeyStore.FilePath(StreamKeySlot.Primary), "corrupt"u8.ToArray());
+
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            var key = (TextBox)form.Controls.Find("streamKeyTextBox", true)[0];
+            var activity = form.Controls.Find("activityLabel", true)[0];
+            Assert.Equal(string.Empty, key.Text);
+            Assert.Contains("could not be restored", activity.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("corrupt", activity.Text, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    private static MainForm CreateForm()
+    {
+        Application.EnableVisualStyles();
+        var form = new MainForm
+        {
+            SuppressFirstRunGuide = true,
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(-4000, -4000)
+        };
+        form.Show();
+        form.PerformLayout();
+        Application.DoEvents();
+        return form;
+    }
+
+    private static void RunSta(Action action)
+    {
+        Exception? threadFault = null;
+        var done = new ManualResetEventSlim(false);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                threadFault = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(60)), "STA save-key test timed out.");
+        if (threadFault is not null)
+        {
+            throw threadFault;
+        }
+    }
+
+    private static void TryDeleteConfig()
+    {
+        try
+        {
+            var configPath = ConfigurationService.ConfigFilePath;
+            if (File.Exists(configPath)) File.Delete(configPath);
+            if (File.Exists(configPath + ".tmp")) File.Delete(configPath + ".tmp");
+        }
+        catch
+        {
+            // best effort
+        }
+    }
+}

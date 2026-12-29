@@ -42,20 +42,26 @@ public static class PhoneWebAppPage
             <head>
               <meta charset="utf-8" />
               <meta name="viewport" content="width=device-width, initial-scale=1" />
+              <meta name="color-scheme" content="dark" />
               <meta name="apple-mobile-web-app-capable" content="yes" />
               <title>PulseCast — Your phone</title>
               <style>
-                :root { color-scheme: dark; --bg:#0b1116; --fg:#ebf2f6; --muted:#9daeb9; --accent:#33d3c0; }
-                body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--fg); }
-                main { max-width: 720px; margin: 0 auto; padding: 16px; }
+                :root { color-scheme: dark; --bg:#0b1116; --fg:#ebf2f6; --muted:#c5d2da; --accent:#33d3c0; --focus:#f4fbff; --danger:#ffb4b4; }
+                * { box-sizing: border-box; }
+                body { margin:0; font-family: "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--fg); line-height: 1.45; }
+                main { width: min(100%, 720px); margin: 0 auto; padding: 16px; }
                 h1 { font-size: 1.25rem; margin: 0 0 4px; }
-                .muted { color: var(--muted); font-size: 0.9rem; }
+                .muted { color: var(--muted); font-size: 0.95rem; }
                 #view { width: 100%; aspect-ratio: 9/16; max-height: 70vh; background: #111; border-radius: 12px; margin: 12px 0; object-fit: cover; }
                 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-                button, select { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid #364753; background: #19232c; color: var(--fg); }
+                button, select { font: inherit; min-height: 44px; padding: 10px 14px; border-radius: 8px; border: 1px solid #3d5160; background: #19232c; color: var(--fg); }
                 button.primary { background: var(--accent); color: #082223; border: none; font-weight: 600; }
+                button:focus-visible, select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
                 #status { margin-top: 12px; min-height: 1.2em; }
                 #status.reconnecting { color: #f0c674; }
+                #status.error { color: var(--danger); }
+                @media (max-width: 360px) { main { padding: 12px; } button, select { width: 100%; } }
+                @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
               </style>
             </head>
             <body>
@@ -65,11 +71,11 @@ public static class PhoneWebAppPage
                 <video id="view" playsinline muted autoplay></video>
                 <div class="controls">
                   <button type="button" id="flip">Flip camera</button>
-                  <button type="button" id="mute">Mute mic</button>
+                  <button type="button" id="mute" aria-pressed="false">Mute mic</button>
                   <label class="muted" for="quality">Quality</label>
                   <select id="quality">{{qualityOptions}}</select>
                 </div>
-                <p id="status" class="muted" aria-live="polite">Allow camera and mic once for a local preview on this phone. PulseCast on the PC stays a placeholder until the feed is soaked.</p>
+                <p id="status" class="muted" aria-live="polite">Loading camera… Allow camera and mic once for a local preview on this phone. PulseCast on the PC stays a placeholder until the feed is soaked.</p>
               </main>
               <script>
                 (function () {
@@ -79,9 +85,9 @@ public static class PhoneWebAppPage
                   let mutedMic = false;
                   let stream = null;
 
-                  function setStatus(text, reconnecting) {
+                  function setStatus(text, reconnecting, error) {
                     status.textContent = text;
-                    status.className = reconnecting ? 'reconnecting' : 'muted';
+                    status.className = error ? 'error' : (reconnecting ? 'reconnecting' : 'muted');
                   }
 
                   async function start() {
@@ -93,9 +99,9 @@ public static class PhoneWebAppPage
                       });
                       video.srcObject = stream;
                       stream.getAudioTracks().forEach(t => { t.enabled = !mutedMic; });
-                      setStatus('Local preview on this phone. PulseCast on the PC stays a placeholder until the feed is soaked.', false);
+                      setStatus('Local preview on this phone. PulseCast on the PC stays a placeholder until the feed is soaked.', false, false);
                     } catch (err) {
-                      setStatus('Camera or mic blocked — allow access and try again.', false);
+                      setStatus('Camera or mic blocked — allow access and try again.', false, true);
                     }
                   }
 
@@ -107,13 +113,14 @@ public static class PhoneWebAppPage
                     mutedMic = !mutedMic;
                     if (stream) { stream.getAudioTracks().forEach(t => { t.enabled = !mutedMic; }); }
                     this.textContent = mutedMic ? 'Unmute mic' : 'Mute mic';
+                    this.setAttribute('aria-pressed', mutedMic ? 'true' : 'false');
                   });
 
                   window.addEventListener('offline', function () {
-                    setStatus('Reconnecting', true);
+                    setStatus('Reconnecting', true, false);
                   });
                   window.addEventListener('online', function () {
-                    setStatus('Reconnecting — resume without re-pairing.', true);
+                    setStatus('Reconnecting — resume without re-pairing.', true, false);
                     start();
                   });
 

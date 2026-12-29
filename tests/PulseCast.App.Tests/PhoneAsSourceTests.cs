@@ -161,6 +161,10 @@ public class PhoneAsSourceTests
         Assert.DoesNotContain("live chat", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("App Store", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("remote control", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("prefers-reduced-motion", html, StringComparison.Ordinal);
+        Assert.Contains("focus-visible", html, StringComparison.Ordinal);
+        Assert.Contains("max-width: 360px", html, StringComparison.Ordinal);
+        Assert.Contains("Loading camera", html, StringComparison.Ordinal);
     }
 
     [Fact]

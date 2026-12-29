@@ -1,0 +1,233 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace PulseCast.App.Services;
+
+internal enum StreamKeySlot
+{
+    Primary,
+    Also
+}
+
+internal readonly record struct StreamKeyLoadResult(bool Found, string Key, bool Unreadable)
+{
+    public static StreamKeyLoadResult Missing { get; } = new(false, string.Empty, false);
+
+    public static StreamKeyLoadResult UnreadableBlob { get; } = new(false, string.Empty, true);
+}
+
+/// <summary>
+/// Optional encrypted stream-key storage. Keys are never written as plaintext.
+/// Files live beside <c>pulsecast.json</c> and contain DPAPI ciphertext only.
+/// </summary>
+internal static class StreamKeyStore
+{
+    internal const int MaxKeyBytes = 8192;
+
+    private static readonly object Gate = new();
+    private static ISecretProtector _protector = new WindowsDpapiSecretProtector();
+    private static string? _storageDirectoryOverride;
+
+    internal static ISecretProtector Protector
+    {
+        get => _protector;
+        set => _protector = value ?? new WindowsDpapiSecretProtector();
+    }
+
+    internal static string StorageDirectory
+    {
+        get => _storageDirectoryOverride ?? Path.GetDirectoryName(ConfigurationService.ConfigFilePath)
+               ?? AppContext.BaseDirectory;
+        set => _storageDirectoryOverride = string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    internal static string FilePath(StreamKeySlot slot)
+        => Path.Combine(StorageDirectory, slot == StreamKeySlot.Also
+            ? "pulsecast.also.streamkey.dpapi"
+            : "pulsecast.streamkey.dpapi");
+
+    /// <summary>
+    /// Encrypts and writes <paramref name="key"/>. Empty keys delete the saved blob.
+    /// Returns false when encryption or the write fails. Never writes plaintext.
+    /// </summary>
+    public static bool TrySave(StreamKeySlot slot, string? key, out string error)
+    {
+        error = string.Empty;
+        var trimmed = key ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            Delete(slot);
+            return true;
+        }
+
+        byte[]? plaintext = null;
+        byte[]? protectedBytes = null;
+        try
+        {
+            plaintext = Encoding.UTF8.GetBytes(trimmed);
+            if (plaintext.Length > MaxKeyBytes)
+            {
+                error = "The stream key is too long to save.";
+                return false;
+            }
+
+            protectedBytes = Protector.Protect(plaintext);
+            if (protectedBytes is null || protectedBytes.Length == 0)
+            {
+                error = "Could not encrypt the stream key. It was not saved.";
+                return false;
+            }
+
+            if (ContainsPlaintext(protectedBytes, plaintext))
+            {
+                error = "Could not encrypt the stream key. It was not saved.";
+                TryDeleteFile(FilePath(slot));
+                return false;
+            }
+
+            var path = FilePath(slot);
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var tempPath = path + ".tmp";
+            lock (Gate)
+            {
+                File.WriteAllBytes(tempPath, protectedBytes);
+                File.Move(tempPath, path, overwrite: true);
+            }
+
+            return true;
+        }
+        catch (Exception)
+        {
+            error = "Could not encrypt the stream key. It was not saved.";
+            TryDeleteFile(FilePath(slot) + ".tmp");
+            return false;
+        }
+        finally
+        {
+            Zero(plaintext);
+            Zero(protectedBytes);
+        }
+    }
+
+    public static StreamKeyLoadResult TryLoad(StreamKeySlot slot)
+    {
+        var path = FilePath(slot);
+        if (!File.Exists(path))
+        {
+            return StreamKeyLoadResult.Missing;
+        }
+
+        byte[]? protectedBytes = null;
+        byte[]? plaintext = null;
+        try
+        {
+            protectedBytes = File.ReadAllBytes(path);
+            if (protectedBytes.Length == 0)
+            {
+                Delete(slot);
+                return StreamKeyLoadResult.UnreadableBlob;
+            }
+
+            plaintext = Protector.Unprotect(protectedBytes);
+            if (plaintext is null || plaintext.Length == 0)
+            {
+                Delete(slot);
+                return StreamKeyLoadResult.UnreadableBlob;
+            }
+
+            var key = Encoding.UTF8.GetString(plaintext);
+            if (string.IsNullOrEmpty(key))
+            {
+                Delete(slot);
+                return StreamKeyLoadResult.UnreadableBlob;
+            }
+
+            return new StreamKeyLoadResult(true, key, false);
+        }
+        catch (Exception)
+        {
+            Delete(slot);
+            return StreamKeyLoadResult.UnreadableBlob;
+        }
+        finally
+        {
+            Zero(plaintext);
+            Zero(protectedBytes);
+        }
+    }
+
+    public static void Delete(StreamKeySlot slot)
+    {
+        TryDeleteFile(FilePath(slot));
+        TryDeleteFile(FilePath(slot) + ".tmp");
+    }
+
+    public static void DeleteAll()
+    {
+        Delete(StreamKeySlot.Primary);
+        Delete(StreamKeySlot.Also);
+    }
+
+    internal static void ResetForTests()
+    {
+        Protector = new WindowsDpapiSecretProtector();
+        StorageDirectory = null!;
+        DeleteAll();
+    }
+
+    private static bool ContainsPlaintext(byte[] haystack, byte[] needle)
+    {
+        if (needle.Length == 0 || haystack.Length < needle.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i <= haystack.Length - needle.Length; i++)
+        {
+            var match = true;
+            for (var j = 0; j < needle.Length; j++)
+            {
+                if (haystack[i + j] != needle[j])
+                {
+                    match = false;
+                    break;
+                }
+            }
+
+            if (match)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception)
+        {
+            // Best-effort delete. Callers never log key material.
+        }
+    }
+
+    private static void Zero(byte[]? buffer)
+    {
+        if (buffer is { Length: > 0 })
+        {
+            CryptographicOperations.ZeroMemory(buffer);
+        }
+    }
+}

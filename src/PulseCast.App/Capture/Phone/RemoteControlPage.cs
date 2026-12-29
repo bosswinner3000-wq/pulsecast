@@ -23,7 +23,7 @@ public static class RemoteControlPage
 
         var layouts = model.LayoutLabels is { Count: > 0 }
             ? model.LayoutLabels
-            : new[] { "Screen", "Screen and camera", "Camera" };
+            : Array.Empty<string>();
 
         var buttons = new StringBuilder();
         foreach (var label in layouts)
@@ -37,13 +37,15 @@ public static class RemoteControlPage
             };
             buttons.Append("<button type=\"button\" class=\"layout\" data-layout=\"")
                 .Append(layoutKey)
-                .Append("\">")
+                .Append("\" aria-pressed=\"false\">")
                 .Append(safe)
                 .Append("</button>");
         }
 
         var code = WebUtility.HtmlEncode(model.PairingCode.Trim());
         var layoutButtons = buttons.ToString();
+        var layoutEmptyHidden = layouts.Count == 0 ? string.Empty : " hidden";
+        var layoutRowHidden = layouts.Count == 0 ? " hidden" : string.Empty;
 
         return $$"""
             <!DOCTYPE html>
@@ -51,60 +53,94 @@ public static class RemoteControlPage
             <head>
               <meta charset="utf-8" />
               <meta name="viewport" content="width=device-width, initial-scale=1" />
+              <meta name="color-scheme" content="dark" />
               <meta name="apple-mobile-web-app-capable" content="yes" />
               <title>PulseCast Remote</title>
               <style>
-                :root { color-scheme: dark; --bg:#0b1116; --fg:#ebf2f6; --muted:#c5d2da; --accent:#33d3c0; --warn:#f0c674; --focus:#f4fbff; }
+                :root {
+                  color-scheme: dark;
+                  --bg:#0b1116;
+                  --fg:#ebf2f6;
+                  --muted:#c5d2da;
+                  --accent:#33d3c0;
+                  --accent-text:#082223;
+                  --warn:#f0c674;
+                  --danger:#ffb4b4;
+                  --focus:#f4fbff;
+                  --surface:#121a21;
+                  --border:#3d5160;
+                }
                 * { box-sizing: border-box; }
-                body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--fg); }
-                main { max-width: 520px; margin: 0 auto; padding: 16px; }
-                h1 { font-size: 1.35rem; margin: 0 0 4px; }
+                html, body { margin:0; background:var(--bg); color:var(--fg); }
+                body { font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.45; }
+                a.skip { position:absolute; left:-999px; top:8px; background:var(--accent); color:var(--accent-text); padding:8px 12px; }
+                a.skip:focus { left:8px; z-index:2; }
+                main { width: min(100%, 640px); margin: 0 auto; padding: 16px; }
+                h1 { font-size: 1.4rem; margin: 0 0 4px; }
+                h2 { font-size: 0.95rem; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
                 .muted { color: var(--muted); font-size: 0.95rem; }
                 .warn { color: var(--warn); }
-                section { margin: 16px 0; }
+                section { margin: 18px 0; }
                 .row { display: flex; flex-wrap: wrap; gap: 8px; }
-                button { font: inherit; min-height: 44px; padding: 12px 14px; border-radius: 8px; border: 1px solid #364753; background: #19232c; color: var(--fg); }
-                button.primary { background: var(--accent); color: #082223; border: none; font-weight: 600; }
-                button.danger { background: #5a2a2a; border-color: #7a3a3a; }
-                button.active { outline: 2px solid var(--accent); }
-                button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-                #statusBox { padding: 12px; border-radius: 10px; background: #121a21; border: 1px solid #2a3944; }
+                button {
+                  font: inherit; min-height: 44px; min-width: 44px; padding: 12px 14px;
+                  border-radius: 8px; border: 1px solid var(--border); background: #19232c; color: var(--fg);
+                }
+                button.primary { background: var(--accent); color: var(--accent-text); border: none; font-weight: 600; }
+                button.danger { background: #5a2a2a; border-color: #8a4a4a; }
+                button[aria-pressed="true"], button.active { outline: 2px solid var(--accent); }
+                button:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+                button:disabled { opacity: 0.65; }
+                #statusBox { padding: 12px; border-radius: 10px; background: var(--surface); border: 1px solid #2a3944; }
                 #statusBox p { margin: 6px 0; }
-                #errorBox { color: #ffb4b4; }
-                @media (max-width: 360px) { main { padding: 12px; } button { width: 100%; } }
-                @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+                #errorBox { color: var(--danger); }
+                #liveRegion { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+                @media (max-width: 360px) {
+                  main { padding: 12px; }
+                  button { width: 100%; }
+                }
+                @media (min-width: 720px) {
+                  main { padding: 24px 16px 32px; }
+                }
+                @media (prefers-reduced-motion: reduce) {
+                  * { transition: none !important; animation: none !important; }
+                }
               </style>
             </head>
             <body>
+              <a class="skip" href="#statusBox">Skip to status</a>
               <main>
                 <h1>PulseCast Remote</h1>
                 <p class="muted">Paired on the same Wi-Fi — code {{code}}. Local network only. This is not a store app.</p>
 
-                <section id="statusBox" aria-live="polite">
-                  <p id="streamStatus">Checking…</p>
+                <section id="statusBox" aria-live="polite" aria-busy="true">
+                  <h2>Status</h2>
+                  <p id="streamStatus">Loading status…</p>
                   <p id="loadWarning" class="warn" hidden></p>
-                  <p id="syncStatus" class="muted">Sync: …</p>
-                  <p id="muteStatus" class="muted">Mutes: …</p>
+                  <p id="syncStatus" class="muted">Sync: waiting for the PC.</p>
+                  <p id="muteStatus" class="muted">Mutes: waiting for the PC.</p>
                   <p id="sessionStatus" class="muted">Privacy, replay, studio, and virtual camera status appear here.</p>
-                  <p id="errorBox" hidden></p>
+                  <p id="errorBox" role="alert" hidden></p>
+                </section>
+                <p id="liveRegion" aria-live="polite"></p>
+
+                <section>
+                  <h2 id="layoutHeading">Layout</h2>
+                  <p id="layoutEmpty" class="muted"{{layoutEmptyHidden}}>No layouts are available yet. Keep PulseCast open on the PC.</p>
+                  <div class="row" id="layouts" role="group" aria-labelledby="layoutHeading"{{layoutRowHidden}}>{{layoutButtons}}</div>
                 </section>
 
                 <section>
-                  <p class="muted">Layout</p>
-                  <div class="row" id="layouts">{{layoutButtons}}</div>
-                </section>
-
-                <section>
-                  <p class="muted">Audio</p>
-                  <div class="row">
-                    <button type="button" id="muteMic">Mute mic</button>
-                    <button type="button" id="muteDesktop">Mute desktop</button>
+                  <h2 id="audioHeading">Audio</h2>
+                  <div class="row" role="group" aria-labelledby="audioHeading">
+                    <button type="button" id="muteMic" aria-pressed="false">Mute mic</button>
+                    <button type="button" id="muteDesktop" aria-pressed="false">Mute desktop</button>
                   </div>
                 </section>
 
                 <section>
-                  <p class="muted">Session</p>
-                  <div class="row">
+                  <h2 id="sessionHeading">Session</h2>
+                  <div class="row" role="group" aria-labelledby="sessionHeading">
                     <button type="button" class="primary" id="goLive">Go live</button>
                     <button type="button" class="danger" id="stop">Stop</button>
                     <button type="button" id="privacyOff">Privacy off</button>
@@ -119,6 +155,7 @@ public static class RemoteControlPage
                   const code = params.get('code') || '{{code}}';
                   let micMuted = false;
                   let desktopMuted = false;
+                  let busy = false;
 
                   function setError(text) {
                     const box = document.getElementById('errorBox');
@@ -127,11 +164,18 @@ public static class RemoteControlPage
                     box.textContent = text;
                   }
 
+                  function setBusy(next) {
+                    busy = next;
+                    document.getElementById('statusBox').setAttribute('aria-busy', next ? 'true' : 'false');
+                    document.querySelectorAll('button').forEach(function (btn) { btn.disabled = next; });
+                  }
+
                   async function api(path, options) {
                     const url = path + (path.indexOf('?') >= 0 ? '&' : '?') + 'code=' + encodeURIComponent(code);
                     const res = await fetch(url, options);
                     if (res.status === 403) throw new Error('Pairing expired or the code is wrong. Start PulseCast Remote on the PC again.');
                     if (res.status === 429) throw new Error('Too many pairing attempts. Wait and try again.');
+                    if (res.status === 503) throw new Error('PulseCast Remote stopped. Start it again on the PC.');
                     if (!res.ok) throw new Error('The PC did not accept that request.');
                     return res.json();
                   }
@@ -146,6 +190,7 @@ public static class RemoteControlPage
 
                   function paint(status) {
                     setError('');
+                    document.getElementById('statusBox').setAttribute('aria-busy', 'false');
                     document.getElementById('streamStatus').textContent = status.streamStatus || (status.streaming ? 'Streaming' : 'Not streaming');
                     const warn = document.getElementById('loadWarning');
                     if (status.loadWarning) {
@@ -159,8 +204,12 @@ public static class RemoteControlPage
                       'Sync: mic — ' + (status.micSync || 'Not measured yet') + '; desktop — ' + (status.desktopSync || 'Not measured yet');
                     micMuted = !!status.micMuted;
                     desktopMuted = !!status.desktopMuted;
-                    document.getElementById('muteMic').textContent = micMuted ? 'Unmute mic' : 'Mute mic';
-                    document.getElementById('muteDesktop').textContent = desktopMuted ? 'Unmute desktop' : 'Mute desktop';
+                    const micBtn = document.getElementById('muteMic');
+                    const deskBtn = document.getElementById('muteDesktop');
+                    micBtn.textContent = micMuted ? 'Unmute mic' : 'Mute mic';
+                    deskBtn.textContent = desktopMuted ? 'Unmute desktop' : 'Mute desktop';
+                    micBtn.setAttribute('aria-pressed', micMuted ? 'true' : 'false');
+                    deskBtn.setAttribute('aria-pressed', desktopMuted ? 'true' : 'false');
                     document.getElementById('muteStatus').textContent =
                       'Mutes: mic ' + (micMuted ? 'on' : 'off') + ', desktop ' + (desktopMuted ? 'on' : 'off');
                     document.getElementById('sessionStatus').textContent =
@@ -170,25 +219,33 @@ public static class RemoteControlPage
                       + '; virtual camera ' + (status.virtualCameraEnabled ? 'on' : 'off')
                       + (status.alsoSendTo ? '; also send to ' + status.alsoSendTo : '');
                     document.querySelectorAll('#layouts .layout').forEach(function (btn) {
-                      btn.classList.toggle('active', btn.getAttribute('data-layout') === status.layout);
+                      const active = btn.getAttribute('data-layout') === status.layout;
+                      btn.classList.toggle('active', active);
+                      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
                     });
                   }
 
                   async function refresh() {
+                    if (busy) return;
                     try {
                       const status = await api('/api/remote/status');
                       paint(status);
                     } catch (e) {
+                      document.getElementById('statusBox').setAttribute('aria-busy', 'false');
                       document.getElementById('streamStatus').textContent = 'Disconnected — stay on the same Wi-Fi and keep PulseCast Remote started on the PC.';
                       setError(e && e.message ? e.message : 'Could not reach PulseCast.');
                     }
                   }
 
                   async function run(body) {
+                    if (busy) return;
+                    setBusy(true);
                     try {
                       paint(await command(body));
                     } catch (e) {
                       setError(e && e.message ? e.message : 'Command failed.');
+                    } finally {
+                      setBusy(false);
                     }
                   }
 
