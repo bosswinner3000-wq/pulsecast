@@ -41,6 +41,7 @@ Make the desktop app and PulseCast Remote professional, consistent, and easy to 
 
 ## How to run unit tests
 ```powershell
+$env:PULSECAST_CAMERA_BACKEND = "sim"
 dotnet test .\tests\PulseCast.App.Tests\PulseCast.App.Tests.csproj -c Release
 dotnet test .\tests\PulseCast.AvSkew.Tests\PulseCast.AvSkew.Tests.csproj -c Release
 ```
