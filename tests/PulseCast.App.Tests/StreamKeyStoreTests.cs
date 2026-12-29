@@ -165,13 +165,21 @@ public class StreamKeyStoreTests : IDisposable
     [Fact]
     public void TransientReadFailure_KeepsBlobForRetry()
     {
+        const string key = "locked-for-retry";
+        Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Primary, key, out _));
         var path = StreamKeyStore.FilePath(StreamKeySlot.Primary);
-        Directory.CreateDirectory(path);
 
-        var loaded = StreamKeyStore.TryLoad(StreamKeySlot.Primary);
-        Assert.False(loaded.Found);
-        Assert.True(loaded.Unreadable);
-        Assert.True(Directory.Exists(path));
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var loaded = StreamKeyStore.TryLoad(StreamKeySlot.Primary);
+            Assert.False(loaded.Found);
+            Assert.True(loaded.Unreadable);
+            Assert.True(File.Exists(path));
+        }
+
+        var afterUnlock = StreamKeyStore.TryLoad(StreamKeySlot.Primary);
+        Assert.True(afterUnlock.Found);
+        Assert.Equal(key, afterUnlock.Key);
     }
 
     [Fact]
