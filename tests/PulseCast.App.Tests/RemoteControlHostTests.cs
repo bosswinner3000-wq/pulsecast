@@ -43,8 +43,8 @@ public class RemoteControlHostTests
         Assert.Contains("Stop", html, StringComparison.Ordinal);
         Assert.Contains("Mute mic", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Mute desktop", html, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Unmute mic", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("Unmute desktop", html, StringComparison.Ordinal);
+        Assert.Contains("id=\"muteMic\" aria-pressed=\"false\">Mute mic</button>", html, StringComparison.Ordinal);
+        Assert.Contains("id=\"muteDesktop\" aria-pressed=\"false\">Mute desktop</button>", html, StringComparison.Ordinal);
         Assert.Contains("AbortController", html, StringComparison.Ordinal);
         Assert.Contains("commandGeneration", html, StringComparison.Ordinal);
         Assert.Contains("controller.abort()", html, StringComparison.Ordinal);
