@@ -277,7 +277,7 @@ public static class RemoteControlPage
                         if (generation !== commandGeneration) return;
                         paint(status, false);
                       } catch (_) {
-                        // Keep the command error and last painted status.
+                        // Reconcile status without replaying the failed command.
                       }
                     } finally {
                       if (generation === commandGeneration) {
