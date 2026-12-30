@@ -36,19 +36,33 @@ public sealed class AudioMixerStripPanel : Panel
         HandleDestroyed += (_, _) => StopMeterTimer();
     }
 
-    public void ApplyTheme(Color surface, Color elevated, Color foreground, Color muted, Color input, Color border)
+    public void ApplyTheme(ThemeColors theme)
     {
-        BackColor = surface;
-        ForeColor = foreground;
-        _titleLabel.ForeColor = muted;
-        _honestyLabel.ForeColor = muted;
-        _advancedBox.ForeColor = foreground;
-        _advancedPanel.BackColor = surface;
+        BackColor = theme.Surface;
+        ForeColor = theme.Foreground;
+        AppTheme.ApplyToControl(this, theme);
         foreach (var row in new[] { _micRow, _desktopRow })
         {
-            row.ApplyTheme(elevated, foreground, muted, input, border);
+            row.ApplyTheme(theme);
         }
     }
+
+    public void ApplyTheme(Color surface, Color elevated, Color foreground, Color muted, Color input, Color border)
+        => ApplyTheme(new ThemeColors(
+            Background: surface,
+            Surface: surface,
+            Elevated: elevated,
+            Foreground: foreground,
+            Muted: muted,
+            Accent: AppTheme.Dark.Accent,
+            AccentText: AppTheme.Dark.AccentText,
+            Input: input,
+            Border: border,
+            Preview: surface,
+            Danger: AppTheme.Dark.Danger,
+            DangerText: AppTheme.Dark.DangerText,
+            Live: AppTheme.Dark.Live,
+            LiveText: AppTheme.Dark.LiveText));
 
     protected override void Dispose(bool disposing)
     {
@@ -78,11 +92,12 @@ public sealed class AudioMixerStripPanel : Panel
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
 
-        _titleLabel.Text = "AUDIO MIXER";
+        _titleLabel.Text = "Mixer";
+        _titleLabel.Font = new Font(AppTheme.FontFamily, 9F, FontStyle.Bold, GraphicsUnit.Point);
         _titleLabel.Name = "audioMixerTitleLabel";
         _titleLabel.AutoSize = true;
-        _titleLabel.Font = new Font(Font, FontStyle.Bold);
-        _titleLabel.Tag = "muted";
+        _titleLabel.Tag = "heading";
+        _titleLabel.AccessibleName = "Mixer";
         _titleLabel.Margin = new Padding(0, 6, 0, 4);
 
         _honestyLabel.Name = "audioMixerHonestyLabel";
@@ -410,19 +425,17 @@ public sealed class AudioMixerStripPanel : Panel
             }
         }
 
-        public void ApplyTheme(Color elevated, Color foreground, Color muted, Color input, Color border)
+        public void ApplyTheme(ThemeColors theme)
         {
-            _nameLabel.ForeColor = muted;
-            _syncStatusLabel.ForeColor = muted;
-            _offsetLabel.ForeColor = muted;
-            _muteBox.ForeColor = foreground;
-            _monitorBox.ForeColor = foreground;
-            _noiseBox.ForeColor = foreground;
-            _eqBox.ForeColor = foreground;
-            _compBox.ForeColor = foreground;
-            _levelBar.BackColor = input;
-            _offsetBox.BackColor = input;
-            _meter.BackColor = elevated;
+            AppTheme.ApplyToControl(Root, theme);
+            AppTheme.ApplyToControl(AdvancedRoot, theme);
+            AppTheme.StyleTrackBar(_levelBar, theme);
+            AppTheme.StyleMeter(_meter, theme);
+            AppTheme.StyleInput(_offsetBox, theme);
+            foreach (var box in new[] { _muteBox, _monitorBox, _noiseBox, _eqBox, _compBox })
+            {
+                AppTheme.StyleCheckBox(box, theme);
+            }
         }
 
         private void SyncFromModel()

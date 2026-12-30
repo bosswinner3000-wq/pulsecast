@@ -373,7 +373,7 @@ public class AudioMixerTests
         await using var loop = new ToneAudioSource(
             AudioEndpointRole.Loopback,
             amplitude: 8000,
-            firstChunkDelay: TimeSpan.FromMilliseconds(80));
+            firstChunkDelay: TimeSpan.FromMilliseconds(250));
         await using var session = new CaptureSession(
             video: null,
             microphone: null,
@@ -381,18 +381,19 @@ public class AudioMixerTests
             mixer: mixer);
 
         await session.StartAsync();
-        // Desktop audio is delayed 80ms. A fixed 40ms sleep can overshoot on a
-        // loaded CI runner and see the first real desktop chunk. Poll only while
-        // the delayed source has not emitted yet.
-        var silenceDeadline = DateTime.UtcNow.AddMilliseconds(60);
-        while (DateTime.UtcNow < silenceDeadline && loop.ChunksEmitted == 0)
+        // While desktop audio has not emitted, the mixer must not enqueue silence.
+        // Poll until the first real chunk so a loaded CI runner cannot miss the window.
+        var waitDeadline = DateTime.UtcNow.AddSeconds(2);
+        var sawPreChunkWindow = false;
+        while (loop.ChunksEmitted == 0)
         {
+            Assert.True(DateTime.UtcNow < waitDeadline, "Desktop source did not emit in time.");
+            sawPreChunkWindow = true;
             Assert.Equal(0, session.MixedAudioQueue.Count);
             await Task.Delay(5);
         }
 
-        Assert.Equal(0, loop.ChunksEmitted);
-        Assert.Equal(0, session.MixedAudioQueue.Count);
+        Assert.True(sawPreChunkWindow, "Desktop source emitted before the pre-chunk silence window could be observed.");
 
         await WaitForToneChunksAsync(loop);
         var mixed = await DequeueMixedAsync(session, firstSample: 8000);

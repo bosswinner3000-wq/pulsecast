@@ -19,3 +19,6 @@ PulseCast Remote is started, pairing codes are random and time-limited, and cont
 require the pairing code. Remote commands and status reads are marshaled onto the WinForms UI thread.
 Failed pairing attempts lock out only the offending client IP, and the listener enforces a read
 deadline and a concurrent connection cap. Trusted local HTTPS soak and real-phone LAN proof stay deferred.
+Milestone 5.5 polishes first-run, session copy, and the Remote/phone pages. Stream keys stay out of
+`pulsecast.json`. Optional Save key for reuse (off by default) stores keys only as Windows DPAPI
+CurrentUser ciphertext beside the preferences file.

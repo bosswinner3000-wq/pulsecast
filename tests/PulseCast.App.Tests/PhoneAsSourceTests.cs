@@ -152,6 +152,8 @@ public class PhoneAsSourceTests
         Assert.Contains("AB12CD", html, StringComparison.Ordinal);
         Assert.Contains("flip camera", html, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("mute mic", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Unmute mic", html, StringComparison.Ordinal);
+        Assert.Contains("aria-pressed", html, StringComparison.Ordinal);
         Assert.Contains("720p", html, StringComparison.Ordinal);
         Assert.Contains("1080p", html, StringComparison.Ordinal);
         Assert.Contains("Reconnecting", html, StringComparison.Ordinal);
@@ -161,6 +163,10 @@ public class PhoneAsSourceTests
         Assert.DoesNotContain("live chat", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("App Store", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("remote control", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("prefers-reduced-motion", html, StringComparison.Ordinal);
+        Assert.Contains("focus-visible", html, StringComparison.Ordinal);
+        Assert.Contains("max-width: 360px", html, StringComparison.Ordinal);
+        Assert.Contains("Loading camera", html, StringComparison.Ordinal);
     }
 
     [Fact]

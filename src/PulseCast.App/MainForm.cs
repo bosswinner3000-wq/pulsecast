@@ -17,30 +17,6 @@ namespace PulseCast.App;
 
 public class MainForm : Form
 {
-    private static readonly ThemeColors DarkTheme = new(
-        Background: Color.FromArgb(17, 24, 31),
-        Surface: Color.FromArgb(25, 35, 44),
-        Elevated: Color.FromArgb(33, 46, 57),
-        Foreground: Color.FromArgb(235, 242, 246),
-        Muted: Color.FromArgb(157, 174, 185),
-        Accent: Color.FromArgb(51, 211, 192),
-        AccentText: Color.FromArgb(8, 34, 35),
-        Input: Color.FromArgb(15, 23, 30),
-        Border: Color.FromArgb(54, 71, 83),
-        Preview: Color.FromArgb(11, 17, 22));
-
-    private static readonly ThemeColors LightTheme = new(
-        Background: Color.FromArgb(241, 246, 247),
-        Surface: Color.FromArgb(255, 255, 255),
-        Elevated: Color.FromArgb(232, 240, 242),
-        Foreground: Color.FromArgb(22, 39, 45),
-        Muted: Color.FromArgb(87, 107, 116),
-        Accent: Color.FromArgb(0, 126, 119),
-        AccentText: Color.FromArgb(255, 255, 255),
-        Input: Color.FromArgb(248, 251, 251),
-        Border: Color.FromArgb(205, 219, 222),
-        Preview: Color.FromArgb(232, 239, 241));
-
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
     private readonly StreamService _streamService;
     private bool _phoneLayersExplicitlyUnbound;
@@ -58,6 +34,11 @@ public class MainForm : Form
     private readonly Label _healthStatus = new();
     private TextBox _urlBox = null!;
     private TextBox _keyBox = null!;
+    private CheckBox _saveStreamKeyToggle = null!;
+    private CheckBox _saveAlsoStreamKeyToggle = null!;
+    private bool _suppressStreamKeyPersist;
+    private bool _primaryKeyRestoreUnresolved;
+    private bool _alsoKeyRestoreUnresolved;
     private Label _alsoSendToLabel = null!;
     private ComboBox _alsoSendToBox = null!;
     private Label _alsoHonestyLabel = null!;
@@ -159,22 +140,22 @@ public class MainForm : Form
         Font = GetCachedFont(9F, bold: false);
         DoubleBuffered = true;
         KeyPreview = true;
-        BackColor = DarkTheme.Background;
-        ForeColor = DarkTheme.Foreground;
-        ClampInitialSizeToWorkingArea(new Size(1100, 760));
+        BackColor = AppTheme.Dark.Background;
+        ForeColor = AppTheme.Dark.Foreground;
+        ClampInitialSizeToWorkingArea(new Size(1180, 780));
 
         _root.Dock = DockStyle.Fill;
-        _root.BackColor = DarkTheme.Background;
-        _root.Padding = new Padding(22);
+        _root.BackColor = AppTheme.Dark.Background;
+        _root.Padding = AppTheme.RootPadding;
         _root.ColumnCount = 1;
         _root.RowCount = 4;
         _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64F));
-        // Milestone 2.1: preview is the dominant region; settings/session orbit below.
-        // STREAM SETTINGS keeps AutoScroll so Pick/Privacy remain reachable on short heights.
-        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 62F));
-        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 24F));
-        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 14F));
+        _root.RowStyles.Add(new RowStyle(SizeType.Absolute, AppTheme.HeaderHeight));
+        // Milestone 5.5: preview-first shell; Output / Sources / Session orbit below.
+        // OUTPUT card keeps AutoScroll so Pick/Privacy remain reachable on short heights.
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, AppTheme.PreviewRowPercent));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, AppTheme.WorkspaceRowPercent));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, AppTheme.ActivityRowPercent));
         _root.Tag = "background";
 
         _root.Controls.Add(BuildHeader(), 0, 0);
@@ -297,7 +278,7 @@ public class MainForm : Form
                 return;
             }
 
-            using var guide = new FirstRunGuideForm();
+            using var guide = new FirstRunGuideForm(_isLightTheme);
             var result = guide.ShowDialog(this);
             if (guide.RequestPickScreen)
             {
@@ -513,15 +494,16 @@ public class MainForm : Form
     {
         var header = new TableLayoutPanel
         {
+            Name = "mainChromeHeader",
             Dock = DockStyle.Fill,
             ColumnCount = 3,
             RowCount = 1,
-            Margin = new Padding(0, 0, 0, 12),
-            BackColor = DarkTheme.Background,
+            Margin = new Padding(0, 0, 0, AppTheme.SpaceMd),
+            BackColor = AppTheme.Dark.Background,
             Tag = "background"
         };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43F));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36F));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22F));
         header.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
@@ -536,13 +518,16 @@ public class MainForm : Form
         brand.RowStyles.Add(new RowStyle(SizeType.Percent, 62F));
         brand.RowStyles.Add(new RowStyle(SizeType.Percent, 38F));
 
-        var title = CreateLabel("PulseCast", "heading", 20F, bold: true);
+        var title = CreateLabel("PulseCast", "heading", 22F, bold: true);
+        title.Name = "brandTitleLabel";
         title.Dock = DockStyle.Fill;
         title.AutoSize = false;
         title.AutoEllipsis = true;
         title.TextAlign = ContentAlignment.MiddleLeft;
         title.Margin = new Padding(0);
-        var subtitle = CreateLabel("NATIVE WINFORMS  ·  MILESTONE 1.5", "muted", 8F, bold: true);
+        title.AccessibleName = "PulseCast";
+        var subtitle = CreateLabel("Simple streaming for Windows", "muted", 9F, bold: false);
+        subtitle.Name = "brandSubtitleLabel";
         subtitle.Dock = DockStyle.Fill;
         subtitle.AutoSize = false;
         subtitle.TextAlign = ContentAlignment.MiddleLeft;
@@ -550,22 +535,49 @@ public class MainForm : Form
         brand.Controls.Add(title, 0, 0);
         brand.Controls.Add(subtitle, 0, 1);
 
-        var note = CreateLabel("One-click Go live · Basic / Advanced · ephemeral key", "accent", 9F, bold: true);
+        var liveChrome = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(AppTheme.SpaceSm, 0, AppTheme.SpaceSm, 0),
+            Tag = "background"
+        };
+        liveChrome.RowStyles.Add(new RowStyle(SizeType.Percent, 55F));
+        liveChrome.RowStyles.Add(new RowStyle(SizeType.Percent, 45F));
+
+        _sessionBadge.Text = "Ready";
+        _sessionBadge.Name = "sessionBadgeLabel";
+        _sessionBadge.AutoSize = false;
+        _sessionBadge.Dock = DockStyle.Fill;
+        _sessionBadge.UseMnemonic = false;
+        _sessionBadge.TabStop = false;
+        _sessionBadge.Tag = "accent";
+        _sessionBadge.Font = GetCachedFont(10F, bold: true);
+        _sessionBadge.TextAlign = ContentAlignment.MiddleCenter;
+        _sessionBadge.Margin = new Padding(0);
+        _sessionBadge.AccessibleName = "Live status";
+        _sessionBadge.AccessibleDescription = "Shows whether PulseCast is ready, starting, live, reconnecting, or stopped.";
+
+        var note = CreateLabel("Destination · Key · Go live", "muted", 9F, bold: false);
+        note.Name = "chromeWorkflowHint";
         note.Dock = DockStyle.Fill;
         note.AutoSize = false;
         note.AutoEllipsis = true;
         note.TextAlign = ContentAlignment.MiddleCenter;
-        note.Margin = new Padding(4, 0, 4, 0);
+        note.Margin = new Padding(0);
+        liveChrome.Controls.Add(_sessionBadge, 0, 0);
+        liveChrome.Controls.Add(note, 0, 1);
 
         _themeButton.Text = "Use light theme";
-        _themeButton.Tag = "theme";
+        _themeButton.Tag = "secondary";
         _themeButton.Name = "themeButton";
         _themeButton.AccessibleName = "Switch color theme";
         _themeButton.AccessibleDescription = "Switch between dark and light appearance.";
         _themeButton.AutoSize = true;
         _themeButton.MinimumSize = new Size(150, 36);
         _themeButton.Anchor = AnchorStyles.Right | AnchorStyles.Top;
-        _themeButton.Margin = new Padding(0, 4, 0, 0);
+        _themeButton.Margin = new Padding(0, AppTheme.SpaceSm, 0, 0);
         _themeButton.TabIndex = 0;
         _themeButton.Click += (_, _) =>
         {
@@ -575,7 +587,7 @@ public class MainForm : Form
         };
 
         header.Controls.Add(brand, 0, 0);
-        header.Controls.Add(note, 1, 0);
+        header.Controls.Add(liveChrome, 1, 0);
         header.Controls.Add(_themeButton, 2, 0);
         return header;
     }
@@ -584,7 +596,7 @@ public class MainForm : Form
     {
         var card = CreateCardPanel();
         card.Name = "mainPreviewCard";
-        card.Margin = new Padding(0, 0, 0, 14);
+        card.Margin = new Padding(0, 0, 0, AppTheme.SpaceMd);
 
         var layout = new TableLayoutPanel
         {
@@ -594,27 +606,38 @@ public class MainForm : Form
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         var header = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 4,
+            ColumnCount = 5,
             RowCount = 1,
             Margin = new Padding(0),
             Tag = "surface"
         };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22F));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180F));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 78F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
-        var sectionTitle = CreateLabel("PREVIEW", "muted", 9F, bold: true);
+        var sectionTitle = CreateLabel("Preview", "heading", 11F, bold: true);
+        sectionTitle.Name = "previewSectionTitle";
         sectionTitle.Dock = DockStyle.Fill;
         sectionTitle.AutoSize = false;
         sectionTitle.TextAlign = ContentAlignment.MiddleLeft;
         sectionTitle.Margin = new Padding(0);
+        sectionTitle.AccessibleName = "Preview";
+
+        var layoutsTitle = CreateLabel("Layouts", "heading", 9F, bold: true);
+        layoutsTitle.Name = "layoutsSectionTitle";
+        layoutsTitle.Dock = DockStyle.Fill;
+        layoutsTitle.AutoSize = false;
+        layoutsTitle.TextAlign = ContentAlignment.MiddleLeft;
+        layoutsTitle.Margin = new Padding(0);
+        layoutsTitle.AccessibleName = "Layouts";
 
         _layoutBox = new ComboBox
         {
@@ -622,7 +645,7 @@ public class MainForm : Form
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDownList,
             FlatStyle = FlatStyle.Flat,
-            Margin = new Padding(4, 0, 4, 0),
+            Margin = new Padding(AppTheme.SpaceXs, 0, AppTheme.SpaceSm, 0),
             Tag = "input",
             AccessibleName = "Layout",
             AccessibleDescription = "Switch Screen, Screen and camera, or Camera. No collection manager."
@@ -642,7 +665,7 @@ public class MainForm : Form
             Text = "Vertical",
             AutoSize = true,
             Dock = DockStyle.Fill,
-            Margin = new Padding(8, 0, 8, 0),
+            Margin = new Padding(AppTheme.SpaceSm, 0, AppTheme.SpaceSm, 0),
             Tag = "muted",
             AccessibleName = "Vertical canvas",
             AccessibleDescription =
@@ -650,7 +673,7 @@ public class MainForm : Form
         };
         _verticalToggle.CheckedChanged += OnVerticalToggleChanged;
 
-        var availability = CreateLabel("WYSIWYG · LAYOUTS · SOURCES · VERTICAL · CAMERAS", "muted", 8F, bold: true);
+        var availability = CreateLabel("What you see is what goes live", "muted", 9F, bold: false);
         availability.Name = "previewAvailabilityLabel";
         availability.Dock = DockStyle.Fill;
         availability.AutoSize = false;
@@ -658,9 +681,10 @@ public class MainForm : Form
         availability.Margin = new Padding(0);
 
         header.Controls.Add(sectionTitle, 0, 0);
-        header.Controls.Add(_layoutBox, 1, 0);
-        header.Controls.Add(_verticalToggle, 2, 0);
-        header.Controls.Add(availability, 3, 0);
+        header.Controls.Add(layoutsTitle, 1, 0);
+        header.Controls.Add(_layoutBox, 2, 0);
+        header.Controls.Add(_verticalToggle, 3, 0);
+        header.Controls.Add(availability, 4, 0);
 
         var previewStack = new TableLayoutPanel
         {
@@ -803,21 +827,21 @@ public class MainForm : Form
             Dock = DockStyle.Fill,
             ColumnCount = 3,
             RowCount = 1,
-            Margin = new Padding(0, 0, 0, 14),
+            Margin = new Padding(0, 0, 0, AppTheme.SpaceMd),
             Tag = "background"
         };
-        // Preview stays dominant in the row above; layers stay a short list here.
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46F));
+        // Grouped rails under the preview: Output · Sources · Session (Go live).
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30F));
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26F));
         workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         var settings = BuildSettingsCard();
-        settings.Margin = new Padding(0, 0, 6, 0);
+        settings.Margin = new Padding(0, 0, AppTheme.SpaceSm, 0);
         var layers = BuildLayersCard();
-        layers.Margin = new Padding(6, 0, 6, 0);
+        layers.Margin = new Padding(AppTheme.SpaceSm, 0, AppTheme.SpaceSm, 0);
         var session = BuildSessionCard();
-        session.Margin = new Padding(6, 0, 0, 0);
+        session.Margin = new Padding(AppTheme.SpaceSm, 0, 0, 0);
 
         workspace.Controls.Add(settings, 0, 0);
         workspace.Controls.Add(layers, 1, 0);
@@ -850,22 +874,24 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 40,
+            RowCount = 44,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 40; row++)
+        for (var row = 0; row < 44; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
 
-        var title = CreateLabel("SETTINGS", "heading", 9F, bold: true);
-        title.Margin = new Padding(0, 0, 0, 7);
+        var title = CreateLabel("Output", "heading", 11F, bold: true);
+        title.Name = "outputSectionTitle";
+        title.Margin = new Padding(0, 0, 0, AppTheme.SpaceSm);
+        title.AccessibleName = "Output";
         layout.Controls.Add(title, 0, 0);
         layout.SetColumnSpan(title, 2);
 
-        var platformLabel = CreateLabel("WHERE TO SEND / RECORD", "muted", 8F, bold: true);
+        var platformLabel = CreateLabel("Destination", "muted", 8F, bold: true);
         platformLabel.Name = "destinationLabel";
         platformLabel.Margin = new Padding(0, 2, 0, 3);
         layout.Controls.Add(platformLabel, 0, 1);
@@ -896,7 +922,7 @@ public class MainForm : Form
         layout.Controls.Add(_destinationHonestyLabel, 0, 3);
         layout.SetColumnSpan(_destinationHonestyLabel, 2);
 
-        _urlLabel = CreateLabel("SERVER URL (SECONDARY)", "muted", 8F, bold: true);
+        _urlLabel = CreateLabel("Server URL", "muted", 8F, bold: true);
         _urlLabel.Name = "serverUrlLabel";
         _urlLabel.Margin = new Padding(0, 2, 0, 3);
         layout.Controls.Add(_urlLabel, 0, 4);
@@ -913,12 +939,12 @@ public class MainForm : Form
             Tag = "input",
             TabIndex = 0,
             AccessibleName = "Server URL",
-            AccessibleDescription = "Protocol URL for the chosen destination. Stream keys stay ephemeral and are not persisted."
+            AccessibleDescription = "Protocol URL for the chosen destination. Stream keys stay masked."
         };
         layout.Controls.Add(_urlBox, 0, 5);
         layout.SetColumnSpan(_urlBox, 2);
 
-        _keyLabel = CreateLabel("STREAM KEY (NOT SAVED)", "muted", 8F, bold: true);
+        _keyLabel = CreateLabel("Stream key", "muted", 8F, bold: true);
         _keyLabel.Name = "streamKeyLabel";
         _keyLabel.Margin = new Padding(0, 2, 0, 3);
         layout.Controls.Add(_keyLabel, 0, 6);
@@ -931,20 +957,36 @@ public class MainForm : Form
             Dock = DockStyle.Fill,
             Height = 30,
             BorderStyle = BorderStyle.FixedSingle,
-            Margin = new Padding(0, 0, 0, 5),
+            Margin = new Padding(0, 0, 0, 3),
             Tag = "input",
             TabIndex = 1,
             AccessibleName = "Stream key, masked",
-            AccessibleDescription = "The stream key remains masked, is never persisted, and is never shown in status text."
+            AccessibleDescription = "The stream key stays masked and is never shown in status text. It is saved only if Save key for reuse is on."
         };
         layout.Controls.Add(_keyBox, 0, 7);
         layout.SetColumnSpan(_keyBox, 2);
 
-        _alsoSendToLabel = CreateLabel("ALSO SEND TO", "muted", 8F, bold: true);
+        _saveStreamKeyToggle = new CheckBox
+        {
+            Name = "saveStreamKeyCheckBox",
+            Text = "Save key for reuse",
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "surface",
+            TabIndex = 2,
+            AccessibleName = "Save key for reuse",
+            AccessibleDescription =
+                "Off by default. When on, PulseCast stores this stream key encrypted for the current Windows user and restores it next launch."
+        };
+        _saveStreamKeyToggle.CheckedChanged += (_, _) => OnSaveStreamKeyToggleChanged(StreamKeySlot.Primary);
+        layout.Controls.Add(_saveStreamKeyToggle, 0, 8);
+        layout.SetColumnSpan(_saveStreamKeyToggle, 2);
+
+        _alsoSendToLabel = CreateLabel("Also send to", "muted", 8F, bold: true);
         _alsoSendToLabel.Name = "alsoSendToLabel";
         _alsoSendToLabel.Margin = new Padding(0, 8, 0, 3);
         _alsoSendToLabel.AutoSize = true;
-        layout.Controls.Add(_alsoSendToLabel, 0, 8);
+        layout.Controls.Add(_alsoSendToLabel, 0, 9);
         layout.SetColumnSpan(_alsoSendToLabel, 2);
 
         _alsoSendToBox = new ComboBox
@@ -962,7 +1004,7 @@ public class MainForm : Form
         _alsoSendToBox.Items.AddRange(DualOutput.AlsoSendToChoices.Cast<object>().ToArray());
         _alsoSendToBox.SelectedItem = DualOutput.Off;
         _alsoSendToBox.SelectedIndexChanged += (_, _) => OnAlsoSendToChanged();
-        layout.Controls.Add(_alsoSendToBox, 0, 9);
+        layout.Controls.Add(_alsoSendToBox, 0, 10);
         layout.SetColumnSpan(_alsoSendToBox, 2);
 
         _alsoHonestyLabel = CreateLabel(DualOutput.ReceiverProofHonesty, "muted", 8F, bold: false);
@@ -971,15 +1013,15 @@ public class MainForm : Form
         _alsoHonestyLabel.MaximumSize = new Size(420, 0);
         _alsoHonestyLabel.AutoSize = true;
         _alsoHonestyLabel.Visible = false;
-        layout.Controls.Add(_alsoHonestyLabel, 0, 10);
+        layout.Controls.Add(_alsoHonestyLabel, 0, 11);
         layout.SetColumnSpan(_alsoHonestyLabel, 2);
 
-        _alsoUrlLabel = CreateLabel("ALSO SERVER URL", "muted", 8F, bold: true);
+        _alsoUrlLabel = CreateLabel("Also server URL", "muted", 8F, bold: true);
         _alsoUrlLabel.Name = "alsoServerUrlLabel";
         _alsoUrlLabel.Margin = new Padding(0, 2, 0, 3);
         _alsoUrlLabel.AutoSize = true;
         _alsoUrlLabel.Visible = false;
-        layout.Controls.Add(_alsoUrlLabel, 0, 11);
+        layout.Controls.Add(_alsoUrlLabel, 0, 12);
         layout.SetColumnSpan(_alsoUrlLabel, 2);
 
         _alsoUrlBox = new TextBox
@@ -993,15 +1035,15 @@ public class MainForm : Form
             AccessibleName = "Also send to server URL",
             AccessibleDescription = "Protocol URL for the Also send to destination. Stream keys stay ephemeral."
         };
-        layout.Controls.Add(_alsoUrlBox, 0, 12);
+        layout.Controls.Add(_alsoUrlBox, 0, 13);
         layout.SetColumnSpan(_alsoUrlBox, 2);
 
-        _alsoKeyLabel = CreateLabel("ALSO STREAM KEY (NOT SAVED)", "muted", 8F, bold: true);
+        _alsoKeyLabel = CreateLabel("Also stream key", "muted", 8F, bold: true);
         _alsoKeyLabel.Name = "alsoStreamKeyLabel";
         _alsoKeyLabel.Margin = new Padding(0, 2, 0, 3);
         _alsoKeyLabel.AutoSize = true;
         _alsoKeyLabel.Visible = false;
-        layout.Controls.Add(_alsoKeyLabel, 0, 13);
+        layout.Controls.Add(_alsoKeyLabel, 0, 14);
         layout.SetColumnSpan(_alsoKeyLabel, 2);
 
         _alsoKeyBox = new TextBox
@@ -1014,17 +1056,34 @@ public class MainForm : Form
             Margin = new Padding(0, 0, 0, 5),
             Tag = "input",
             AccessibleName = "Also send to stream key, masked",
-            AccessibleDescription = "Also-send-to stream key remains masked and is never persisted."
+            AccessibleDescription = "Also-send-to stream key stays masked. It is saved only if Save key for reuse is on.",
+            Visible = false
         };
-        layout.Controls.Add(_alsoKeyBox, 0, 14);
+        layout.Controls.Add(_alsoKeyBox, 0, 15);
         layout.SetColumnSpan(_alsoKeyBox, 2);
+
+        _saveAlsoStreamKeyToggle = new CheckBox
+        {
+            Name = "saveAlsoStreamKeyCheckBox",
+            Text = "Save key for reuse",
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 5),
+            Tag = "surface",
+            Visible = false,
+            AccessibleName = "Save also-send-to key for reuse",
+            AccessibleDescription =
+                "Off by default. When on, PulseCast stores the second destination key encrypted for the current Windows user."
+        };
+        _saveAlsoStreamKeyToggle.CheckedChanged += (_, _) => OnSaveStreamKeyToggleChanged(StreamKeySlot.Also);
+        layout.Controls.Add(_saveAlsoStreamKeyToggle, 0, 16);
+        layout.SetColumnSpan(_saveAlsoStreamKeyToggle, 2);
 
         _primaryLaneStatusLabel = CreateLabel("Primary (Landscape): Stopped", "muted", 8F, bold: false);
         _primaryLaneStatusLabel.Name = "primaryLaneStatusLabel";
         _primaryLaneStatusLabel.Margin = new Padding(0, 2, 0, 2);
         _primaryLaneStatusLabel.AutoSize = true;
         _primaryLaneStatusLabel.MaximumSize = new Size(420, 0);
-        layout.Controls.Add(_primaryLaneStatusLabel, 0, 15);
+        layout.Controls.Add(_primaryLaneStatusLabel, 0, 17);
         layout.SetColumnSpan(_primaryLaneStatusLabel, 2);
 
         _alsoLaneStatusLabel = CreateLabel("Also send to (Vertical): Off", "muted", 8F, bold: false);
@@ -1033,15 +1092,15 @@ public class MainForm : Form
         _alsoLaneStatusLabel.AutoSize = true;
         _alsoLaneStatusLabel.MaximumSize = new Size(420, 0);
         _alsoLaneStatusLabel.Visible = false;
-        layout.Controls.Add(_alsoLaneStatusLabel, 0, 16);
+        layout.Controls.Add(_alsoLaneStatusLabel, 0, 18);
         layout.SetColumnSpan(_alsoLaneStatusLabel, 2);
 
-        _encoderLabel = CreateLabel("ENCODER (ADVANCED)", "muted", 8F, bold: true);
+        _encoderLabel = CreateLabel("Encoder (advanced)", "muted", 8F, bold: true);
         _encoderLabel.Margin = new Padding(0, 2, 8, 3);
-        var bitrateLabel = CreateLabel("VIDEO QUALITY (KBPS)", "muted", 8F, bold: true);
+        var bitrateLabel = CreateLabel("Video quality (kbps)", "muted", 8F, bold: true);
         bitrateLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_encoderLabel, 0, 17);
-        layout.Controls.Add(bitrateLabel, 1, 17);
+        layout.Controls.Add(_encoderLabel, 0, 19);
+        layout.Controls.Add(bitrateLabel, 1, 19);
 
         _encoderBox = new ComboBox
         {
@@ -1051,7 +1110,7 @@ public class MainForm : Form
             FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 0, 8, 0),
             Tag = "input",
-            TabIndex = 2,
+            TabIndex = 3,
             AccessibleName = "Encoder",
             AccessibleDescription = "Auto prefers NVENC, then QSV, AMF, then x264."
         };
@@ -1070,16 +1129,16 @@ public class MainForm : Form
             TextAlign = HorizontalAlignment.Right,
             Margin = new Padding(0),
             Tag = "input",
-            TabIndex = 3,
+            TabIndex = 4,
             AccessibleName = "Video quality bitrate in kilobits per second",
             AccessibleDescription = "Choose a bitrate from 500 through 50,000 kilobits per second."
         };
-        layout.Controls.Add(_encoderBox, 0, 18);
-        layout.Controls.Add(_bitrateBox, 1, 18);
+        layout.Controls.Add(_encoderBox, 0, 20);
+        layout.Controls.Add(_bitrateBox, 1, 20);
 
-        _inputLabel = CreateLabel("INPUT (ADVANCED)", "muted", 8F, bold: true);
+        _inputLabel = CreateLabel("Input (advanced)", "muted", 8F, bold: true);
         _inputLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(_inputLabel, 0, 19);
+        layout.Controls.Add(_inputLabel, 0, 21);
         layout.SetColumnSpan(_inputLabel, 2);
 
         _inputKindBox = new ComboBox
@@ -1096,12 +1155,12 @@ public class MainForm : Form
         _inputKindBox.Items.AddRange(new object[] { "Synthetic (lavfi)", "Your screen (Windows Capture)" });
         _inputKindBox.SelectedIndex = 1;
         _inputKindBox.SelectedIndexChanged += (_, _) => RefreshValidation();
-        layout.Controls.Add(_inputKindBox, 0, 20);
+        layout.Controls.Add(_inputKindBox, 0, 22);
         layout.SetColumnSpan(_inputKindBox, 2);
 
         _captureSourceLabel = CreateLabel("Your screen: (none)", "muted", 8F, bold: false);
         _captureSourceLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_captureSourceLabel, 0, 21);
+        layout.Controls.Add(_captureSourceLabel, 0, 23);
         layout.SetColumnSpan(_captureSourceLabel, 2);
 
         _pickSourceButton = new Button
@@ -1116,7 +1175,7 @@ public class MainForm : Form
             AccessibleDescription = "Opens the Windows Graphics Capture picker. Cancel and deny are handled explicitly."
         };
         _pickSourceButton.Click += async (_, _) => await PickCaptureSourceAsync();
-        layout.Controls.Add(_pickSourceButton, 0, 22);
+        layout.Controls.Add(_pickSourceButton, 0, 24);
 
         _privacyOffButton = new Button
         {
@@ -1137,14 +1196,21 @@ public class MainForm : Form
                     ? string.Empty
                     : " " + _streamService.LastCaptureBridgeSummary);
         };
-        layout.Controls.Add(_privacyOffButton, 1, 22);
+        layout.Controls.Add(_privacyOffButton, 1, 24);
 
-        var micLabel = CreateLabel("YOUR MIC", "muted", 8F, bold: true);
+        var audioBand = CreateLabel("Audio", "heading", 10F, bold: true);
+        audioBand.Name = "audioSectionTitle";
+        audioBand.Margin = new Padding(0, AppTheme.SpaceMd, 0, AppTheme.SpaceXs);
+        audioBand.AccessibleName = "Audio";
+        layout.Controls.Add(audioBand, 0, 25);
+        layout.SetColumnSpan(audioBand, 2);
+
+        var micLabel = CreateLabel("Your mic", "muted", 8F, bold: true);
         micLabel.Margin = new Padding(0, 2, 8, 3);
-        var loopLabel = CreateLabel("DESKTOP AUDIO", "muted", 8F, bold: true);
+        var loopLabel = CreateLabel("Desktop audio", "muted", 8F, bold: true);
         loopLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(micLabel, 0, 23);
-        layout.Controls.Add(loopLabel, 1, 23);
+        layout.Controls.Add(micLabel, 0, 26);
+        layout.Controls.Add(loopLabel, 1, 26);
 
         _micBox = new ComboBox
         {
@@ -1167,23 +1233,23 @@ public class MainForm : Form
             AccessibleName = "Desktop audio loopback"
         };
         PopulateAudioEndpoints();
-        layout.Controls.Add(_micBox, 0, 24);
-        layout.Controls.Add(_loopbackBox, 1, 24);
+        layout.Controls.Add(_micBox, 0, 27);
+        layout.Controls.Add(_loopbackBox, 1, 27);
 
         _audioMixerStrip = new AudioMixerStripPanel(_streamService.Mixer)
         {
             Dock = DockStyle.Top,
             Margin = new Padding(0, 4, 0, 4)
         };
-        layout.Controls.Add(_audioMixerStrip, 0, 25);
+        layout.Controls.Add(_audioMixerStrip, 0, 28);
         layout.SetColumnSpan(_audioMixerStrip, 2);
 
-        var cameraLabel = CreateLabel("CAMERA", "muted", 8F, bold: true);
+        var cameraLabel = CreateLabel("Camera", "muted", 8F, bold: true);
         cameraLabel.Margin = new Padding(0, 8, 8, 3);
-        var modeLabel = CreateLabel("CAMERA MODE", "muted", 8F, bold: true);
+        var modeLabel = CreateLabel("Camera mode", "muted", 8F, bold: true);
         modeLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(cameraLabel, 0, 26);
-        layout.Controls.Add(modeLabel, 1, 26);
+        layout.Controls.Add(cameraLabel, 0, 29);
+        layout.Controls.Add(modeLabel, 1, 29);
 
         _cameraBox = new ComboBox
         {
@@ -1219,9 +1285,9 @@ public class MainForm : Form
         _cameraModeBox.SelectedIndexChanged += OnCameraModeChanged;
         PopulateCameraDevices();
         _streamService.Cameras.Changed += OnCameraHubChanged;
-        layout.Controls.Add(_cameraBox, 0, 27);
-        layout.Controls.Add(_cameraModeBox, 1, 27);
-        layout.Controls.Add(_cameraHonestyLabel, 0, 28);
+        layout.Controls.Add(_cameraBox, 0, 30);
+        layout.Controls.Add(_cameraModeBox, 1, 30);
+        layout.Controls.Add(_cameraHonestyLabel, 0, 31);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
         _useMyPhoneButton = new Button
@@ -1237,7 +1303,7 @@ public class MainForm : Form
                 "Select a plugged-in or Windows-connected phone. Wi-Fi browser pairing is not wired yet."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
-        layout.Controls.Add(_useMyPhoneButton, 0, 29);
+        layout.Controls.Add(_useMyPhoneButton, 0, 32);
 
         _phonePairingLabel = CreateLabel(
             SourceCatalog.PhoneWaitingHonesty,
@@ -1247,7 +1313,7 @@ public class MainForm : Form
         _phonePairingLabel.Name = "phonePairingLabel";
         _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
         _phonePairingLabel.MaximumSize = new Size(360, 0);
-        layout.Controls.Add(_phonePairingLabel, 1, 29);
+        layout.Controls.Add(_phonePairingLabel, 1, 32);
 
         _pulseCastRemoteButton = new Button
         {
@@ -1262,7 +1328,7 @@ public class MainForm : Form
                 "Start the local-network remote so a phone on the same Wi-Fi can control layouts, mute, privacy, replay, and Go live. Off until you tap this."
         };
         _pulseCastRemoteButton.Click += (_, _) => OnPulseCastRemoteClicked();
-        layout.Controls.Add(_pulseCastRemoteButton, 0, 30);
+        layout.Controls.Add(_pulseCastRemoteButton, 0, 33);
 
         _remotePairingLabel = CreateLabel(
             PulseCastRemote.CombinedHonesty,
@@ -1272,7 +1338,7 @@ public class MainForm : Form
         _remotePairingLabel.Name = "remotePairingLabel";
         _remotePairingLabel.Margin = new Padding(0, 10, 0, 0);
         _remotePairingLabel.MaximumSize = new Size(360, 0);
-        layout.Controls.Add(_remotePairingLabel, 1, 30);
+        layout.Controls.Add(_remotePairingLabel, 1, 33);
 
         _recordToggle = new CheckBox
         {
@@ -1294,12 +1360,12 @@ public class MainForm : Form
                 || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString());
             RefreshValidation();
         };
-        layout.Controls.Add(_recordToggle, 0, 31);
+        layout.Controls.Add(_recordToggle, 0, 34);
         layout.SetColumnSpan(_recordToggle, 2);
 
-        _recordPathLabel = CreateLabel("RECORDING PATH (ADVANCED)", "muted", 8F, bold: true);
+        _recordPathLabel = CreateLabel("Recording path (advanced)", "muted", 8F, bold: true);
         _recordPathLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_recordPathLabel, 0, 32);
+        layout.Controls.Add(_recordPathLabel, 0, 35);
         layout.SetColumnSpan(_recordPathLabel, 2);
 
         _recordPathBox = new TextBox
@@ -1316,7 +1382,7 @@ public class MainForm : Form
                 "recording.mp4"),
             AccessibleName = "Local recording path"
         };
-        layout.Controls.Add(_recordPathBox, 0, 33);
+        layout.Controls.Add(_recordPathBox, 0, 36);
         layout.SetColumnSpan(_recordPathBox, 2);
 
         _tlsVerifyToggle = new CheckBox
@@ -1329,12 +1395,12 @@ public class MainForm : Form
             Tag = "surface",
             AccessibleName = "Verify RTMPS certificates"
         };
-        layout.Controls.Add(_tlsVerifyToggle, 0, 34);
+        layout.Controls.Add(_tlsVerifyToggle, 0, 37);
         layout.SetColumnSpan(_tlsVerifyToggle, 2);
 
-        _tlsCaLabel = CreateLabel("TLS CA FILE (OPTIONAL)", "muted", 8F, bold: true);
+        _tlsCaLabel = CreateLabel("TLS CA file (optional)", "muted", 8F, bold: true);
         _tlsCaLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_tlsCaLabel, 0, 35);
+        layout.Controls.Add(_tlsCaLabel, 0, 38);
         layout.SetColumnSpan(_tlsCaLabel, 2);
 
         _tlsCaBox = new TextBox
@@ -1347,28 +1413,35 @@ public class MainForm : Form
             Tag = "input",
             AccessibleName = "TLS CA file path"
         };
-        layout.Controls.Add(_tlsCaBox, 0, 36);
+        layout.Controls.Add(_tlsCaBox, 0, 39);
         layout.SetColumnSpan(_tlsCaBox, 2);
+
+        var advancedBand = CreateLabel("Advanced", "heading", 10F, bold: true);
+        advancedBand.Name = "advancedSectionTitle";
+        advancedBand.Margin = new Padding(0, AppTheme.SpaceMd, 0, AppTheme.SpaceXs);
+        advancedBand.AccessibleName = "Advanced";
+        layout.Controls.Add(advancedBand, 0, 40);
+        layout.SetColumnSpan(advancedBand, 2);
 
         _advancedToggle = new CheckBox
         {
             Name = "advancedSettingsCheckBox",
             Text = "Advanced",
             AutoSize = true,
-            Margin = new Padding(0, 8, 0, 3),
+            Margin = new Padding(0, 0, 0, 3),
             Tag = "surface",
             AccessibleName = "Show advanced settings"
         };
         _advancedToggle.CheckedChanged += (_, _) => ApplyAdvancedVisibility();
-        layout.Controls.Add(_advancedToggle, 0, 37);
+        layout.Controls.Add(_advancedToggle, 0, 41);
 
         _wgcStatusLabel = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
-        _wgcStatusLabel.Margin = new Padding(8, 10, 0, 0);
-        layout.Controls.Add(_wgcStatusLabel, 1, 37);
+        _wgcStatusLabel.Margin = new Padding(8, 4, 0, 0);
+        layout.Controls.Add(_wgcStatusLabel, 1, 41);
 
         _settingsAdvancedPanel = BuildSettingsAdvancedPanel();
         _settingsAdvancedPanel.Visible = false;
-        layout.Controls.Add(_settingsAdvancedPanel, 0, 38);
+        layout.Controls.Add(_settingsAdvancedPanel, 0, 42);
         layout.SetColumnSpan(_settingsAdvancedPanel, 2);
 
         _replayStudioHonestyLabel = CreateLabel(
@@ -1384,7 +1457,7 @@ public class MainForm : Form
         _replayStudioHonestyLabel.MaximumSize = new Size(420, 0);
         _replayStudioHonestyLabel.AutoSize = true;
         _replayStudioHonestyLabel.Visible = false;
-        layout.Controls.Add(_replayStudioHonestyLabel, 0, 39);
+        layout.Controls.Add(_replayStudioHonestyLabel, 0, 43);
         layout.SetColumnSpan(_replayStudioHonestyLabel, 2);
 
         card.Controls.Add(layout);
@@ -1488,7 +1561,7 @@ public class MainForm : Form
         layout.Controls.Add(_studioModeToggle, 0, 2);
         layout.Controls.Add(_studioTransitionBox, 1, 2);
 
-        var hotkeyLabel = CreateLabel("HOTKEYS", "muted", 8F, bold: true);
+        var hotkeyLabel = CreateLabel("Hotkeys", "muted", 8F, bold: true);
         hotkeyLabel.Margin = new Padding(0, 8, 0, 3);
         layout.Controls.Add(hotkeyLabel, 0, 3);
         layout.SetColumnSpan(hotkeyLabel, 2);
@@ -2061,11 +2134,8 @@ public class MainForm : Form
         var protocolLabel = OutputDestination.ProtocolLabel(destination);
         var editing = _platformBox.Enabled;
         _urlLabel.Text = recordOnly
-            ? "SERVER URL (NOT USED)"
-            : $"SERVER URL · {protocolLabel}";
-        _keyLabel.Text = protocol == OutputProtocol.Whip
-            ? "WHIP TOKEN (OPTIONAL, NOT SAVED)"
-            : "STREAM KEY (NOT SAVED)";
+            ? "Server URL (not used)"
+            : $"Server URL · {protocolLabel}";
         _urlBox.Enabled = editing && !recordOnly;
         _keyBox.Enabled = editing && !recordOnly;
         _destinationHonestyLabel.Visible = protocol is OutputProtocol.Srt or OutputProtocol.Whip;
@@ -2114,18 +2184,18 @@ public class MainForm : Form
         _alsoUrlBox.Visible = enabled;
         _alsoKeyLabel.Visible = enabled;
         _alsoKeyBox.Visible = enabled;
+        _saveAlsoStreamKeyToggle.Visible = enabled;
         _alsoLaneStatusLabel.Visible = enabled;
         _alsoUrlBox.Enabled = editing && enabled;
         _alsoKeyBox.Enabled = editing && enabled;
+        _saveAlsoStreamKeyToggle.Enabled = editing && enabled;
         if (enabled)
         {
             var protocol = OutputDestination.ProtocolLabel(also);
-            _alsoUrlLabel.Text = $"ALSO SERVER URL · {protocol}";
-            _alsoKeyLabel.Text = OutputDestination.ResolveProtocol(also) == OutputProtocol.Whip
-                ? "ALSO WHIP TOKEN (OPTIONAL, NOT SAVED)"
-                : "ALSO STREAM KEY (NOT SAVED)";
+            _alsoUrlLabel.Text = $"Also server URL · {protocol}";
         }
 
+        UpdateStreamKeyLabels();
         UpdateLaneStatusLabels();
     }
 
@@ -2264,8 +2334,7 @@ public class MainForm : Form
     {
         var card = CreateCardPanel();
         card.Name = "sessionCard";
-        // The workspace row is only ~24% of the window. Without scroll, Start/Stop
-        // clip at 1100×760 and 880×640.
+        // Short workspace column under the preview — AutoScroll keeps Go live reachable.
         card.AutoScroll = true;
         var layout = new TableLayoutPanel
         {
@@ -2273,41 +2342,31 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 7,
+            RowCount = 5,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        // All AutoSize so health, Start/Stop, and the step-down button scroll
-        // instead of being clipped by a percent row in the short session card.
-        for (var row = 0; row < 7; row++)
+        for (var row = 0; row < 5; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
 
-        var title = CreateLabel("SESSION", "heading", 9F, bold: true);
-        title.Margin = new Padding(0, 0, 0, 5);
+        var title = CreateLabel("Session", "heading", 11F, bold: true);
+        title.Name = "sessionSectionTitle";
+        title.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
+        title.AccessibleName = "Session";
         layout.Controls.Add(title, 0, 0);
 
-        _sessionBadge.Text = "SERVICE WIRED · KEY EPHEMERAL";
-        _sessionBadge.Name = "sessionBadgeLabel";
-        _sessionBadge.AutoSize = true;
-        _sessionBadge.UseMnemonic = false;
-        _sessionBadge.TabStop = false;
-        _sessionBadge.Tag = "accent";
-        _sessionBadge.Font = GetCachedFont(8F, bold: true);
-        _sessionBadge.Margin = new Padding(0, 0, 0, 5);
-        layout.Controls.Add(_sessionBadge, 0, 1);
-
-        _sessionStatus.Text = "Ready — enter a stream key to start.";
+        _sessionStatus.Text = "Ready — enter a stream key, pick your screen, then Go live.";
         _sessionStatus.Name = "sessionStatusLabel";
         _sessionStatus.Dock = DockStyle.Top;
         _sessionStatus.AutoSize = false;
-        _sessionStatus.Height = 48;
+        _sessionStatus.Height = 36;
         _sessionStatus.TextAlign = ContentAlignment.MiddleLeft;
-        _sessionStatus.Margin = new Padding(0, 0, 0, 6);
+        _sessionStatus.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
         _sessionStatus.AccessibleName = "Session status";
         _sessionStatus.AccessibleDescription = "Shows lifecycle state without echoing destinations or stream keys.";
-        layout.Controls.Add(_sessionStatus, 0, 2);
+        layout.Controls.Add(_sessionStatus, 0, 1);
 
         _healthStatus.Text = string.Empty;
         _healthStatus.Name = "healthStatusLabel";
@@ -2316,18 +2375,19 @@ public class MainForm : Form
         _healthStatus.TabStop = false;
         _healthStatus.Tag = "accent";
         _healthStatus.Font = GetCachedFont(8F, bold: true);
-        _healthStatus.Margin = new Padding(0, 0, 0, 4);
+        _healthStatus.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
         _healthStatus.AccessibleName = "Stream health";
         _healthStatus.AccessibleDescription = "Plain-words overload or dropped-frame warning while live.";
-        layout.Controls.Add(_healthStatus, 0, 3);
+        layout.Controls.Add(_healthStatus, 0, 2);
 
         var buttons = new FlowLayoutPanel
         {
+            Name = "sessionActionRow",
             Dock = DockStyle.Top,
             AutoSize = true,
             WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight,
-            Margin = new Padding(0, 0, 0, 4),
+            Margin = new Padding(0, AppTheme.SpaceXs, 0, AppTheme.SpaceXs),
             Padding = new Padding(0),
             Tag = "surface"
         };
@@ -2336,11 +2396,12 @@ public class MainForm : Form
         _startButton.Name = "startStreamButton";
         _startButton.Tag = "primary";
         _startButton.AutoSize = true;
-        _startButton.MinimumSize = new Size(142, 38);
-        _startButton.Margin = new Padding(0, 0, 8, 0);
+        _startButton.Font = GetCachedFont(10F, bold: true);
+        _startButton.MinimumSize = AppTheme.PrimaryButtonMinSize;
+        _startButton.Margin = new Padding(0, 0, AppTheme.SpaceSm, AppTheme.SpaceXs);
         _startButton.TabIndex = 0;
         _startButton.AccessibleName = "Go live";
-        _startButton.AccessibleDescription = "Validates inputs and starts publishing or local recording. Stream keys are never persisted.";
+        _startButton.AccessibleDescription = "Validates inputs and starts publishing or local recording. Stream keys stay masked.";
         _startButton.Click += async (_, _) => await StartStreamAsync();
 
         _saveACopyToggle = new CheckBox
@@ -2348,9 +2409,9 @@ public class MainForm : Form
             Name = "saveACopyCheckBox",
             Text = "Save a copy",
             AutoSize = true,
-            Margin = new Padding(0, 8, 8, 0),
+            Margin = new Padding(0, 10, AppTheme.SpaceSm, AppTheme.SpaceXs),
             Tag = "surface",
-            TabIndex = 1,
+            TabIndex = 2,
             AccessibleName = "Save a copy",
             AccessibleDescription = "Also write a local MP4 beside Go live, or record-only when destination is Record to this PC."
         };
@@ -2372,11 +2433,12 @@ public class MainForm : Form
 
         _stopButton.Text = "Stop";
         _stopButton.Name = "stopStreamButton";
-        _stopButton.Tag = "secondary";
+        _stopButton.Tag = "danger";
         _stopButton.AutoSize = true;
-        _stopButton.MinimumSize = new Size(82, 38);
+        _stopButton.Font = GetCachedFont(10F, bold: true);
+        _stopButton.MinimumSize = AppTheme.DangerButtonMinSize;
         _stopButton.Enabled = false;
-        _stopButton.Margin = new Padding(0, 0, 8, 0);
+        _stopButton.Margin = new Padding(0, 0, AppTheme.SpaceSm, AppTheme.SpaceXs);
         _stopButton.TabIndex = 1;
         _stopButton.AccessibleName = "Stop stream";
         _stopButton.AccessibleDescription = "Stops the stream service. Stop is idempotent.";
@@ -2386,11 +2448,11 @@ public class MainForm : Form
         _stepDownButton.Name = "stepDownVideoQualityButton";
         _stepDownButton.Tag = "secondary";
         _stepDownButton.AutoSize = true;
-        _stepDownButton.MinimumSize = new Size(160, 38);
+        _stepDownButton.MinimumSize = AppTheme.SecondaryButtonMinSize;
         _stepDownButton.Enabled = false;
         _stepDownButton.Visible = false;
-        _stepDownButton.Margin = new Padding(0);
-        _stepDownButton.TabIndex = 2;
+        _stepDownButton.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
+        _stepDownButton.TabIndex = 5;
         _stepDownButton.AccessibleName = "Lower video quality";
         _stepDownButton.AccessibleDescription =
             "One-click step down of Video quality after an overload warning. Never changes quality silently.";
@@ -2402,8 +2464,9 @@ public class MainForm : Form
             Name = "saveReplayButton",
             Tag = "secondary",
             AutoSize = true,
-            MinimumSize = new Size(110, 38),
-            Margin = new Padding(0, 0, 8, 0),
+            MinimumSize = AppTheme.SecondaryButtonMinSize,
+            Margin = new Padding(0, 0, AppTheme.SpaceSm, AppTheme.SpaceXs),
+            TabIndex = 3,
             AccessibleName = "Save Replay",
             AccessibleDescription = "Save the current replay buffer as a playable MP4."
         };
@@ -2415,34 +2478,34 @@ public class MainForm : Form
             Name = "studioTakeButton",
             Tag = "secondary",
             AutoSize = true,
-            MinimumSize = new Size(82, 38),
-            Margin = new Padding(0, 0, 8, 0),
+            MinimumSize = AppTheme.SecondaryButtonMinSize,
+            Margin = new Padding(0, 0, AppTheme.SpaceSm, AppTheme.SpaceXs),
+            TabIndex = 4,
             Visible = false,
             AccessibleName = "Take",
             AccessibleDescription = "Take the staged studio preview to program with a cut."
         };
         _studioTakeButton.Click += (_, _) => ExecuteStudioTake();
 
-        // Keep Go live and Stop adjacent so both stay reachable when the narrow
-        // session card wraps. Save a copy stays in the same button row/parent.
+        // Hierarchy: primary Go live + Stop first; Save a copy stays in the same parent for layout tests.
         buttons.Controls.Add(_startButton);
         buttons.Controls.Add(_stopButton);
         buttons.Controls.Add(_saveACopyToggle);
         buttons.Controls.Add(_saveReplayButton);
         buttons.Controls.Add(_studioTakeButton);
         buttons.Controls.Add(_stepDownButton);
-        layout.Controls.Add(buttons, 0, 4);
+        layout.Controls.Add(buttons, 0, 3);
 
-        _footerLabel.Text = "Non-secret preferences are saved; stream keys are never written to disk.";
+        _footerLabel.Text = "Preferences are saved. Stream keys stay off disk unless Save key for reuse is on.";
         _footerLabel.AutoSize = true;
         _footerLabel.Dock = DockStyle.Top;
-        _footerLabel.MaximumSize = new Size(220, 0);
+        _footerLabel.MaximumSize = new Size(240, 0);
         _footerLabel.UseMnemonic = false;
         _footerLabel.TabStop = false;
         _footerLabel.Tag = "muted";
         _footerLabel.Font = GetCachedFont(8F, bold: false);
-        _footerLabel.Margin = new Padding(0, 2, 0, 0);
-        layout.Controls.Add(_footerLabel, 0, 5);
+        _footerLabel.Margin = new Padding(0, AppTheme.SpaceXs, 0, 0);
+        layout.Controls.Add(_footerLabel, 0, 4);
 
         card.Controls.Add(layout);
         return card;
@@ -2451,21 +2514,27 @@ public class MainForm : Form
     private Control BuildActivityCard()
     {
         var card = CreateCardPanel();
-        card.Padding = new Padding(16, 12, 16, 12);
+        card.Name = "activityCard";
+        card.Padding = AppTheme.ActivityPadding;
 
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
+            ColumnCount = 2,
+            RowCount = 1,
             Tag = "surface"
         };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 78F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-        var title = CreateLabel("ACTIVITY", "heading", 8F, bold: true);
-        title.Margin = new Padding(0);
+        var title = CreateLabel("Activity", "heading", 9F, bold: true);
+        title.Name = "activitySectionTitle";
+        title.Dock = DockStyle.Fill;
+        title.AutoSize = false;
+        title.TextAlign = ContentAlignment.MiddleLeft;
+        title.Margin = new Padding(0, 0, AppTheme.SpaceSm, 0);
+        title.AccessibleName = "Activity";
 
         _activityLabel.Text = "No activity yet.";
         _activityLabel.Name = "activityLabel";
@@ -2474,18 +2543,51 @@ public class MainForm : Form
         _activityLabel.TextAlign = ContentAlignment.MiddleLeft;
         _activityLabel.Margin = new Padding(0);
         _activityLabel.Tag = "muted";
-        _activityLabel.Font = GetCachedFont(8F, bold: false);
+        _activityLabel.Font = GetCachedFont(9F, bold: false);
         _activityLabel.AccessibleName = "Activity area";
 
         layout.Controls.Add(title, 0, 0);
-        layout.Controls.Add(_activityLabel, 0, 1);
+        layout.Controls.Add(_activityLabel, 1, 0);
         card.Controls.Add(layout);
         return card;
     }
 
     private void LoadPreferencesIntoUi()
     {
-        var preferences = ConfigurationService.Load();
+        if (!ConfigurationService.TryLoad(out var preferences))
+        {
+            preferences = new StreamPreferences();
+            // Corrupt/unreadable prefs must not turn reuse off and wipe DPAPI blobs.
+            // Infer reuse from existing ciphertext; restore when possible.
+            InferSaveKeyFlagsFromStoredBlobs(preferences);
+            _activityLabel.Text =
+                "Could not read preferences; using defaults. Saved stream keys were kept.";
+            ApplyLoadedPreferencesToUi(preferences, restoreStreamKeys: true);
+            return;
+        }
+
+        ApplyLoadedPreferencesToUi(preferences, restoreStreamKeys: true);
+    }
+
+    /// <summary>
+    /// When <c>pulsecast.json</c> cannot be read, keep encrypted keys unless the user
+    /// later clears them or turns reuse off after preferences become writable again.
+    /// </summary>
+    private static void InferSaveKeyFlagsFromStoredBlobs(StreamPreferences preferences)
+    {
+        if (File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)))
+        {
+            preferences.SaveKeyForReuse = true;
+        }
+
+        if (File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Also)))
+        {
+            preferences.SaveAlsoKeyForReuse = true;
+        }
+    }
+
+    private void ApplyLoadedPreferencesToUi(StreamPreferences preferences, bool restoreStreamKeys)
+    {
         _urlBox.Text = string.IsNullOrWhiteSpace(preferences.ServerUrl)
             ? "rtmp://localhost/live"
             : preferences.ServerUrl;
@@ -2596,18 +2698,255 @@ public class MainForm : Form
         _tlsVerifyToggle.Checked = preferences.TlsVerify;
         _tlsCaBox.Text = preferences.TlsCaFilePath ?? string.Empty;
 
-        if (preferences.LastSavedUtc is { } saved)
+        if (restoreStreamKeys)
         {
-            _activityLabel.Text = $"Loaded non-secret preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
+            var restoreNotice = RestoreSavedStreamKeys(preferences);
+
+            if (!string.IsNullOrEmpty(restoreNotice))
+            {
+                _activityLabel.Text = restoreNotice;
+            }
+            else if (preferences.LastSavedUtc is { } saved)
+            {
+                _activityLabel.Text = $"Loaded preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
+            }
+        }
+    }
+
+    private string? RestoreSavedStreamKeys(StreamPreferences preferences)
+    {
+        string? restoreNotice = null;
+        _suppressStreamKeyPersist = true;
+        try
+        {
+            _saveStreamKeyToggle.Checked = preferences.SaveKeyForReuse;
+            _saveAlsoStreamKeyToggle.Checked = preferences.SaveAlsoKeyForReuse;
+            UpdateStreamKeyLabels();
+
+            if (preferences.SaveKeyForReuse)
+            {
+                restoreNotice = RestoreSavedStreamKey(StreamKeySlot.Primary, _keyBox) ?? restoreNotice;
+            }
+            else if (!StreamKeyStore.Delete(StreamKeySlot.Primary))
+            {
+                restoreNotice ??= "Could not clear the saved stream key.";
+            }
+
+            if (preferences.SaveAlsoKeyForReuse)
+            {
+                var alsoNotice = RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox);
+                restoreNotice ??= alsoNotice;
+            }
+            else if (!StreamKeyStore.Delete(StreamKeySlot.Also))
+            {
+                restoreNotice ??= "Could not clear the saved also-send-to key.";
+            }
+        }
+        finally
+        {
+            _suppressStreamKeyPersist = false;
+        }
+
+        return restoreNotice;
+    }
+
+    private string? RestoreSavedStreamKey(StreamKeySlot slot, TextBox box)
+    {
+        SetKeyRestoreUnresolved(slot, false);
+        var loaded = StreamKeyStore.TryLoad(slot);
+        if (loaded.Found)
+        {
+            box.Text = loaded.Key;
+            return null;
+        }
+
+        if (loaded.Unreadable)
+        {
+            box.Text = string.Empty;
+            if (File.Exists(StreamKeyStore.FilePath(slot)))
+            {
+                SetKeyRestoreUnresolved(slot, true);
+                return slot == StreamKeySlot.Also
+                    ? "Saved also-send-to key could not be read yet. It stays saved for the next try."
+                    : "Saved stream key could not be read yet. It stays saved for the next try.";
+            }
+
+            return slot == StreamKeySlot.Also
+                ? "Saved also-send-to key could not be restored. Enter it again."
+                : "Saved stream key could not be restored. Enter it again.";
+        }
+
+        return null;
+    }
+
+    private bool IsKeyRestoreUnresolved(StreamKeySlot slot)
+        => slot == StreamKeySlot.Also ? _alsoKeyRestoreUnresolved : _primaryKeyRestoreUnresolved;
+
+    private void SetKeyRestoreUnresolved(StreamKeySlot slot, bool unresolved)
+    {
+        if (slot == StreamKeySlot.Also)
+        {
+            _alsoKeyRestoreUnresolved = unresolved;
+        }
+        else
+        {
+            _primaryKeyRestoreUnresolved = unresolved;
+        }
+    }
+
+    private void OnSaveStreamKeyToggleChanged(StreamKeySlot slot)
+    {
+        if (_suppressStreamKeyPersist)
+        {
+            return;
+        }
+
+        if (!PersistSaveKeyPreferences())
+        {
+            _suppressStreamKeyPersist = true;
+            try
+            {
+                if (slot == StreamKeySlot.Also)
+                {
+                    _saveAlsoStreamKeyToggle.Checked = !_saveAlsoStreamKeyToggle.Checked;
+                }
+                else
+                {
+                    _saveStreamKeyToggle.Checked = !_saveStreamKeyToggle.Checked;
+                }
+
+                UpdateStreamKeyLabels();
+            }
+            finally
+            {
+                _suppressStreamKeyPersist = false;
+            }
+
+            RefreshValidation();
+            return;
+        }
+
+        UpdateStreamKeyLabels();
+        PersistSavedStreamKey(slot);
+        RefreshValidation();
+    }
+
+    private bool PersistSaveKeyPreferences()
+    {
+        try
+        {
+            if (!ConfigurationService.TryLoad(out var prefs))
+            {
+                _activityLabel.Text = "Could not save the Save key for reuse setting.";
+                return false;
+            }
+
+            prefs.SaveKeyForReuse = _saveStreamKeyToggle.Checked;
+            prefs.SaveAlsoKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
+            ConfigurationService.Save(prefs);
+            return true;
+        }
+        catch (Exception)
+        {
+            _activityLabel.Text = "Could not save the Save key for reuse setting.";
+            return false;
+        }
+    }
+
+    private void PersistSavedStreamKey(StreamKeySlot slot)
+    {
+        if (_suppressStreamKeyPersist)
+        {
+            return;
+        }
+
+        var enabled = slot == StreamKeySlot.Also
+            ? _saveAlsoStreamKeyToggle.Checked
+            : _saveStreamKeyToggle.Checked;
+        var key = slot == StreamKeySlot.Also ? _alsoKeyBox.Text : _keyBox.Text;
+
+        if (enabled && string.IsNullOrEmpty(key) && IsKeyRestoreUnresolved(slot))
+        {
+            return;
+        }
+
+        if (!enabled || string.IsNullOrEmpty(key))
+        {
+            SetKeyRestoreUnresolved(slot, false);
+            var also = slot == StreamKeySlot.Also;
+            if (!StreamKeyStore.Delete(slot))
+            {
+                _activityLabel.Text = also
+                    ? "Could not clear the saved also-send-to key."
+                    : "Could not clear the saved stream key.";
+            }
+
+            return;
+        }
+
+        if (!StreamKeyStore.TrySave(slot, key, out var error))
+        {
+            // Keep the previously saved ciphertext; a failed re-save must not wipe it.
+            _activityLabel.Text = string.IsNullOrWhiteSpace(error)
+                ? "Could not save the stream key encrypted. It stays in this session only."
+                : error;
+        }
+    }
+
+    private void UpdateStreamKeyLabels()
+    {
+        var destination = _platformBox?.SelectedItem?.ToString() ?? OutputDestination.LocalTest;
+        var primaryWhip = OutputDestination.ResolveProtocol(destination) == OutputProtocol.Whip;
+        if (_saveStreamKeyToggle is { Checked: true })
+        {
+            _keyLabel.Text = primaryWhip
+                ? "WHIP token (optional, reuse on)"
+                : "Stream key (reuse on)";
+        }
+        else
+        {
+            _keyLabel.Text = primaryWhip
+                ? "WHIP token (optional, not saved)"
+                : "Stream key (not saved)";
+        }
+
+        if (_alsoKeyLabel is null)
+        {
+            return;
+        }
+
+        var also = _alsoSendToBox?.SelectedItem?.ToString();
+        var whip = OutputDestination.ResolveProtocol(also) == OutputProtocol.Whip;
+        if (_saveAlsoStreamKeyToggle is { Checked: true })
+        {
+            _alsoKeyLabel.Text = whip
+                ? "Also WHIP token (optional, reuse on)"
+                : "Also stream key (reuse on)";
+        }
+        else
+        {
+            _alsoKeyLabel.Text = whip
+                ? "Also WHIP token (optional, not saved)"
+                : "Also stream key (not saved)";
         }
     }
 
     private void WireValidation()
     {
         _urlBox.TextChanged += (_, _) => RefreshValidation();
-        _keyBox.TextChanged += (_, _) => RefreshValidation();
+        _keyBox.TextChanged += (_, _) =>
+        {
+            SetKeyRestoreUnresolved(StreamKeySlot.Primary, false);
+            PersistSavedStreamKey(StreamKeySlot.Primary);
+            RefreshValidation();
+        };
         _alsoUrlBox.TextChanged += (_, _) => RefreshValidation();
-        _alsoKeyBox.TextChanged += (_, _) => RefreshValidation();
+        _alsoKeyBox.TextChanged += (_, _) =>
+        {
+            SetKeyRestoreUnresolved(StreamKeySlot.Also, false);
+            PersistSavedStreamKey(StreamKeySlot.Also);
+            RefreshValidation();
+        };
         _encoderBox.SelectedIndexChanged += (_, _) => RefreshValidation();
         _bitrateBox.ValueChanged += (_, _) => RefreshValidation();
         _recordPathBox.TextChanged += (_, _) => RefreshValidation();
@@ -3136,7 +3475,11 @@ public class MainForm : Form
                 var prefs = config.ToPreferences();
                 prefs.AdvancedSettingsVisible = _advancedToggle.Checked;
                 prefs.FirstRunCompleted = true;
+                prefs.SaveKeyForReuse = _saveStreamKeyToggle.Checked;
+                prefs.SaveAlsoKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
                 ConfigurationService.Save(prefs);
+                PersistSavedStreamKey(StreamKeySlot.Primary);
+                PersistSavedStreamKey(StreamKeySlot.Also);
             }
             catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
             {
@@ -3197,7 +3540,7 @@ public class MainForm : Form
         catch (Exception ex)
         {
             if (generation != _uiGeneration) return;
-            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, _keyBox.Text);
+            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, _keyBox.Text, _alsoKeyBox.Text);
         }
 
         if (generation != _uiGeneration) return;
@@ -3274,6 +3617,7 @@ public class MainForm : Form
             StreamStatus.Reconnecting => "Reconnecting…",
             _ => "Stopped"
         };
+        ApplyLiveBadge(status);
 
         var busy = status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting
                    || _streamService.Lanes.AnyBusy;
@@ -3317,6 +3661,8 @@ public class MainForm : Form
     {
         _urlBox.Enabled = enabled;
         _keyBox.Enabled = enabled;
+        _saveStreamKeyToggle.Enabled = enabled;
+        _saveAlsoStreamKeyToggle.Enabled = enabled && DualOutput.IsEnabled(_alsoSendToBox.SelectedItem?.ToString());
         _replayBufferToggle.Enabled = enabled;
         _virtualCameraToggle.Enabled = enabled;
         _studioModeToggle.Enabled = enabled;
@@ -3352,6 +3698,8 @@ public class MainForm : Form
         {
             _urlBox.Enabled = false;
             _keyBox.Enabled = false;
+            _saveStreamKeyToggle.Enabled = false;
+            _saveAlsoStreamKeyToggle.Enabled = false;
             _alsoUrlBox.Enabled = false;
             _alsoKeyBox.Enabled = false;
             _replaySecondsBox.Enabled = false;
@@ -3359,81 +3707,42 @@ public class MainForm : Form
         }
     }
 
+    private void ApplyLiveBadge(StreamStatus status)
+    {
+        _sessionBadge.Text = status switch
+        {
+            StreamStatus.Starting => "Starting",
+            StreamStatus.Running => "Live",
+            StreamStatus.Failed => "Failed",
+            StreamStatus.Reconnecting => "Reconnecting",
+            StreamStatus.Stopped => "Ready",
+            _ => "Ready"
+        };
+        _sessionBadge.Tag = status == StreamStatus.Running ? "live" : "accent";
+        if (_sessionBadge.Parent is not null)
+        {
+            ApplyThemeToControl(_sessionBadge, AppTheme.Current(_isLightTheme));
+        }
+    }
+
     private void ApplyTheme()
     {
-        var theme = _isLightTheme ? LightTheme : DarkTheme;
+        var theme = AppTheme.Current(_isLightTheme);
         BackColor = theme.Background;
         ForeColor = theme.Foreground;
-        ApplyThemeToControl(_root, theme);
+        AppTheme.ApplyToControl(_root, theme);
         _previewSurface?.ApplyTheme(theme.Preview, theme.Muted);
-        _layerInspector?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
-        _audioMixerStrip?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
+        _layerInspector?.ApplyTheme(theme);
+        _audioMixerStrip?.ApplyTheme(theme);
     }
 
     private static void ApplyThemeToControl(Control control, ThemeColors theme)
-    {
-        var role = control.Tag as string;
-
-        if (control is Label label)
-        {
-            label.BackColor = Color.Transparent;
-            label.ForeColor = role switch
-            {
-                "muted" => theme.Muted,
-                "accent" => theme.Accent,
-                _ => theme.Foreground
-            };
-        }
-        else if (control is Button button)
-        {
-            button.UseVisualStyleBackColor = false;
-            button.FlatStyle = FlatStyle.Flat;
-            button.FlatAppearance.BorderColor = theme.Border;
-            button.FlatAppearance.BorderSize = role == "primary" ? 0 : 1;
-            button.BackColor = role == "primary" ? theme.Accent : theme.Elevated;
-            button.ForeColor = role == "primary" ? theme.AccentText : theme.Foreground;
-        }
-        else if (control is TextBox textBox)
-        {
-            textBox.BackColor = theme.Input;
-            textBox.ForeColor = theme.Foreground;
-        }
-        else if (control is ComboBox comboBox)
-        {
-            comboBox.BackColor = theme.Input;
-            comboBox.ForeColor = theme.Foreground;
-        }
-        else if (control is NumericUpDown numericUpDown)
-        {
-            numericUpDown.BackColor = theme.Input;
-            numericUpDown.ForeColor = theme.Foreground;
-        }
-        else if (control is CheckBox checkBox)
-        {
-            checkBox.BackColor = Color.Transparent;
-            checkBox.ForeColor = theme.Foreground;
-        }
-        else if (control is Panel)
-        {
-            control.BackColor = role switch
-            {
-                "surface" => theme.Surface,
-                "elevated" => theme.Elevated,
-                "preview" => theme.Preview,
-                _ => theme.Background
-            };
-        }
-
-        foreach (Control child in control.Controls)
-        {
-            ApplyThemeToControl(child, theme);
-        }
-    }
+        => AppTheme.ApplyToControl(control, theme);
 
     private static Panel CreateCardPanel() => new()
     {
         Dock = DockStyle.Fill,
-        Padding = new Padding(18),
+        Padding = AppTheme.CardPadding,
         Tag = "surface",
         AccessibleRole = AccessibleRole.Grouping
     };
@@ -3457,20 +3766,8 @@ public class MainForm : Form
             return existing;
         }
 
-        var font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+        var font = new Font(AppTheme.FontFamily, size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
         _fontCache[key] = font;
         return font;
     }
-
-    private sealed record ThemeColors(
-        Color Background,
-        Color Surface,
-        Color Elevated,
-        Color Foreground,
-        Color Muted,
-        Color Accent,
-        Color AccentText,
-        Color Input,
-        Color Border,
-        Color Preview);
 }

@@ -112,26 +112,34 @@ public sealed class LayerInspectorPanel : Panel
         }
     }
 
-    public void ApplyTheme(Color surface, Color elevated, Color foreground, Color muted, Color input, Color border)
+    public void ApplyTheme(ThemeColors theme)
     {
-        BackColor = surface;
-        ForeColor = foreground;
-        _titleLabel.ForeColor = muted;
-        _honestyLabel.ForeColor = muted;
-        _opacityValue.ForeColor = muted;
-        foreach (Control c in new Control[] { _list, _addBox, _textBox, _cropLeft, _cropTop, _cropRight, _cropBottom })
-        {
-            c.BackColor = input;
-            c.ForeColor = foreground;
-        }
-
-        foreach (Button b in new[] { _addButton, _removeButton, _moveUpButton, _moveDownButton })
-        {
-            b.BackColor = elevated;
-            b.ForeColor = foreground;
-            b.FlatAppearance.BorderColor = border;
-        }
+        BackColor = theme.Surface;
+        ForeColor = theme.Foreground;
+        AppTheme.ApplyToControl(this, theme);
+        _titleLabel.ForeColor = theme.Foreground;
+        _honestyLabel.ForeColor = theme.Muted;
+        _opacityValue.ForeColor = theme.Muted;
+        AppTheme.StyleCheckBox(_visibleBox, theme);
+        AppTheme.StyleTrackBar(_opacityBar, theme);
     }
+
+    public void ApplyTheme(Color surface, Color elevated, Color foreground, Color muted, Color input, Color border)
+        => ApplyTheme(new ThemeColors(
+            Background: surface,
+            Surface: surface,
+            Elevated: elevated,
+            Foreground: foreground,
+            Muted: muted,
+            Accent: AppTheme.Dark.Accent,
+            AccentText: AppTheme.Dark.AccentText,
+            Input: input,
+            Border: border,
+            Preview: surface,
+            Danger: AppTheme.Dark.Danger,
+            DangerText: AppTheme.Dark.DangerText,
+            Live: AppTheme.Dark.Live,
+            LiveText: AppTheme.Dark.LiveText));
 
     private void BuildUi()
     {
@@ -152,11 +160,12 @@ public sealed class LayerInspectorPanel : Panel
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
 
-        _titleLabel.Text = "SOURCES";
+        _titleLabel.Text = "Sources";
         _titleLabel.Name = "layersTitleLabel";
         _titleLabel.Dock = DockStyle.Fill;
-        _titleLabel.Font = new Font(Font, FontStyle.Bold);
-        _titleLabel.Tag = "muted";
+        _titleLabel.Font = new Font(AppTheme.FontFamily, 11F, FontStyle.Bold, GraphicsUnit.Point);
+        _titleLabel.Tag = "heading";
+        _titleLabel.AccessibleName = "Sources";
 
         var addRow = new TableLayoutPanel
         {
