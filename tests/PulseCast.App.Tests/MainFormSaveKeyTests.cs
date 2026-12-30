@@ -272,15 +272,13 @@ public class MainFormSaveKeyTests : IDisposable
 
         RunSta(() =>
         {
-            using (var firstLaunch = CreateForm())
+            using (var firstLaunch = CreateForm(guideResult))
             {
                 Assert.Equal(secret, firstLaunch.Controls.Find("streamKeyTextBox", true)[0].Text);
                 Assert.Equal(alsoSecret, firstLaunch.Controls.Find("alsoStreamKeyTextBox", true)[0].Text);
 
-                // OnShownMaybeFirstRun sends both DialogResult.OK (finish) and
-                // DialogResult.Cancel (skip) through this exact persistence call.
-                Assert.True(guideResult is DialogResult.OK or DialogResult.Cancel);
-                ConfigurationService.MarkFirstRunCompleted();
+                // CreateForm closed the real guide with OK (finish) or Cancel
+                // (skip), so OnShownMaybeFirstRun has already run its normal path.
                 Assert.Equal(unreadablePreferences, File.ReadAllText(ConfigurationService.ConfigFilePath));
                 Assert.True(File.Exists(primaryPath));
                 Assert.True(File.Exists(alsoPath));
@@ -341,18 +339,42 @@ public class MainFormSaveKeyTests : IDisposable
             => new WindowsDpapiSecretProtector().Unprotect(protectedBytes);
     }
 
-    private static MainForm CreateForm()
+    private static MainForm CreateForm(DialogResult? guideResult = null)
     {
         Application.EnableVisualStyles();
         var form = new MainForm
         {
-            SuppressFirstRunGuide = true,
+            SuppressFirstRunGuide = guideResult is null,
             StartPosition = FormStartPosition.Manual,
             Location = new Point(-4000, -4000)
         };
+        var guideSeen = guideResult is null;
+        using var guideTimer = new System.Windows.Forms.Timer { Interval = 25 };
+        guideTimer.Tick += (_, _) =>
+        {
+            if (guideResult is not { } result
+                || Application.OpenForms.OfType<FirstRunGuideForm>().FirstOrDefault() is not { } guide)
+            {
+                return;
+            }
+
+            guideSeen = true;
+            guideTimer.Stop();
+            // Closing directly avoids requesting the Windows capture picker while
+            // still exercising the production DialogResult OK/Cancel handler.
+            guide.DialogResult = result;
+            guide.Close();
+        };
+        if (guideResult is not null)
+        {
+            guideTimer.Start();
+        }
+
         form.Show();
+        guideTimer.Stop();
         form.PerformLayout();
         Application.DoEvents();
+        Assert.True(guideSeen, "The first-run guide was not shown.");
         return form;
     }
 

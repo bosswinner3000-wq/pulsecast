@@ -155,7 +155,9 @@ public static class ConfigurationService
             HotkeySaveReplay = string.IsNullOrWhiteSpace(preferences.HotkeySaveReplay)
                 ? "F11"
                 : preferences.HotkeySaveReplay.Trim(),
-            HotkeyTake = string.IsNullOrWhiteSpace(preferences.HotkeyTake) ? "F6" : preferences.HotkeyTake.Trim(),
+            HotkeyTake = string.IsNullOrWhiteSpace(preferences.HotkeyTake)
+                ? "F6"
+                : preferences.HotkeyTake.Trim(),
             LastSavedUtc = DateTime.UtcNow
         };
 
