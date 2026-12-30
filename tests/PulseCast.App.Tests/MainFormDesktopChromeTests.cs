@@ -26,7 +26,9 @@ public class MainFormDesktopChromeTests
             Assert.Equal("Sources", form.Controls.Find("layersTitleLabel", true)[0].Text);
             Assert.Equal("Session", form.Controls.Find("sessionSectionTitle", true)[0].Text);
             Assert.Equal("Preview", form.Controls.Find("previewSectionTitle", true)[0].Text);
+            Assert.Equal("Layouts", form.Controls.Find("layoutsSectionTitle", true)[0].Text);
             Assert.Equal("Audio", form.Controls.Find("audioSectionTitle", true)[0].Text);
+            Assert.Equal("Mixer", form.Controls.Find("audioMixerTitleLabel", true)[0].Text);
             Assert.Equal("Advanced", form.Controls.Find("advancedSectionTitle", true)[0].Text);
             Assert.Equal("Destination", form.Controls.Find("destinationLabel", true)[0].Text);
 
@@ -44,6 +46,22 @@ public class MainFormDesktopChromeTests
             var previewHint = form.Controls.Find("previewAvailabilityLabel", true)[0];
             Assert.Contains("what goes live", previewHint.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("WYSIWYG", previewHint.Text, StringComparison.OrdinalIgnoreCase);
+
+            var destination = Assert.IsType<ComboBox>(form.Controls.Find("destinationComboBox", true)[0]);
+            Assert.Equal(PulseCast.App.UI.AppTheme.Dark.Input, destination.BackColor);
+            Assert.Equal(PulseCast.App.UI.AppTheme.Dark.Accent, start.BackColor);
+            Assert.Equal(PulseCast.App.UI.AppTheme.Dark.Danger, stop.BackColor);
+
+            var opacity = Assert.IsType<TrackBar>(form.Controls.Find("layerOpacityTrackBar", true)[0]);
+            Assert.Equal(PulseCast.App.UI.AppTheme.Dark.Surface, opacity.BackColor);
+            var micLevel = Assert.IsType<TrackBar>(form.Controls.Find("micMixerLevelBar", true)[0]);
+            Assert.Equal(PulseCast.App.UI.AppTheme.Dark.Surface, micLevel.BackColor);
+
+            var themeButton = Assert.IsType<Button>(form.Controls.Find("themeButton", true)[0]);
+            themeButton.PerformClick();
+            Application.DoEvents();
+            Assert.Equal(PulseCast.App.UI.AppTheme.Light.Input, destination.BackColor);
+            Assert.Equal(PulseCast.App.UI.AppTheme.Light.Accent, start.BackColor);
         });
     }
 

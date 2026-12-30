@@ -51,6 +51,9 @@ public class MainFormResizeHardeningTests
             Assert.True(
                 preview!.Height > workspace!.Height,
                 $"Preview must still dominate at {width}x{height}: preview={preview.Height}, workspace={workspace.Height}");
+
+            var layoutBox = Assert.IsType<ComboBox>(form.Controls.Find("layoutComboBox", true)[0]);
+            Assert.True(layoutBox.Visible && layoutBox.Width > 0, $"Layout switcher missing at {width}x{height}");
         });
     }
 
@@ -63,7 +66,12 @@ public class MainFormResizeHardeningTests
             var card = Assert.IsType<Panel>(form.Controls.Find("activityCard", true)[0]);
             var title = form.Controls.Find("activitySectionTitle", true)[0];
             var activity = form.Controls.Find("activityLabel", true)[0];
-            Assert.Same(title.Parent, activity.Parent);
+            var strip = Assert.IsType<TableLayoutPanel>(title.Parent);
+            Assert.Same(strip, activity.Parent);
+            Assert.Equal(0, strip.GetColumn(title));
+            Assert.Equal(0, strip.GetRow(title));
+            Assert.Equal(1, strip.GetColumn(activity));
+            Assert.Equal(0, strip.GetRow(activity));
             Assert.True(card.Padding.Top <= 12);
             Assert.True(card.Height < form.ClientSize.Height * 0.20);
         });

@@ -137,5 +137,97 @@ public static class AppTheme
         {
             textBox.BorderStyle = BorderStyle.FixedSingle;
         }
+        else if (control is ComboBox comboBox)
+        {
+            comboBox.FlatStyle = FlatStyle.Flat;
+        }
+    }
+
+    public static void StyleCheckBox(CheckBox checkBox, ThemeColors theme)
+    {
+        checkBox.BackColor = Color.Transparent;
+        checkBox.ForeColor = checkBox.Tag as string == "muted" ? theme.Muted : theme.Foreground;
+    }
+
+    public static void StyleTrackBar(TrackBar trackBar, ThemeColors theme)
+    {
+        trackBar.BackColor = theme.Surface;
+        trackBar.ForeColor = theme.Foreground;
+    }
+
+    public static void StyleMeter(ProgressBar meter, ThemeColors theme)
+    {
+        meter.BackColor = theme.Elevated;
+        meter.ForeColor = theme.Accent;
+    }
+
+    public static void ApplyForm(Form form, ThemeColors theme)
+    {
+        form.BackColor = theme.Background;
+        form.ForeColor = theme.Foreground;
+        foreach (Control child in form.Controls)
+        {
+            ApplyToControl(child, theme);
+        }
+    }
+
+    public static void ApplyToControl(Control control, ThemeColors theme)
+    {
+        var role = control.Tag as string;
+
+        if (control is Label label)
+        {
+            if (role == "live")
+            {
+                label.BackColor = theme.Live;
+                label.ForeColor = theme.LiveText;
+                label.Padding = new Padding(SpaceSm, SpaceXs, SpaceSm, SpaceXs);
+            }
+            else
+            {
+                label.BackColor = Color.Transparent;
+                label.ForeColor = role switch
+                {
+                    "muted" => theme.Muted,
+                    "accent" => theme.Accent,
+                    _ => theme.Foreground
+                };
+            }
+        }
+        else if (control is Button button)
+        {
+            StyleButton(button, theme, role ?? "secondary");
+        }
+        else if (control is TextBox or ComboBox or NumericUpDown or ListBox)
+        {
+            StyleInput(control, theme);
+        }
+        else if (control is CheckBox checkBox)
+        {
+            StyleCheckBox(checkBox, theme);
+        }
+        else if (control is TrackBar trackBar)
+        {
+            StyleTrackBar(trackBar, theme);
+        }
+        else if (control is ProgressBar meter)
+        {
+            StyleMeter(meter, theme);
+        }
+        else if (control is Panel)
+        {
+            control.BackColor = role switch
+            {
+                "surface" => theme.Surface,
+                "elevated" => theme.Elevated,
+                "preview" => theme.Preview,
+                _ => theme.Background
+            };
+        }
+
+        foreach (Control child in control.Controls)
+        {
+            ApplyToControl(child, theme);
+        }
     }
 }

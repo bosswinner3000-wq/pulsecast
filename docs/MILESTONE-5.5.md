@@ -21,6 +21,7 @@ Make the desktop app and PulseCast Remote professional, consistent, and easy to 
 - **Desktop overhaul increment 1:** shared `AppTheme` design system; preview-first shell; Output / Sources / Session grouping; live status badge; danger Stop; layout/a11y unit tests
 - **Desktop overhaul increment 2:** Audio / Advanced bands in Output card; title-case labels; first-run guide on AppTheme
 - **Desktop overhaul increment 3:** Go-live rail hierarchy; dense activity strip; short-window resize hardening (880×640 / 1280×720); AppTheme applied across inspector/mixer/buttons/inputs; title-case remaining labels
+- **Desktop overhaul finish:** activity strip column fix; visible Layouts grouping; AppTheme on checkboxes/trackbars/meters and the first-run dialog
 - Docs: this file, `docs/PROGRESS.md`, `docs/ARCHITECTURE.md`
 
 ## Still deferred

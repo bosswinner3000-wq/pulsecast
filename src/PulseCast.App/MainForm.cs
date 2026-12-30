@@ -278,7 +278,7 @@ public class MainForm : Form
                 return;
             }
 
-            using var guide = new FirstRunGuideForm();
+            using var guide = new FirstRunGuideForm(_isLightTheme);
             var result = guide.ShowDialog(this);
             if (guide.RequestPickScreen)
             {
@@ -612,12 +612,13 @@ public class MainForm : Form
         var header = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 4,
+            ColumnCount = 5,
             RowCount = 1,
             Margin = new Padding(0),
             Tag = "surface"
         };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 62F));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180F));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -629,6 +630,14 @@ public class MainForm : Form
         sectionTitle.TextAlign = ContentAlignment.MiddleLeft;
         sectionTitle.Margin = new Padding(0);
         sectionTitle.AccessibleName = "Preview";
+
+        var layoutsTitle = CreateLabel("Layouts", "heading", 9F, bold: true);
+        layoutsTitle.Name = "layoutsSectionTitle";
+        layoutsTitle.Dock = DockStyle.Fill;
+        layoutsTitle.AutoSize = false;
+        layoutsTitle.TextAlign = ContentAlignment.MiddleLeft;
+        layoutsTitle.Margin = new Padding(0);
+        layoutsTitle.AccessibleName = "Layouts";
 
         _layoutBox = new ComboBox
         {
@@ -672,9 +681,10 @@ public class MainForm : Form
         availability.Margin = new Padding(0);
 
         header.Controls.Add(sectionTitle, 0, 0);
-        header.Controls.Add(_layoutBox, 1, 0);
-        header.Controls.Add(_verticalToggle, 2, 0);
-        header.Controls.Add(availability, 3, 0);
+        header.Controls.Add(layoutsTitle, 1, 0);
+        header.Controls.Add(_layoutBox, 2, 0);
+        header.Controls.Add(_verticalToggle, 3, 0);
+        header.Controls.Add(availability, 4, 0);
 
         var previewStack = new TableLayoutPanel
         {
@@ -2537,7 +2547,7 @@ public class MainForm : Form
         _activityLabel.AccessibleName = "Activity area";
 
         layout.Controls.Add(title, 0, 0);
-        layout.Controls.Add(_activityLabel, 0, 1);
+        layout.Controls.Add(_activityLabel, 1, 0);
         card.Controls.Add(layout);
         return card;
     }
@@ -3700,76 +3710,14 @@ public class MainForm : Form
         var theme = AppTheme.Current(_isLightTheme);
         BackColor = theme.Background;
         ForeColor = theme.Foreground;
-        ApplyThemeToControl(_root, theme);
+        AppTheme.ApplyToControl(_root, theme);
         _previewSurface?.ApplyTheme(theme.Preview, theme.Muted);
         _layerInspector?.ApplyTheme(theme);
-        _audioMixerStrip?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
+        _audioMixerStrip?.ApplyTheme(theme);
     }
 
     private static void ApplyThemeToControl(Control control, ThemeColors theme)
-    {
-        var role = control.Tag as string;
-
-        if (control is Label label)
-        {
-            if (role == "live")
-            {
-                label.BackColor = theme.Live;
-                label.ForeColor = theme.LiveText;
-                label.Padding = new Padding(AppTheme.SpaceSm, AppTheme.SpaceXs, AppTheme.SpaceSm, AppTheme.SpaceXs);
-            }
-            else
-            {
-                label.BackColor = Color.Transparent;
-                label.ForeColor = role switch
-                {
-                    "muted" => theme.Muted,
-                    "accent" => theme.Accent,
-                    _ => theme.Foreground
-                };
-            }
-        }
-        else if (control is Button button)
-        {
-            AppTheme.StyleButton(button, theme, role ?? "secondary");
-        }
-        else if (control is TextBox textBox)
-        {
-            AppTheme.StyleInput(textBox, theme);
-        }
-        else if (control is ComboBox comboBox)
-        {
-            AppTheme.StyleInput(comboBox, theme);
-        }
-        else if (control is NumericUpDown numericUpDown)
-        {
-            AppTheme.StyleInput(numericUpDown, theme);
-        }
-        else if (control is ListBox listBox)
-        {
-            AppTheme.StyleInput(listBox, theme);
-        }
-        else if (control is CheckBox checkBox)
-        {
-            checkBox.BackColor = Color.Transparent;
-            checkBox.ForeColor = theme.Foreground;
-        }
-        else if (control is Panel)
-        {
-            control.BackColor = role switch
-            {
-                "surface" => theme.Surface,
-                "elevated" => theme.Elevated,
-                "preview" => theme.Preview,
-                _ => theme.Background
-            };
-        }
-
-        foreach (Control child in control.Controls)
-        {
-            ApplyThemeToControl(child, theme);
-        }
-    }
+        => AppTheme.ApplyToControl(control, theme);
 
     private static Panel CreateCardPanel() => new()
     {

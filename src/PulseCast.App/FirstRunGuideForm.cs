@@ -27,6 +27,11 @@ public sealed class FirstRunGuideForm : Form
     public bool Completed { get; private set; }
 
     public FirstRunGuideForm()
+        : this(lightTheme: false)
+    {
+    }
+
+    public FirstRunGuideForm(bool lightTheme)
     {
         Text = "PulseCast — first run";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -36,8 +41,6 @@ public sealed class FirstRunGuideForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(520, 360);
         MinimumSize = new Size(480, 340);
-        BackColor = AppTheme.Dark.Background;
-        ForeColor = AppTheme.Dark.Foreground;
         Font = new Font(AppTheme.FontFamily, 9F, FontStyle.Regular, GraphicsUnit.Point);
         KeyPreview = true;
 
@@ -45,13 +48,13 @@ public sealed class FirstRunGuideForm : Form
         _stepLabel.Location = new Point(24, 20);
         _stepLabel.Size = new Size(470, 28);
         _stepLabel.Font = new Font(AppTheme.FontFamily, 11F, FontStyle.Bold, GraphicsUnit.Point);
-        _stepLabel.ForeColor = AppTheme.Dark.Accent;
+        _stepLabel.Tag = "accent";
         // Leave AccessibleName unset so screen readers hear the live step title Text.
 
         _bodyLabel.AutoSize = false;
         _bodyLabel.Location = new Point(24, 56);
         _bodyLabel.Size = new Size(470, 88);
-        _bodyLabel.ForeColor = AppTheme.Dark.Muted;
+        _bodyLabel.Tag = "muted";
         // Leave AccessibleName unset so screen readers hear the live instructions Text.
 
         _micBox.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -59,8 +62,7 @@ public sealed class FirstRunGuideForm : Form
         _micBox.Size = new Size(470, 28);
         _micBox.Visible = false;
         _micBox.FlatStyle = FlatStyle.Flat;
-        _micBox.BackColor = AppTheme.Dark.Input;
-        _micBox.ForeColor = AppTheme.Dark.Foreground;
+        _micBox.Tag = "input";
         _micBox.AccessibleName = "Microphone";
         _micBox.TabIndex = 0;
         PopulateMics();
@@ -70,30 +72,26 @@ public sealed class FirstRunGuideForm : Form
         _platformBox.Size = new Size(470, 28);
         _platformBox.Visible = false;
         _platformBox.FlatStyle = FlatStyle.Flat;
-        _platformBox.BackColor = AppTheme.Dark.Input;
-        _platformBox.ForeColor = AppTheme.Dark.Foreground;
+        _platformBox.Tag = "input";
         _platformBox.AccessibleName = "Destination";
         _platformBox.TabIndex = 0;
         _platformBox.Items.AddRange(StreamingPlatform.All.Cast<object>().ToArray());
         _platformBox.SelectedItem = StreamingPlatform.LocalTest;
 
         _primaryButton.Text = "Next";
-        _primaryButton.Location = new Point(280, 300);
-        _primaryButton.Size = new Size(100, 36);
-        _primaryButton.FlatStyle = FlatStyle.Flat;
-        _primaryButton.BackColor = AppTheme.Dark.Accent;
-        _primaryButton.ForeColor = AppTheme.Dark.AccentText;
-        _primaryButton.FlatAppearance.BorderSize = 0;
+        _primaryButton.Location = new Point(328, 292);
+        _primaryButton.Size = AppTheme.PrimaryButtonMinSize;
+        _primaryButton.MinimumSize = AppTheme.PrimaryButtonMinSize;
+        _primaryButton.Tag = "primary";
         _primaryButton.AccessibleName = "Continue first-run setup";
         _primaryButton.TabIndex = 1;
         _primaryButton.Click += (_, _) => OnPrimary();
 
         _skipButton.Text = "Skip guide";
-        _skipButton.Location = new Point(160, 300);
-        _skipButton.Size = new Size(100, 36);
-        _skipButton.FlatStyle = FlatStyle.Flat;
-        _skipButton.BackColor = AppTheme.Dark.Elevated;
-        _skipButton.ForeColor = AppTheme.Dark.Foreground;
+        _skipButton.Location = new Point(208, 300);
+        _skipButton.Size = new Size(110, 36);
+        _skipButton.MinimumSize = AppTheme.SecondaryButtonMinSize;
+        _skipButton.Tag = "secondary";
         _skipButton.AccessibleName = "Skip first-run guide";
         _skipButton.TabIndex = 2;
         _skipButton.Click += (_, _) =>
@@ -111,6 +109,7 @@ public sealed class FirstRunGuideForm : Form
         Controls.Add(_primaryButton);
         AcceptButton = _primaryButton;
         CancelButton = _skipButton;
+        AppTheme.ApplyForm(this, AppTheme.Current(lightTheme));
         ShowStep(0);
     }
 

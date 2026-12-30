@@ -116,19 +116,12 @@ public sealed class LayerInspectorPanel : Panel
     {
         BackColor = theme.Surface;
         ForeColor = theme.Foreground;
+        AppTheme.ApplyToControl(this, theme);
         _titleLabel.ForeColor = theme.Foreground;
         _honestyLabel.ForeColor = theme.Muted;
         _opacityValue.ForeColor = theme.Muted;
-        _visibleBox.ForeColor = theme.Foreground;
-        foreach (Control c in new Control[] { _list, _addBox, _textBox, _cropLeft, _cropTop, _cropRight, _cropBottom })
-        {
-            AppTheme.StyleInput(c, theme);
-        }
-
-        foreach (Button b in new[] { _addButton, _removeButton, _moveUpButton, _moveDownButton })
-        {
-            AppTheme.StyleButton(b, theme, "secondary");
-        }
+        AppTheme.StyleCheckBox(_visibleBox, theme);
+        AppTheme.StyleTrackBar(_opacityBar, theme);
     }
 
     public void ApplyTheme(Color surface, Color elevated, Color foreground, Color muted, Color input, Color border)
