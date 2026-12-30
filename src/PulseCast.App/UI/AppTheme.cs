@@ -53,7 +53,7 @@ public static class AppTheme
         Accent: Color.FromArgb(51, 211, 192),
         AccentText: Color.FromArgb(8, 34, 35),
         Input: Color.FromArgb(15, 23, 30),
-        Border: Color.FromArgb(54, 71, 83),
+        Border: Color.FromArgb(100, 120, 130),
         Preview: Color.FromArgb(11, 17, 22),
         Danger: Color.FromArgb(176, 66, 66),
         DangerText: Color.FromArgb(255, 245, 245),
@@ -66,14 +66,15 @@ public static class AppTheme
         Elevated: Color.FromArgb(232, 240, 242),
         Foreground: Color.FromArgb(22, 39, 45),
         Muted: Color.FromArgb(87, 107, 116),
-        Accent: Color.FromArgb(0, 126, 119),
+        // Deep enough for ≥4.5:1 on Elevated (health / accent labels at 8pt bold).
+        Accent: Color.FromArgb(0, 110, 104),
         AccentText: Color.FromArgb(255, 255, 255),
         Input: Color.FromArgb(248, 251, 251),
-        Border: Color.FromArgb(205, 219, 222),
+        Border: Color.FromArgb(120, 135, 140),
         Preview: Color.FromArgb(232, 239, 241),
         Danger: Color.FromArgb(168, 45, 45),
         DangerText: Color.FromArgb(255, 255, 255),
-        Live: Color.FromArgb(0, 126, 119),
+        Live: Color.FromArgb(0, 110, 104),
         LiveText: Color.FromArgb(255, 255, 255));
 
     public static ThemeColors Current(bool light) => light ? Light : Dark;
@@ -107,6 +108,10 @@ public static class AppTheme
         => ContrastRatio(foreground, background) >= 4.5;
 
     public static bool MeetsAaLargeText(Color foreground, Color background)
+        => ContrastRatio(foreground, background) >= 3.0;
+
+    /// <summary>WCAG 2.x non-text contrast for UI components (borders, icons).</summary>
+    public static bool MeetsNonTextContrast(Color foreground, Color background)
         => ContrastRatio(foreground, background) >= 3.0;
 
     public static void StyleButton(Button button, ThemeColors theme, string role)

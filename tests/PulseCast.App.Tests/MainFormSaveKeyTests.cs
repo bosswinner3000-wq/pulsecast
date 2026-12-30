@@ -209,6 +209,87 @@ public class MainFormSaveKeyTests : IDisposable
         });
     }
 
+    [Fact]
+    public void UnreadablePreferences_KeepSavedEncryptedKey_AcrossPersist()
+    {
+        const string secret = "keep-after-corrupt-prefs";
+        ConfigurationService.Save(new PulseCast.App.Models.StreamPreferences
+        {
+            FirstRunCompleted = true,
+            SaveKeyForReuse = true
+        });
+        Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Primary, secret, out _));
+        var path = StreamKeyStore.FilePath(StreamKeySlot.Primary);
+        Assert.True(File.Exists(path));
+        File.WriteAllText(ConfigurationService.ConfigFilePath, "{ not-json");
+
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            var save = (CheckBox)form.Controls.Find("saveStreamKeyCheckBox", true)[0];
+            var key = (TextBox)form.Controls.Find("streamKeyTextBox", true)[0];
+            var activity = form.Controls.Find("activityLabel", true)[0];
+            Assert.True(save.Checked);
+            Assert.Equal(secret, key.Text);
+            Assert.Contains("Saved stream keys were kept", activity.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.True(File.Exists(path));
+
+            // Editing the key box used to call PersistSavedStreamKey and wipe the blob
+            // when reuse defaults were off after a failed preferences load.
+            key.Text = secret + "-edit";
+            Application.DoEvents();
+            Assert.True(File.Exists(path));
+
+            StreamKeyStore.Protector = new WindowsDpapiSecretProtector();
+            var loaded = StreamKeyStore.TryLoad(StreamKeySlot.Primary);
+            Assert.True(loaded.Found);
+            Assert.True(
+                loaded.Key == secret || loaded.Key == secret + "-edit",
+                "Encrypted key blob must survive the unreadable-preferences path.");
+        });
+    }
+
+    [Fact]
+    public void FailedReSave_PreservesPreviouslySavedEncryptedKey()
+    {
+        const string secret = "keep-after-failed-resave";
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            var save = (CheckBox)form.Controls.Find("saveStreamKeyCheckBox", true)[0];
+            var key = (TextBox)form.Controls.Find("streamKeyTextBox", true)[0];
+            key.Text = secret;
+            save.Checked = true;
+            Application.DoEvents();
+
+            var path = StreamKeyStore.FilePath(StreamKeySlot.Primary);
+            Assert.True(File.Exists(path));
+            var previousBlob = File.ReadAllBytes(path);
+
+            StreamKeyStore.Protector = new FailingProtectProtector();
+            key.Text = secret + "-next";
+            Application.DoEvents();
+
+            Assert.True(File.Exists(path));
+            Assert.Equal(previousBlob, File.ReadAllBytes(path));
+
+            StreamKeyStore.Protector = new WindowsDpapiSecretProtector();
+            var loaded = StreamKeyStore.TryLoad(StreamKeySlot.Primary);
+            Assert.True(loaded.Found);
+            Assert.Equal(secret, loaded.Key);
+            Assert.DoesNotContain(secret, form.Controls.Find("activityLabel", true)[0].Text, StringComparison.Ordinal);
+        });
+    }
+
+    private sealed class FailingProtectProtector : ISecretProtector
+    {
+        public byte[] Protect(byte[] plaintext)
+            => throw new InvalidOperationException("protect failed");
+
+        public byte[] Unprotect(byte[] protectedBytes)
+            => new WindowsDpapiSecretProtector().Unprotect(protectedBytes);
+    }
+
     private static MainForm CreateForm()
     {
         Application.EnableVisualStyles();

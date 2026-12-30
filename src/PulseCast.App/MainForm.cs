@@ -2557,13 +2557,33 @@ public class MainForm : Form
         if (!ConfigurationService.TryLoad(out var preferences))
         {
             preferences = new StreamPreferences();
+            // Corrupt/unreadable prefs must not turn reuse off and wipe DPAPI blobs.
+            // Infer reuse from existing ciphertext; restore when possible.
+            InferSaveKeyFlagsFromStoredBlobs(preferences);
             _activityLabel.Text =
                 "Could not read preferences; using defaults. Saved stream keys were kept.";
-            ApplyLoadedPreferencesToUi(preferences, restoreStreamKeys: false);
+            ApplyLoadedPreferencesToUi(preferences, restoreStreamKeys: true);
             return;
         }
 
         ApplyLoadedPreferencesToUi(preferences, restoreStreamKeys: true);
+    }
+
+    /// <summary>
+    /// When <c>pulsecast.json</c> cannot be read, keep encrypted keys unless the user
+    /// later clears them or turns reuse off after preferences become writable again.
+    /// </summary>
+    private static void InferSaveKeyFlagsFromStoredBlobs(StreamPreferences preferences)
+    {
+        if (File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)))
+        {
+            preferences.SaveKeyForReuse = true;
+        }
+
+        if (File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Also)))
+        {
+            preferences.SaveAlsoKeyForReuse = true;
+        }
     }
 
     private void ApplyLoadedPreferencesToUi(StreamPreferences preferences, bool restoreStreamKeys)
@@ -2866,7 +2886,7 @@ public class MainForm : Form
 
         if (!StreamKeyStore.TrySave(slot, key, out var error))
         {
-            StreamKeyStore.Delete(slot);
+            // Keep the previously saved ciphertext; a failed re-save must not wipe it.
             _activityLabel.Text = string.IsNullOrWhiteSpace(error)
                 ? "Could not save the stream key encrypted. It stays in this session only."
                 : error;
