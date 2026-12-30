@@ -17,30 +17,6 @@ namespace PulseCast.App;
 
 public class MainForm : Form
 {
-    private static readonly ThemeColors DarkTheme = new(
-        Background: Color.FromArgb(17, 24, 31),
-        Surface: Color.FromArgb(25, 35, 44),
-        Elevated: Color.FromArgb(33, 46, 57),
-        Foreground: Color.FromArgb(235, 242, 246),
-        Muted: Color.FromArgb(157, 174, 185),
-        Accent: Color.FromArgb(51, 211, 192),
-        AccentText: Color.FromArgb(8, 34, 35),
-        Input: Color.FromArgb(15, 23, 30),
-        Border: Color.FromArgb(54, 71, 83),
-        Preview: Color.FromArgb(11, 17, 22));
-
-    private static readonly ThemeColors LightTheme = new(
-        Background: Color.FromArgb(241, 246, 247),
-        Surface: Color.FromArgb(255, 255, 255),
-        Elevated: Color.FromArgb(232, 240, 242),
-        Foreground: Color.FromArgb(22, 39, 45),
-        Muted: Color.FromArgb(87, 107, 116),
-        Accent: Color.FromArgb(0, 126, 119),
-        AccentText: Color.FromArgb(255, 255, 255),
-        Input: Color.FromArgb(248, 251, 251),
-        Border: Color.FromArgb(205, 219, 222),
-        Preview: Color.FromArgb(232, 239, 241));
-
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
     private readonly StreamService _streamService;
     private bool _phoneLayersExplicitlyUnbound;
@@ -164,22 +140,22 @@ public class MainForm : Form
         Font = GetCachedFont(9F, bold: false);
         DoubleBuffered = true;
         KeyPreview = true;
-        BackColor = DarkTheme.Background;
-        ForeColor = DarkTheme.Foreground;
-        ClampInitialSizeToWorkingArea(new Size(1100, 760));
+        BackColor = AppTheme.Dark.Background;
+        ForeColor = AppTheme.Dark.Foreground;
+        ClampInitialSizeToWorkingArea(new Size(1180, 780));
 
         _root.Dock = DockStyle.Fill;
-        _root.BackColor = DarkTheme.Background;
-        _root.Padding = new Padding(22);
+        _root.BackColor = AppTheme.Dark.Background;
+        _root.Padding = AppTheme.RootPadding;
         _root.ColumnCount = 1;
         _root.RowCount = 4;
         _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        _root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64F));
-        // Milestone 2.1: preview is the dominant region; settings/session orbit below.
-        // STREAM SETTINGS keeps AutoScroll so Pick/Privacy remain reachable on short heights.
-        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 62F));
-        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 24F));
-        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 14F));
+        _root.RowStyles.Add(new RowStyle(SizeType.Absolute, AppTheme.HeaderHeight));
+        // Milestone 5.5: preview-first shell; Output / Sources / Session orbit below.
+        // OUTPUT card keeps AutoScroll so Pick/Privacy remain reachable on short heights.
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, AppTheme.PreviewRowPercent));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, AppTheme.WorkspaceRowPercent));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, AppTheme.ActivityRowPercent));
         _root.Tag = "background";
 
         _root.Controls.Add(BuildHeader(), 0, 0);
@@ -518,15 +494,16 @@ public class MainForm : Form
     {
         var header = new TableLayoutPanel
         {
+            Name = "mainChromeHeader",
             Dock = DockStyle.Fill,
             ColumnCount = 3,
             RowCount = 1,
-            Margin = new Padding(0, 0, 0, 12),
-            BackColor = DarkTheme.Background,
+            Margin = new Padding(0, 0, 0, AppTheme.SpaceMd),
+            BackColor = AppTheme.Dark.Background,
             Tag = "background"
         };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43F));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36F));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22F));
         header.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
@@ -541,13 +518,16 @@ public class MainForm : Form
         brand.RowStyles.Add(new RowStyle(SizeType.Percent, 62F));
         brand.RowStyles.Add(new RowStyle(SizeType.Percent, 38F));
 
-        var title = CreateLabel("PulseCast", "heading", 20F, bold: true);
+        var title = CreateLabel("PulseCast", "heading", 22F, bold: true);
+        title.Name = "brandTitleLabel";
         title.Dock = DockStyle.Fill;
         title.AutoSize = false;
         title.AutoEllipsis = true;
         title.TextAlign = ContentAlignment.MiddleLeft;
         title.Margin = new Padding(0);
-        var subtitle = CreateLabel("SIMPLE STREAMING FOR WINDOWS", "muted", 8F, bold: true);
+        title.AccessibleName = "PulseCast";
+        var subtitle = CreateLabel("Simple streaming for Windows", "muted", 9F, bold: false);
+        subtitle.Name = "brandSubtitleLabel";
         subtitle.Dock = DockStyle.Fill;
         subtitle.AutoSize = false;
         subtitle.TextAlign = ContentAlignment.MiddleLeft;
@@ -555,22 +535,49 @@ public class MainForm : Form
         brand.Controls.Add(title, 0, 0);
         brand.Controls.Add(subtitle, 0, 1);
 
-        var note = CreateLabel("Pick a destination · Paste a key · Go live", "accent", 9F, bold: true);
+        var liveChrome = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(AppTheme.SpaceSm, 0, AppTheme.SpaceSm, 0),
+            Tag = "background"
+        };
+        liveChrome.RowStyles.Add(new RowStyle(SizeType.Percent, 55F));
+        liveChrome.RowStyles.Add(new RowStyle(SizeType.Percent, 45F));
+
+        _sessionBadge.Text = "Ready";
+        _sessionBadge.Name = "sessionBadgeLabel";
+        _sessionBadge.AutoSize = false;
+        _sessionBadge.Dock = DockStyle.Fill;
+        _sessionBadge.UseMnemonic = false;
+        _sessionBadge.TabStop = false;
+        _sessionBadge.Tag = "accent";
+        _sessionBadge.Font = GetCachedFont(10F, bold: true);
+        _sessionBadge.TextAlign = ContentAlignment.MiddleCenter;
+        _sessionBadge.Margin = new Padding(0);
+        _sessionBadge.AccessibleName = "Live status";
+        _sessionBadge.AccessibleDescription = "Shows whether PulseCast is ready, starting, live, reconnecting, or stopped.";
+
+        var note = CreateLabel("Destination · Key · Go live", "muted", 9F, bold: false);
+        note.Name = "chromeWorkflowHint";
         note.Dock = DockStyle.Fill;
         note.AutoSize = false;
         note.AutoEllipsis = true;
         note.TextAlign = ContentAlignment.MiddleCenter;
-        note.Margin = new Padding(4, 0, 4, 0);
+        note.Margin = new Padding(0);
+        liveChrome.Controls.Add(_sessionBadge, 0, 0);
+        liveChrome.Controls.Add(note, 0, 1);
 
         _themeButton.Text = "Use light theme";
-        _themeButton.Tag = "theme";
+        _themeButton.Tag = "secondary";
         _themeButton.Name = "themeButton";
         _themeButton.AccessibleName = "Switch color theme";
         _themeButton.AccessibleDescription = "Switch between dark and light appearance.";
         _themeButton.AutoSize = true;
         _themeButton.MinimumSize = new Size(150, 36);
         _themeButton.Anchor = AnchorStyles.Right | AnchorStyles.Top;
-        _themeButton.Margin = new Padding(0, 4, 0, 0);
+        _themeButton.Margin = new Padding(0, AppTheme.SpaceSm, 0, 0);
         _themeButton.TabIndex = 0;
         _themeButton.Click += (_, _) =>
         {
@@ -580,7 +587,7 @@ public class MainForm : Form
         };
 
         header.Controls.Add(brand, 0, 0);
-        header.Controls.Add(note, 1, 0);
+        header.Controls.Add(liveChrome, 1, 0);
         header.Controls.Add(_themeButton, 2, 0);
         return header;
     }
@@ -589,7 +596,7 @@ public class MainForm : Form
     {
         var card = CreateCardPanel();
         card.Name = "mainPreviewCard";
-        card.Margin = new Padding(0, 0, 0, 14);
+        card.Margin = new Padding(0, 0, 0, AppTheme.SpaceMd);
 
         var layout = new TableLayoutPanel
         {
@@ -599,7 +606,7 @@ public class MainForm : Form
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         var header = new TableLayoutPanel
@@ -610,16 +617,18 @@ public class MainForm : Form
             Margin = new Padding(0),
             Tag = "surface"
         };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22F));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180F));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 78F));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
-        var sectionTitle = CreateLabel("PREVIEW", "muted", 9F, bold: true);
+        var sectionTitle = CreateLabel("Preview", "heading", 11F, bold: true);
+        sectionTitle.Name = "previewSectionTitle";
         sectionTitle.Dock = DockStyle.Fill;
         sectionTitle.AutoSize = false;
         sectionTitle.TextAlign = ContentAlignment.MiddleLeft;
         sectionTitle.Margin = new Padding(0);
+        sectionTitle.AccessibleName = "Preview";
 
         _layoutBox = new ComboBox
         {
@@ -627,7 +636,7 @@ public class MainForm : Form
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDownList,
             FlatStyle = FlatStyle.Flat,
-            Margin = new Padding(4, 0, 4, 0),
+            Margin = new Padding(AppTheme.SpaceXs, 0, AppTheme.SpaceSm, 0),
             Tag = "input",
             AccessibleName = "Layout",
             AccessibleDescription = "Switch Screen, Screen and camera, or Camera. No collection manager."
@@ -647,7 +656,7 @@ public class MainForm : Form
             Text = "Vertical",
             AutoSize = true,
             Dock = DockStyle.Fill,
-            Margin = new Padding(8, 0, 8, 0),
+            Margin = new Padding(AppTheme.SpaceSm, 0, AppTheme.SpaceSm, 0),
             Tag = "muted",
             AccessibleName = "Vertical canvas",
             AccessibleDescription =
@@ -655,7 +664,7 @@ public class MainForm : Form
         };
         _verticalToggle.CheckedChanged += OnVerticalToggleChanged;
 
-        var availability = CreateLabel("WYSIWYG · LAYOUTS · SOURCES · VERTICAL · CAMERAS", "muted", 8F, bold: true);
+        var availability = CreateLabel("What you see is what goes live", "muted", 9F, bold: false);
         availability.Name = "previewAvailabilityLabel";
         availability.Dock = DockStyle.Fill;
         availability.AutoSize = false;
@@ -808,21 +817,21 @@ public class MainForm : Form
             Dock = DockStyle.Fill,
             ColumnCount = 3,
             RowCount = 1,
-            Margin = new Padding(0, 0, 0, 14),
+            Margin = new Padding(0, 0, 0, AppTheme.SpaceMd),
             Tag = "background"
         };
-        // Preview stays dominant in the row above; layers stay a short list here.
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46F));
+        // Grouped rails under the preview: Output · Sources · Session (Go live).
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30F));
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
-        workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26F));
         workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         var settings = BuildSettingsCard();
-        settings.Margin = new Padding(0, 0, 6, 0);
+        settings.Margin = new Padding(0, 0, AppTheme.SpaceSm, 0);
         var layers = BuildLayersCard();
-        layers.Margin = new Padding(6, 0, 6, 0);
+        layers.Margin = new Padding(AppTheme.SpaceSm, 0, AppTheme.SpaceSm, 0);
         var session = BuildSessionCard();
-        session.Margin = new Padding(6, 0, 0, 0);
+        session.Margin = new Padding(AppTheme.SpaceSm, 0, 0, 0);
 
         workspace.Controls.Add(settings, 0, 0);
         workspace.Controls.Add(layers, 1, 0);
@@ -835,12 +844,28 @@ public class MainForm : Form
         var card = CreateCardPanel();
         card.Name = "layersCard";
         card.AutoScroll = true;
+        var stack = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0),
+            Tag = "surface"
+        };
+        stack.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        stack.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        var title = CreateLabel("Sources", "heading", 11F, bold: true);
+        title.Name = "sourcesSectionTitle";
+        title.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
+        title.AccessibleName = "Sources";
         _layerInspector = new LayerInspectorPanel(_streamService.Layers, _streamService.Cameras, _streamService.Vertical)
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(0)
         };
-        card.Controls.Add(_layerInspector);
+        stack.Controls.Add(title, 0, 0);
+        stack.Controls.Add(_layerInspector, 0, 1);
+        card.Controls.Add(stack);
         return card;
     }
 
@@ -865,8 +890,10 @@ public class MainForm : Form
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
 
-        var title = CreateLabel("SETTINGS", "heading", 9F, bold: true);
-        title.Margin = new Padding(0, 0, 0, 7);
+        var title = CreateLabel("Output", "heading", 11F, bold: true);
+        title.Name = "outputSectionTitle";
+        title.Margin = new Padding(0, 0, 0, AppTheme.SpaceSm);
+        title.AccessibleName = "Output";
         layout.Controls.Add(title, 0, 0);
         layout.SetColumnSpan(title, 2);
 
@@ -2308,30 +2335,22 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 7,
+            RowCount = 5,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         // All AutoSize so health, Start/Stop, and the step-down button scroll
         // instead of being clipped by a percent row in the short session card.
-        for (var row = 0; row < 7; row++)
+        for (var row = 0; row < 5; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
 
-        var title = CreateLabel("SESSION", "heading", 9F, bold: true);
-        title.Margin = new Padding(0, 0, 0, 5);
+        var title = CreateLabel("Session", "heading", 11F, bold: true);
+        title.Name = "sessionSectionTitle";
+        title.Margin = new Padding(0, 0, 0, AppTheme.SpaceSm);
+        title.AccessibleName = "Session";
         layout.Controls.Add(title, 0, 0);
-
-        _sessionBadge.Text = "READY TO GO LIVE";
-        _sessionBadge.Name = "sessionBadgeLabel";
-        _sessionBadge.AutoSize = true;
-        _sessionBadge.UseMnemonic = false;
-        _sessionBadge.TabStop = false;
-        _sessionBadge.Tag = "accent";
-        _sessionBadge.Font = GetCachedFont(8F, bold: true);
-        _sessionBadge.Margin = new Padding(0, 0, 0, 5);
-        layout.Controls.Add(_sessionBadge, 0, 1);
 
         _sessionStatus.Text = "Ready — enter a stream key, pick your screen, then Go live.";
         _sessionStatus.Name = "sessionStatusLabel";
@@ -2339,10 +2358,10 @@ public class MainForm : Form
         _sessionStatus.AutoSize = false;
         _sessionStatus.Height = 48;
         _sessionStatus.TextAlign = ContentAlignment.MiddleLeft;
-        _sessionStatus.Margin = new Padding(0, 0, 0, 6);
+        _sessionStatus.Margin = new Padding(0, 0, 0, AppTheme.SpaceSm);
         _sessionStatus.AccessibleName = "Session status";
         _sessionStatus.AccessibleDescription = "Shows lifecycle state without echoing destinations or stream keys.";
-        layout.Controls.Add(_sessionStatus, 0, 2);
+        layout.Controls.Add(_sessionStatus, 0, 1);
 
         _healthStatus.Text = string.Empty;
         _healthStatus.Name = "healthStatusLabel";
@@ -2351,10 +2370,10 @@ public class MainForm : Form
         _healthStatus.TabStop = false;
         _healthStatus.Tag = "accent";
         _healthStatus.Font = GetCachedFont(8F, bold: true);
-        _healthStatus.Margin = new Padding(0, 0, 0, 4);
+        _healthStatus.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
         _healthStatus.AccessibleName = "Stream health";
         _healthStatus.AccessibleDescription = "Plain-words overload or dropped-frame warning while live.";
-        layout.Controls.Add(_healthStatus, 0, 3);
+        layout.Controls.Add(_healthStatus, 0, 2);
 
         var buttons = new FlowLayoutPanel
         {
@@ -2407,7 +2426,7 @@ public class MainForm : Form
 
         _stopButton.Text = "Stop";
         _stopButton.Name = "stopStreamButton";
-        _stopButton.Tag = "secondary";
+        _stopButton.Tag = "danger";
         _stopButton.AutoSize = true;
         _stopButton.MinimumSize = new Size(82, 38);
         _stopButton.Enabled = false;
@@ -2466,7 +2485,7 @@ public class MainForm : Form
         buttons.Controls.Add(_saveReplayButton);
         buttons.Controls.Add(_studioTakeButton);
         buttons.Controls.Add(_stepDownButton);
-        layout.Controls.Add(buttons, 0, 4);
+        layout.Controls.Add(buttons, 0, 3);
 
         _footerLabel.Text = "Preferences are saved. Stream keys stay off disk unless Save key for reuse is on.";
         _footerLabel.AutoSize = true;
@@ -2476,8 +2495,8 @@ public class MainForm : Form
         _footerLabel.TabStop = false;
         _footerLabel.Tag = "muted";
         _footerLabel.Font = GetCachedFont(8F, bold: false);
-        _footerLabel.Margin = new Padding(0, 2, 0, 0);
-        layout.Controls.Add(_footerLabel, 0, 5);
+        _footerLabel.Margin = new Padding(0, AppTheme.SpaceXs, 0, 0);
+        layout.Controls.Add(_footerLabel, 0, 4);
 
         card.Controls.Add(layout);
         return card;
@@ -2499,8 +2518,10 @@ public class MainForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-        var title = CreateLabel("ACTIVITY", "heading", 8F, bold: true);
+        var title = CreateLabel("Activity", "heading", 10F, bold: true);
+        title.Name = "activitySectionTitle";
         title.Margin = new Padding(0);
+        title.AccessibleName = "Activity";
 
         _activityLabel.Text = "No activity yet.";
         _activityLabel.Name = "activityLabel";
@@ -3563,6 +3584,7 @@ public class MainForm : Form
             StreamStatus.Reconnecting => "Reconnecting…",
             _ => "Stopped"
         };
+        ApplyLiveBadge(status);
 
         var busy = status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting
                    || _streamService.Lanes.AnyBusy;
@@ -3652,9 +3674,27 @@ public class MainForm : Form
         }
     }
 
+    private void ApplyLiveBadge(StreamStatus status)
+    {
+        _sessionBadge.Text = status switch
+        {
+            StreamStatus.Starting => "Starting",
+            StreamStatus.Running => "Live",
+            StreamStatus.Failed => "Failed",
+            StreamStatus.Reconnecting => "Reconnecting",
+            StreamStatus.Stopped => "Ready",
+            _ => "Ready"
+        };
+        _sessionBadge.Tag = status == StreamStatus.Running ? "live" : "accent";
+        if (_sessionBadge.Parent is not null)
+        {
+            ApplyThemeToControl(_sessionBadge, AppTheme.Current(_isLightTheme));
+        }
+    }
+
     private void ApplyTheme()
     {
-        var theme = _isLightTheme ? LightTheme : DarkTheme;
+        var theme = AppTheme.Current(_isLightTheme);
         BackColor = theme.Background;
         ForeColor = theme.Foreground;
         ApplyThemeToControl(_root, theme);
@@ -3669,22 +3709,41 @@ public class MainForm : Form
 
         if (control is Label label)
         {
-            label.BackColor = Color.Transparent;
-            label.ForeColor = role switch
+            if (role == "live")
             {
-                "muted" => theme.Muted,
-                "accent" => theme.Accent,
-                _ => theme.Foreground
-            };
+                label.BackColor = theme.Live;
+                label.ForeColor = theme.LiveText;
+                label.Padding = new Padding(AppTheme.SpaceSm, AppTheme.SpaceXs, AppTheme.SpaceSm, AppTheme.SpaceXs);
+            }
+            else
+            {
+                label.BackColor = Color.Transparent;
+                label.ForeColor = role switch
+                {
+                    "muted" => theme.Muted,
+                    "accent" => theme.Accent,
+                    _ => theme.Foreground
+                };
+            }
         }
         else if (control is Button button)
         {
             button.UseVisualStyleBackColor = false;
             button.FlatStyle = FlatStyle.Flat;
             button.FlatAppearance.BorderColor = theme.Border;
-            button.FlatAppearance.BorderSize = role == "primary" ? 0 : 1;
-            button.BackColor = role == "primary" ? theme.Accent : theme.Elevated;
-            button.ForeColor = role == "primary" ? theme.AccentText : theme.Foreground;
+            button.FlatAppearance.BorderSize = role is "primary" or "danger" ? 0 : 1;
+            button.BackColor = role switch
+            {
+                "primary" => theme.Accent,
+                "danger" => theme.Danger,
+                _ => theme.Elevated
+            };
+            button.ForeColor = role switch
+            {
+                "primary" => theme.AccentText,
+                "danger" => theme.DangerText,
+                _ => theme.Foreground
+            };
         }
         else if (control is TextBox textBox)
         {
@@ -3726,7 +3785,7 @@ public class MainForm : Form
     private static Panel CreateCardPanel() => new()
     {
         Dock = DockStyle.Fill,
-        Padding = new Padding(18),
+        Padding = AppTheme.CardPadding,
         Tag = "surface",
         AccessibleRole = AccessibleRole.Grouping
     };
@@ -3750,20 +3809,8 @@ public class MainForm : Form
             return existing;
         }
 
-        var font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
+        var font = new Font(AppTheme.FontFamily, size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point);
         _fontCache[key] = font;
         return font;
     }
-
-    private sealed record ThemeColors(
-        Color Background,
-        Color Surface,
-        Color Elevated,
-        Color Foreground,
-        Color Muted,
-        Color Accent,
-        Color AccentText,
-        Color Input,
-        Color Border,
-        Color Preview);
 }

@@ -1,0 +1,107 @@
+using System.Drawing;
+using System.Windows.Forms;
+using Xunit;
+
+namespace PulseCast.App.Tests;
+
+/// <summary>Milestone 5.5 desktop chrome: preview-first shell, grouped rails, live badge.</summary>
+public class MainFormDesktopChromeTests
+{
+    [Fact]
+    public void Shell_ExposesGroupedSections_AndLiveBadge_WithAccessibleNames()
+    {
+        RunSta(() =>
+        {
+            using var form = CreateForm(new Size(1180, 780));
+
+            Assert.NotNull(form.Controls.Find("mainChromeHeader", true).FirstOrDefault());
+            Assert.NotNull(form.Controls.Find("brandTitleLabel", true).FirstOrDefault());
+            Assert.Equal("PulseCast", form.Controls.Find("brandTitleLabel", true)[0].Text);
+
+            var badge = Assert.IsType<Label>(form.Controls.Find("sessionBadgeLabel", true)[0]);
+            Assert.Equal("Live status", badge.AccessibleName);
+            Assert.Equal("Ready", badge.Text);
+
+            Assert.Equal("Output", form.Controls.Find("outputSectionTitle", true)[0].Text);
+            Assert.Equal("Sources", form.Controls.Find("sourcesSectionTitle", true)[0].Text);
+            Assert.Equal("Session", form.Controls.Find("sessionSectionTitle", true)[0].Text);
+            Assert.Equal("Preview", form.Controls.Find("previewSectionTitle", true)[0].Text);
+
+            var stop = Assert.IsType<Button>(form.Controls.Find("stopStreamButton", true)[0]);
+            Assert.Equal("danger", stop.Tag as string);
+
+            var start = Assert.IsType<Button>(form.Controls.Find("startStreamButton", true)[0]);
+            Assert.Equal("primary", start.Tag as string);
+            Assert.Equal("Go live", start.AccessibleName);
+
+            var previewHint = form.Controls.Find("previewAvailabilityLabel", true)[0];
+            Assert.Contains("what goes live", previewHint.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("WYSIWYG", previewHint.Text, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    [Fact]
+    public void Preview_StillDominatesWorkspace_AtDefaultLaptopSize()
+    {
+        RunSta(() =>
+        {
+            using var form = CreateForm(new Size(1100, 760));
+            var previewCard = form.Controls.Find("mainPreviewCard", true).FirstOrDefault();
+            var workspace = form.Controls.Find("mainWorkspace", true).FirstOrDefault();
+            Assert.NotNull(previewCard);
+            Assert.NotNull(workspace);
+            Assert.True(
+                previewCard!.Height > workspace!.Height,
+                $"Preview must dominate: preview={previewCard.Height}, workspace={workspace.Height}");
+            Assert.True(
+                previewCard.Height >= (int)(form.ClientSize.Height * 0.40),
+                $"Preview share too small: preview={previewCard.Height}, client={form.ClientSize.Height}");
+        });
+    }
+
+    private static MainForm CreateForm(Size size)
+    {
+        Application.EnableVisualStyles();
+        var form = new MainForm
+        {
+            SuppressFirstRunGuide = true,
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(-4000, -4000),
+            WindowState = FormWindowState.Normal,
+            Size = size
+        };
+        form.Show();
+        form.PerformLayout();
+        Application.DoEvents();
+        return form;
+    }
+
+    private static void RunSta(Action action)
+    {
+        Exception? threadFault = null;
+        var done = new ManualResetEventSlim(false);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                threadFault = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(45)), "STA desktop chrome test timed out.");
+        if (threadFault is not null)
+        {
+            throw threadFault;
+        }
+    }
+}
