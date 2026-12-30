@@ -844,28 +844,12 @@ public class MainForm : Form
         var card = CreateCardPanel();
         card.Name = "layersCard";
         card.AutoScroll = true;
-        var stack = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            Margin = new Padding(0),
-            Tag = "surface"
-        };
-        stack.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-        stack.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        var title = CreateLabel("Sources", "heading", 11F, bold: true);
-        title.Name = "sourcesSectionTitle";
-        title.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
-        title.AccessibleName = "Sources";
         _layerInspector = new LayerInspectorPanel(_streamService.Layers, _streamService.Cameras, _streamService.Vertical)
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(0)
         };
-        stack.Controls.Add(title, 0, 0);
-        stack.Controls.Add(_layerInspector, 0, 1);
-        card.Controls.Add(stack);
+        card.Controls.Add(_layerInspector);
         return card;
     }
 
@@ -928,7 +912,7 @@ public class MainForm : Form
         layout.Controls.Add(_destinationHonestyLabel, 0, 3);
         layout.SetColumnSpan(_destinationHonestyLabel, 2);
 
-        _urlLabel = CreateLabel("SERVER URL (SECONDARY)", "muted", 8F, bold: true);
+        _urlLabel = CreateLabel("Server URL", "muted", 8F, bold: true);
         _urlLabel.Name = "serverUrlLabel";
         _urlLabel.Margin = new Padding(0, 2, 0, 3);
         layout.Controls.Add(_urlLabel, 0, 4);
@@ -950,7 +934,7 @@ public class MainForm : Form
         layout.Controls.Add(_urlBox, 0, 5);
         layout.SetColumnSpan(_urlBox, 2);
 
-        _keyLabel = CreateLabel("STREAM KEY", "muted", 8F, bold: true);
+        _keyLabel = CreateLabel("Stream key", "muted", 8F, bold: true);
         _keyLabel.Name = "streamKeyLabel";
         _keyLabel.Margin = new Padding(0, 2, 0, 3);
         layout.Controls.Add(_keyLabel, 0, 6);
@@ -988,7 +972,7 @@ public class MainForm : Form
         layout.Controls.Add(_saveStreamKeyToggle, 0, 8);
         layout.SetColumnSpan(_saveStreamKeyToggle, 2);
 
-        _alsoSendToLabel = CreateLabel("ALSO SEND TO", "muted", 8F, bold: true);
+        _alsoSendToLabel = CreateLabel("Also send to", "muted", 8F, bold: true);
         _alsoSendToLabel.Name = "alsoSendToLabel";
         _alsoSendToLabel.Margin = new Padding(0, 8, 0, 3);
         _alsoSendToLabel.AutoSize = true;
@@ -1022,7 +1006,7 @@ public class MainForm : Form
         layout.Controls.Add(_alsoHonestyLabel, 0, 11);
         layout.SetColumnSpan(_alsoHonestyLabel, 2);
 
-        _alsoUrlLabel = CreateLabel("ALSO SERVER URL", "muted", 8F, bold: true);
+        _alsoUrlLabel = CreateLabel("Also server URL", "muted", 8F, bold: true);
         _alsoUrlLabel.Name = "alsoServerUrlLabel";
         _alsoUrlLabel.Margin = new Padding(0, 2, 0, 3);
         _alsoUrlLabel.AutoSize = true;
@@ -1044,7 +1028,7 @@ public class MainForm : Form
         layout.Controls.Add(_alsoUrlBox, 0, 13);
         layout.SetColumnSpan(_alsoUrlBox, 2);
 
-        _alsoKeyLabel = CreateLabel("ALSO STREAM KEY", "muted", 8F, bold: true);
+        _alsoKeyLabel = CreateLabel("Also stream key", "muted", 8F, bold: true);
         _alsoKeyLabel.Name = "alsoStreamKeyLabel";
         _alsoKeyLabel.Margin = new Padding(0, 2, 0, 3);
         _alsoKeyLabel.AutoSize = true;
@@ -1101,9 +1085,9 @@ public class MainForm : Form
         layout.Controls.Add(_alsoLaneStatusLabel, 0, 18);
         layout.SetColumnSpan(_alsoLaneStatusLabel, 2);
 
-        _encoderLabel = CreateLabel("ENCODER (ADVANCED)", "muted", 8F, bold: true);
+        _encoderLabel = CreateLabel("Encoder (advanced)", "muted", 8F, bold: true);
         _encoderLabel.Margin = new Padding(0, 2, 8, 3);
-        var bitrateLabel = CreateLabel("VIDEO QUALITY (KBPS)", "muted", 8F, bold: true);
+        var bitrateLabel = CreateLabel("Video quality (kbps)", "muted", 8F, bold: true);
         bitrateLabel.Margin = new Padding(0, 2, 0, 3);
         layout.Controls.Add(_encoderLabel, 0, 19);
         layout.Controls.Add(bitrateLabel, 1, 19);
@@ -1142,7 +1126,7 @@ public class MainForm : Form
         layout.Controls.Add(_encoderBox, 0, 20);
         layout.Controls.Add(_bitrateBox, 1, 20);
 
-        _inputLabel = CreateLabel("INPUT (ADVANCED)", "muted", 8F, bold: true);
+        _inputLabel = CreateLabel("Input (advanced)", "muted", 8F, bold: true);
         _inputLabel.Margin = new Padding(0, 8, 0, 3);
         layout.Controls.Add(_inputLabel, 0, 21);
         layout.SetColumnSpan(_inputLabel, 2);
@@ -1567,7 +1551,7 @@ public class MainForm : Form
         layout.Controls.Add(_studioModeToggle, 0, 2);
         layout.Controls.Add(_studioTransitionBox, 1, 2);
 
-        var hotkeyLabel = CreateLabel("HOTKEYS", "muted", 8F, bold: true);
+        var hotkeyLabel = CreateLabel("Hotkeys", "muted", 8F, bold: true);
         hotkeyLabel.Margin = new Padding(0, 8, 0, 3);
         layout.Controls.Add(hotkeyLabel, 0, 3);
         layout.SetColumnSpan(hotkeyLabel, 2);
@@ -2140,8 +2124,8 @@ public class MainForm : Form
         var protocolLabel = OutputDestination.ProtocolLabel(destination);
         var editing = _platformBox.Enabled;
         _urlLabel.Text = recordOnly
-            ? "SERVER URL (NOT USED)"
-            : $"SERVER URL · {protocolLabel}";
+            ? "Server URL (not used)"
+            : $"Server URL · {protocolLabel}";
         _urlBox.Enabled = editing && !recordOnly;
         _keyBox.Enabled = editing && !recordOnly;
         _destinationHonestyLabel.Visible = protocol is OutputProtocol.Srt or OutputProtocol.Whip;
@@ -2198,7 +2182,7 @@ public class MainForm : Form
         if (enabled)
         {
             var protocol = OutputDestination.ProtocolLabel(also);
-            _alsoUrlLabel.Text = $"ALSO SERVER URL · {protocol}";
+            _alsoUrlLabel.Text = $"Also server URL · {protocol}";
         }
 
         UpdateStreamKeyLabels();
@@ -2340,8 +2324,7 @@ public class MainForm : Form
     {
         var card = CreateCardPanel();
         card.Name = "sessionCard";
-        // The workspace row is only ~24% of the window. Without scroll, Start/Stop
-        // clip at 1100×760 and 880×640.
+        // Short workspace column under the preview — AutoScroll keeps Go live reachable.
         card.AutoScroll = true;
         var layout = new TableLayoutPanel
         {
@@ -2353,8 +2336,6 @@ public class MainForm : Form
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        // All AutoSize so health, Start/Stop, and the step-down button scroll
-        // instead of being clipped by a percent row in the short session card.
         for (var row = 0; row < 5; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -2362,7 +2343,7 @@ public class MainForm : Form
 
         var title = CreateLabel("Session", "heading", 11F, bold: true);
         title.Name = "sessionSectionTitle";
-        title.Margin = new Padding(0, 0, 0, AppTheme.SpaceSm);
+        title.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
         title.AccessibleName = "Session";
         layout.Controls.Add(title, 0, 0);
 
@@ -2370,9 +2351,9 @@ public class MainForm : Form
         _sessionStatus.Name = "sessionStatusLabel";
         _sessionStatus.Dock = DockStyle.Top;
         _sessionStatus.AutoSize = false;
-        _sessionStatus.Height = 48;
+        _sessionStatus.Height = 36;
         _sessionStatus.TextAlign = ContentAlignment.MiddleLeft;
-        _sessionStatus.Margin = new Padding(0, 0, 0, AppTheme.SpaceSm);
+        _sessionStatus.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
         _sessionStatus.AccessibleName = "Session status";
         _sessionStatus.AccessibleDescription = "Shows lifecycle state without echoing destinations or stream keys.";
         layout.Controls.Add(_sessionStatus, 0, 1);
@@ -2391,11 +2372,12 @@ public class MainForm : Form
 
         var buttons = new FlowLayoutPanel
         {
+            Name = "sessionActionRow",
             Dock = DockStyle.Top,
             AutoSize = true,
             WrapContents = true,
             FlowDirection = FlowDirection.LeftToRight,
-            Margin = new Padding(0, 0, 0, 4),
+            Margin = new Padding(0, AppTheme.SpaceXs, 0, AppTheme.SpaceXs),
             Padding = new Padding(0),
             Tag = "surface"
         };
@@ -2404,8 +2386,9 @@ public class MainForm : Form
         _startButton.Name = "startStreamButton";
         _startButton.Tag = "primary";
         _startButton.AutoSize = true;
-        _startButton.MinimumSize = new Size(142, 38);
-        _startButton.Margin = new Padding(0, 0, 8, 0);
+        _startButton.Font = GetCachedFont(10F, bold: true);
+        _startButton.MinimumSize = AppTheme.PrimaryButtonMinSize;
+        _startButton.Margin = new Padding(0, 0, AppTheme.SpaceSm, AppTheme.SpaceXs);
         _startButton.TabIndex = 0;
         _startButton.AccessibleName = "Go live";
         _startButton.AccessibleDescription = "Validates inputs and starts publishing or local recording. Stream keys stay masked.";
@@ -2416,9 +2399,9 @@ public class MainForm : Form
             Name = "saveACopyCheckBox",
             Text = "Save a copy",
             AutoSize = true,
-            Margin = new Padding(0, 8, 8, 0),
+            Margin = new Padding(0, 10, AppTheme.SpaceSm, AppTheme.SpaceXs),
             Tag = "surface",
-            TabIndex = 1,
+            TabIndex = 2,
             AccessibleName = "Save a copy",
             AccessibleDescription = "Also write a local MP4 beside Go live, or record-only when destination is Record to this PC."
         };
@@ -2442,9 +2425,10 @@ public class MainForm : Form
         _stopButton.Name = "stopStreamButton";
         _stopButton.Tag = "danger";
         _stopButton.AutoSize = true;
-        _stopButton.MinimumSize = new Size(82, 38);
+        _stopButton.Font = GetCachedFont(10F, bold: true);
+        _stopButton.MinimumSize = AppTheme.DangerButtonMinSize;
         _stopButton.Enabled = false;
-        _stopButton.Margin = new Padding(0, 0, 8, 0);
+        _stopButton.Margin = new Padding(0, 0, AppTheme.SpaceSm, AppTheme.SpaceXs);
         _stopButton.TabIndex = 1;
         _stopButton.AccessibleName = "Stop stream";
         _stopButton.AccessibleDescription = "Stops the stream service. Stop is idempotent.";
@@ -2454,11 +2438,11 @@ public class MainForm : Form
         _stepDownButton.Name = "stepDownVideoQualityButton";
         _stepDownButton.Tag = "secondary";
         _stepDownButton.AutoSize = true;
-        _stepDownButton.MinimumSize = new Size(160, 38);
+        _stepDownButton.MinimumSize = AppTheme.SecondaryButtonMinSize;
         _stepDownButton.Enabled = false;
         _stepDownButton.Visible = false;
-        _stepDownButton.Margin = new Padding(0);
-        _stepDownButton.TabIndex = 2;
+        _stepDownButton.Margin = new Padding(0, 0, 0, AppTheme.SpaceXs);
+        _stepDownButton.TabIndex = 5;
         _stepDownButton.AccessibleName = "Lower video quality";
         _stepDownButton.AccessibleDescription =
             "One-click step down of Video quality after an overload warning. Never changes quality silently.";
@@ -2470,8 +2454,9 @@ public class MainForm : Form
             Name = "saveReplayButton",
             Tag = "secondary",
             AutoSize = true,
-            MinimumSize = new Size(110, 38),
-            Margin = new Padding(0, 0, 8, 0),
+            MinimumSize = AppTheme.SecondaryButtonMinSize,
+            Margin = new Padding(0, 0, AppTheme.SpaceSm, AppTheme.SpaceXs),
+            TabIndex = 3,
             AccessibleName = "Save Replay",
             AccessibleDescription = "Save the current replay buffer as a playable MP4."
         };
@@ -2483,16 +2468,16 @@ public class MainForm : Form
             Name = "studioTakeButton",
             Tag = "secondary",
             AutoSize = true,
-            MinimumSize = new Size(82, 38),
-            Margin = new Padding(0, 0, 8, 0),
+            MinimumSize = AppTheme.SecondaryButtonMinSize,
+            Margin = new Padding(0, 0, AppTheme.SpaceSm, AppTheme.SpaceXs),
+            TabIndex = 4,
             Visible = false,
             AccessibleName = "Take",
             AccessibleDescription = "Take the staged studio preview to program with a cut."
         };
         _studioTakeButton.Click += (_, _) => ExecuteStudioTake();
 
-        // Keep Go live and Stop adjacent so both stay reachable when the narrow
-        // session card wraps. Save a copy stays in the same button row/parent.
+        // Hierarchy: primary Go live + Stop first; Save a copy stays in the same parent for layout tests.
         buttons.Controls.Add(_startButton);
         buttons.Controls.Add(_stopButton);
         buttons.Controls.Add(_saveACopyToggle);
@@ -2504,7 +2489,7 @@ public class MainForm : Form
         _footerLabel.Text = "Preferences are saved. Stream keys stay off disk unless Save key for reuse is on.";
         _footerLabel.AutoSize = true;
         _footerLabel.Dock = DockStyle.Top;
-        _footerLabel.MaximumSize = new Size(220, 0);
+        _footerLabel.MaximumSize = new Size(240, 0);
         _footerLabel.UseMnemonic = false;
         _footerLabel.TabStop = false;
         _footerLabel.Tag = "muted";
@@ -2519,22 +2504,26 @@ public class MainForm : Form
     private Control BuildActivityCard()
     {
         var card = CreateCardPanel();
-        card.Padding = new Padding(16, 12, 16, 12);
+        card.Name = "activityCard";
+        card.Padding = AppTheme.ActivityPadding;
 
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
+            ColumnCount = 2,
+            RowCount = 1,
             Tag = "surface"
         };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 78F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-        var title = CreateLabel("Activity", "heading", 10F, bold: true);
+        var title = CreateLabel("Activity", "heading", 9F, bold: true);
         title.Name = "activitySectionTitle";
-        title.Margin = new Padding(0);
+        title.Dock = DockStyle.Fill;
+        title.AutoSize = false;
+        title.TextAlign = ContentAlignment.MiddleLeft;
+        title.Margin = new Padding(0, 0, AppTheme.SpaceSm, 0);
         title.AccessibleName = "Activity";
 
         _activityLabel.Text = "No activity yet.";
@@ -2544,7 +2533,7 @@ public class MainForm : Form
         _activityLabel.TextAlign = ContentAlignment.MiddleLeft;
         _activityLabel.Margin = new Padding(0);
         _activityLabel.Tag = "muted";
-        _activityLabel.Font = GetCachedFont(8F, bold: false);
+        _activityLabel.Font = GetCachedFont(9F, bold: false);
         _activityLabel.AccessibleName = "Activity area";
 
         layout.Controls.Add(title, 0, 0);
@@ -2881,14 +2870,14 @@ public class MainForm : Form
         if (_saveStreamKeyToggle is { Checked: true })
         {
             _keyLabel.Text = primaryWhip
-                ? "WHIP TOKEN (OPTIONAL, REUSE ON)"
-                : "STREAM KEY (REUSE ON)";
+                ? "WHIP token (optional, reuse on)"
+                : "Stream key (reuse on)";
         }
         else
         {
             _keyLabel.Text = primaryWhip
-                ? "WHIP TOKEN (OPTIONAL, NOT SAVED)"
-                : "STREAM KEY (NOT SAVED)";
+                ? "WHIP token (optional, not saved)"
+                : "Stream key (not saved)";
         }
 
         if (_alsoKeyLabel is null)
@@ -2901,14 +2890,14 @@ public class MainForm : Form
         if (_saveAlsoStreamKeyToggle is { Checked: true })
         {
             _alsoKeyLabel.Text = whip
-                ? "ALSO WHIP TOKEN (OPTIONAL, REUSE ON)"
-                : "ALSO STREAM KEY (REUSE ON)";
+                ? "Also WHIP token (optional, reuse on)"
+                : "Also stream key (reuse on)";
         }
         else
         {
             _alsoKeyLabel.Text = whip
-                ? "ALSO WHIP TOKEN (OPTIONAL, NOT SAVED)"
-                : "ALSO STREAM KEY (NOT SAVED)";
+                ? "Also WHIP token (optional, not saved)"
+                : "Also stream key (not saved)";
         }
     }
 
@@ -3713,7 +3702,7 @@ public class MainForm : Form
         ForeColor = theme.Foreground;
         ApplyThemeToControl(_root, theme);
         _previewSurface?.ApplyTheme(theme.Preview, theme.Muted);
-        _layerInspector?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
+        _layerInspector?.ApplyTheme(theme);
         _audioMixerStrip?.ApplyTheme(theme.Surface, theme.Elevated, theme.Foreground, theme.Muted, theme.Input, theme.Border);
     }
 
@@ -3742,37 +3731,23 @@ public class MainForm : Form
         }
         else if (control is Button button)
         {
-            button.UseVisualStyleBackColor = false;
-            button.FlatStyle = FlatStyle.Flat;
-            button.FlatAppearance.BorderColor = theme.Border;
-            button.FlatAppearance.BorderSize = role is "primary" or "danger" ? 0 : 1;
-            button.BackColor = role switch
-            {
-                "primary" => theme.Accent,
-                "danger" => theme.Danger,
-                _ => theme.Elevated
-            };
-            button.ForeColor = role switch
-            {
-                "primary" => theme.AccentText,
-                "danger" => theme.DangerText,
-                _ => theme.Foreground
-            };
+            AppTheme.StyleButton(button, theme, role ?? "secondary");
         }
         else if (control is TextBox textBox)
         {
-            textBox.BackColor = theme.Input;
-            textBox.ForeColor = theme.Foreground;
+            AppTheme.StyleInput(textBox, theme);
         }
         else if (control is ComboBox comboBox)
         {
-            comboBox.BackColor = theme.Input;
-            comboBox.ForeColor = theme.Foreground;
+            AppTheme.StyleInput(comboBox, theme);
         }
         else if (control is NumericUpDown numericUpDown)
         {
-            numericUpDown.BackColor = theme.Input;
-            numericUpDown.ForeColor = theme.Foreground;
+            AppTheme.StyleInput(numericUpDown, theme);
+        }
+        else if (control is ListBox listBox)
+        {
+            AppTheme.StyleInput(listBox, theme);
         }
         else if (control is CheckBox checkBox)
         {

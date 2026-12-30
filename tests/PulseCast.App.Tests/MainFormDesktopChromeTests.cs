@@ -23,7 +23,7 @@ public class MainFormDesktopChromeTests
             Assert.Equal("Ready", badge.Text);
 
             Assert.Equal("Output", form.Controls.Find("outputSectionTitle", true)[0].Text);
-            Assert.Equal("Sources", form.Controls.Find("sourcesSectionTitle", true)[0].Text);
+            Assert.Equal("Sources", form.Controls.Find("layersTitleLabel", true)[0].Text);
             Assert.Equal("Session", form.Controls.Find("sessionSectionTitle", true)[0].Text);
             Assert.Equal("Preview", form.Controls.Find("previewSectionTitle", true)[0].Text);
             Assert.Equal("Audio", form.Controls.Find("audioSectionTitle", true)[0].Text);
@@ -32,10 +32,14 @@ public class MainFormDesktopChromeTests
 
             var stop = Assert.IsType<Button>(form.Controls.Find("stopStreamButton", true)[0]);
             Assert.Equal("danger", stop.Tag as string);
+            Assert.True(stop.MinimumSize.Height >= 40);
 
             var start = Assert.IsType<Button>(form.Controls.Find("startStreamButton", true)[0]);
             Assert.Equal("primary", start.Tag as string);
             Assert.Equal("Go live", start.AccessibleName);
+            Assert.True(start.MinimumSize.Width >= 160);
+            Assert.True(start.MinimumSize.Height >= 40);
+            Assert.Same(start.Parent, form.Controls.Find("saveACopyCheckBox", true)[0].Parent);
 
             var previewHint = form.Controls.Find("previewAvailabilityLabel", true)[0];
             Assert.Contains("what goes live", previewHint.Text, StringComparison.OrdinalIgnoreCase);

@@ -27,5 +27,7 @@ public class AppThemeTests
         Assert.Equal(Color.FromArgb(17, 24, 31), AppTheme.Dark.Background);
         Assert.True(AppTheme.PreviewRowPercent > AppTheme.WorkspaceRowPercent);
         Assert.True(AppTheme.PreviewRowPercent > AppTheme.ActivityRowPercent);
+        Assert.True(AppTheme.PrimaryButtonMinSize.Height >= 40);
+        Assert.True(AppTheme.WorkspaceRowPercent >= 24F);
     }
 }

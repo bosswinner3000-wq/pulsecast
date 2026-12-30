@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Windows.Forms;
 
 namespace PulseCast.App.UI;
 
@@ -31,11 +32,17 @@ public static class AppTheme
     public const int SpaceXl = 22;
 
     public const int HeaderHeight = 72;
-    public const float PreviewRowPercent = 68F;
-    public const float WorkspaceRowPercent = 20F;
+    /// <summary>Preview stays dominant; workspace gets enough height for short laptops.</summary>
+    public const float PreviewRowPercent = 62F;
+    public const float WorkspaceRowPercent = 26F;
     public const float ActivityRowPercent = 12F;
 
     public const string FontFamily = "Segoe UI";
+
+    public static Size PrimaryButtonMinSize { get; } = new(168, 44);
+    public static Size SecondaryButtonMinSize { get; } = new(96, 36);
+    public static Size DangerButtonMinSize { get; } = new(96, 44);
+    public static Padding ActivityPadding { get; } = new(SpaceMd, SpaceSm, SpaceMd, SpaceSm);
 
     public static ThemeColors Dark { get; } = new(
         Background: Color.FromArgb(17, 24, 31),
@@ -101,4 +108,34 @@ public static class AppTheme
 
     public static bool MeetsAaLargeText(Color foreground, Color background)
         => ContrastRatio(foreground, background) >= 3.0;
+
+    public static void StyleButton(Button button, ThemeColors theme, string role)
+    {
+        button.UseVisualStyleBackColor = false;
+        button.FlatStyle = FlatStyle.Flat;
+        button.FlatAppearance.BorderColor = theme.Border;
+        button.FlatAppearance.BorderSize = role is "primary" or "danger" ? 0 : 1;
+        button.BackColor = role switch
+        {
+            "primary" => theme.Accent,
+            "danger" => theme.Danger,
+            _ => theme.Elevated
+        };
+        button.ForeColor = role switch
+        {
+            "primary" => theme.AccentText,
+            "danger" => theme.DangerText,
+            _ => theme.Foreground
+        };
+    }
+
+    public static void StyleInput(Control control, ThemeColors theme)
+    {
+        control.BackColor = theme.Input;
+        control.ForeColor = theme.Foreground;
+        if (control is TextBox textBox)
+        {
+            textBox.BorderStyle = BorderStyle.FixedSingle;
+        }
+    }
 }

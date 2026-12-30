@@ -51,7 +51,7 @@ public class MainFormPreviewLayersTests
                 Assert.NotNull(availability);
                 Assert.Contains("what goes live", availability!.Text, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("WYSIWYG", availability.Text, StringComparison.OrdinalIgnoreCase);
-                Assert.NotNull(form.Controls.Find("sourcesSectionTitle", true).FirstOrDefault());
+                Assert.NotNull(form.Controls.Find("layersTitleLabel", true).FirstOrDefault());
             }
             catch (Exception ex)
             {

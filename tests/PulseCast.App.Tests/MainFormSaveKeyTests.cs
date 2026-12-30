@@ -177,9 +177,9 @@ public class MainFormSaveKeyTests : IDisposable
                         ?? relaunched.Controls.OfType<Label>().FirstOrDefault(l =>
                             l.Text.Contains("STREAM KEY", StringComparison.OrdinalIgnoreCase));
             Assert.NotNull(label);
-            Assert.Contains("REUSE ON", label!.Text, StringComparison.Ordinal);
-            Assert.DoesNotContain("NOT SAVED", label.Text, StringComparison.Ordinal);
-            Assert.DoesNotContain("SAVED ENCRYPTED", label.Text, StringComparison.Ordinal);
+            Assert.Contains("reuse on", label!.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("not saved", label.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("saved encrypted", label.Text, StringComparison.OrdinalIgnoreCase);
         });
     }
 

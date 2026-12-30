@@ -78,7 +78,8 @@ public sealed class AudioMixerStripPanel : Panel
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
 
-        _titleLabel.Text = "AUDIO MIXER";
+        _titleLabel.Text = "Mixer";
+        _titleLabel.Font = new Font(AppTheme.FontFamily, 9F, FontStyle.Bold, GraphicsUnit.Point);
         _titleLabel.Name = "audioMixerTitleLabel";
         _titleLabel.AutoSize = true;
         _titleLabel.Font = new Font(Font, FontStyle.Bold);
@@ -422,6 +423,7 @@ public sealed class AudioMixerStripPanel : Panel
             _compBox.ForeColor = foreground;
             _levelBar.BackColor = input;
             _offsetBox.BackColor = input;
+            _offsetBox.ForeColor = foreground;
             _meter.BackColor = elevated;
         }
 
