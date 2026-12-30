@@ -46,7 +46,7 @@ public class MainFormMoreOutputsTests
 
                 var destinationLabel = form.Controls.Find("destinationLabel", true).OfType<Label>().FirstOrDefault();
                 Assert.NotNull(destinationLabel);
-                Assert.Contains("WHERE", destinationLabel!.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.Equal("Destination", destinationLabel!.Text);
 
                 var urlLabel = form.Controls.Find("serverUrlLabel", true).OfType<Label>().FirstOrDefault();
                 Assert.NotNull(urlLabel);
