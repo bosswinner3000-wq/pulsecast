@@ -7,9 +7,17 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 | Milestone | Status |
 | --- | --- |
-| 1.1–5.4 | Merged on `main` (`c37ef884a3b71108c9b54f1f032bd65938b08c9e`) |
-| **5.5 Publish-ready UI/UX polish** | **Review fixes on `feat/m55-ui-ux-polish` — PR #19** |
+| 1.1–5.5 | Merged on `main` (`ed89042b74816df664d22bb8d77317f91e1278d0`) |
+| **5.5 stabilization follow-up** | **In progress on `fix/m55-first-run-and-remote-ci`** |
 | Phase 6 | Not started |
+
+## Stabilization follow-up
+
+- First-run completion now refuses to overwrite unreadable `pulsecast.json` defaults, preserving opt-in DPAPI key reuse across the next launch.
+- Two-launch regression coverage exercises both first-run guide outcomes (finish and skip) for primary and also-send-to encrypted keys.
+- The stalled-client CI failure from `main` run 52735708284 remains under investigation; fresh branch and PR runs are required before calling it resolved.
+- The README now names GitHub as the canonical repository.
+- Windows CI checks on the active PR are the verification record for this follow-up.
 
 ## Milestone 5.5 notes
 

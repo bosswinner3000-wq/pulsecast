@@ -80,7 +80,7 @@ public class MainFormSaveKeyTests : IDisposable
 
             key.Text = string.Empty;
             Application.DoEvents();
-            Assert.False(File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)));
+            Assert.False(File.Exists(path));
         });
     }
 
@@ -246,6 +246,57 @@ public class MainFormSaveKeyTests : IDisposable
             Assert.True(
                 loaded.Key == secret || loaded.Key == secret + "-edit",
                 "Encrypted key blob must survive the unreadable-preferences path.");
+        });
+    }
+
+    [Theory]
+    [InlineData(DialogResult.OK)]
+    [InlineData(DialogResult.Cancel)]
+    public void UnreadablePreferences_FirstRunFinishOrSkip_KeepsSavedEncryptedKeysAcrossTwoLaunches(DialogResult guideResult)
+    {
+        const string secret = "keep-after-first-run-primary";
+        const string alsoSecret = "keep-after-first-run-also";
+        ConfigurationService.Save(new PulseCast.App.Models.StreamPreferences
+        {
+            FirstRunCompleted = true,
+            SaveKeyForReuse = true,
+            SaveAlsoKeyForReuse = true,
+            AlsoSendTo = PulseCast.App.Services.OutputDestination.YouTube
+        });
+        Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Primary, secret, out _));
+        Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Also, alsoSecret, out _));
+        var primaryPath = StreamKeyStore.FilePath(StreamKeySlot.Primary);
+        var alsoPath = StreamKeyStore.FilePath(StreamKeySlot.Also);
+        File.WriteAllText(ConfigurationService.ConfigFilePath, "{ not-json");
+        var unreadablePreferences = File.ReadAllText(ConfigurationService.ConfigFilePath);
+
+        RunSta(() =>
+        {
+            using (var firstLaunch = CreateForm())
+            {
+                Assert.Equal(secret, firstLaunch.Controls.Find("streamKeyTextBox", true)[0].Text);
+                Assert.Equal(alsoSecret, firstLaunch.Controls.Find("alsoStreamKeyTextBox", true)[0].Text);
+
+                // OnShownMaybeFirstRun sends both DialogResult.OK (finish) and
+                // DialogResult.Cancel (skip) through this exact persistence call.
+                Assert.True(guideResult is DialogResult.OK or DialogResult.Cancel);
+                ConfigurationService.MarkFirstRunCompleted();
+                Assert.Equal(unreadablePreferences, File.ReadAllText(ConfigurationService.ConfigFilePath));
+                Assert.True(File.Exists(primaryPath));
+                Assert.True(File.Exists(alsoPath));
+            }
+
+            // A second launch used to see reuse=false in the default preferences
+            // written above and delete both encrypted blobs during restore.
+            using var secondLaunch = CreateForm();
+            var primaryToggle = (CheckBox)secondLaunch.Controls.Find("saveStreamKeyCheckBox", true)[0];
+            var alsoToggle = (CheckBox)secondLaunch.Controls.Find("saveAlsoStreamKeyCheckBox", true)[0];
+            Assert.True(primaryToggle.Checked);
+            Assert.True(alsoToggle.Checked);
+            Assert.Equal(secret, secondLaunch.Controls.Find("streamKeyTextBox", true)[0].Text);
+            Assert.Equal(alsoSecret, secondLaunch.Controls.Find("alsoStreamKeyTextBox", true)[0].Text);
+            Assert.True(File.Exists(primaryPath));
+            Assert.True(File.Exists(alsoPath));
         });
     }
 
