@@ -406,8 +406,20 @@ public class RemoteSecurityTests
         await WaitUntil(() => server.ActiveConnections == 0);
 
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-        var health = await client.GetAsync($"http://127.0.0.1:{server.Port}/health");
-        Assert.Equal(System.Net.HttpStatusCode.OK, health.StatusCode);
+        try
+        {
+            var health = await client.GetAsync($"http://127.0.0.1:{server.Port}/health");
+            Assert.Equal(System.Net.HttpStatusCode.OK, health.StatusCode);
+        }
+        catch (Exception ex)
+        {
+            // Temporary CI diagnostics: public check annotations otherwise hide the test name.
+            Console.WriteLine(
+                "::error title=Stalled client follow-up health check::" +
+                $"IsRunning={server.IsRunning}; ActiveConnections={server.ActiveConnections}; " +
+                $"{ex.GetType().Name}: {ex.Message}");
+            throw;
+        }
     }
 
     [Fact]
