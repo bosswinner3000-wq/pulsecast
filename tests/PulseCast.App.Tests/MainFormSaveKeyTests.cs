@@ -80,7 +80,7 @@ public class MainFormSaveKeyTests : IDisposable
 
             key.Text = string.Empty;
             Application.DoEvents();
-            Assert.False(File.Exists(path));
+            Assert.False(File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)));
         });
     }
 
