@@ -19,10 +19,11 @@ Make the desktop app and PulseCast Remote professional, consistent, and easy to 
 - Desktop copy, session status, and header no longer use internal milestone jargon
 - PulseCast Remote and the phone camera page: skip link, loading/empty/error states, 360px layout, visible focus, `prefers-reduced-motion`, WCAG AA muted text
 - **Desktop overhaul increment 1:** shared `AppTheme` design system; preview-first shell; Output / Sources / Session grouping; live status badge; danger Stop; layout/a11y unit tests
+- **Desktop overhaul increment 2:** Audio / Advanced bands in Output card; title-case labels; first-run guide on AppTheme
 - Docs: this file, `docs/PROGRESS.md`, `docs/ARCHITECTURE.md`
 
 ## Still in progress on this PR
-- Fuller desktop overhaul remaining increments (Output/Audio/Advanced banding, first-run visual polish, more resize/DPI hardening) — see `docs/PROGRESS.md` exact next step
+- Fuller desktop overhaul remaining increments (session rail hierarchy, activity densify, more resize hardening) — see `docs/PROGRESS.md` exact next step
 
 ## Explicit honesty / deferrals
 - Physical hardware, DPI scaling on a real display, and on-screen contrast checks — **NOT RUN** (deferred to the post-5.5 hardware pass)

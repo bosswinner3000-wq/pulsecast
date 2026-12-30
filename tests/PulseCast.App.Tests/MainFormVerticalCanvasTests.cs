@@ -32,7 +32,8 @@ public class MainFormVerticalCanvasTests
             var availability = form.Controls.Find("previewAvailabilityLabel", true).FirstOrDefault() as Label;
             Assert.NotNull(availability);
             Assert.DoesNotContain("studio", availability!.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("VERTICAL", availability.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("what goes live", availability.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("WYSIWYG", availability.Text, StringComparison.OrdinalIgnoreCase);
 
             var start = form.Controls.Find("startStreamButton", true).FirstOrDefault() as Button;
             Assert.NotNull(start);

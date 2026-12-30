@@ -26,6 +26,9 @@ public class MainFormDesktopChromeTests
             Assert.Equal("Sources", form.Controls.Find("sourcesSectionTitle", true)[0].Text);
             Assert.Equal("Session", form.Controls.Find("sessionSectionTitle", true)[0].Text);
             Assert.Equal("Preview", form.Controls.Find("previewSectionTitle", true)[0].Text);
+            Assert.Equal("Audio", form.Controls.Find("audioSectionTitle", true)[0].Text);
+            Assert.Equal("Advanced", form.Controls.Find("advancedSectionTitle", true)[0].Text);
+            Assert.Equal("Destination", form.Controls.Find("destinationLabel", true)[0].Text);
 
             var stop = Assert.IsType<Button>(form.Controls.Find("stopStreamButton", true)[0]);
             Assert.Equal("danger", stop.Tag as string);

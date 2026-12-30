@@ -49,7 +49,9 @@ public class MainFormPreviewLayersTests
 
                 var availability = form.Controls.Find("previewAvailabilityLabel", true).FirstOrDefault() as Label;
                 Assert.NotNull(availability);
-                Assert.Contains("CAMERA", availability!.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("what goes live", availability!.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("WYSIWYG", availability.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.NotNull(form.Controls.Find("sourcesSectionTitle", true).FirstOrDefault());
             }
             catch (Exception ex)
             {

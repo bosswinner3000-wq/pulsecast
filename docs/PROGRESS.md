@@ -16,14 +16,11 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 ### Done
 - Optional **Save key for reuse** (off by default). Encrypted with Windows DPAPI `ProtectedData` / `CurrentUser`. Keys stay out of `pulsecast.json`.
 - Remote / phone a11y polish; CodeRabbit review fixes (timeouts, mute labels, key restore, StreamKeyStore).
-- **Desktop overhaul increment 1 (design system + shell):**
-  - Shared `UI/AppTheme.cs` tokens (dark teal identity, spacing, danger/live colors, WCAG helpers)
-  - Preview-first root ratios (68% / 20% / 12%), stronger brand header, chrome live badge that tracks stream status
-  - Grouped rails labeled **Output · Sources · Session**; Stop uses danger styling; friendlier preview copy
-  - Tests: `AppThemeTests`, `MainFormDesktopChromeTests`
+- **Desktop overhaul increment 1:** `UI/AppTheme.cs`; preview-first shell (68/20/12); chrome live badge; Output / Sources / Session rails; danger Stop; chrome + contrast tests.
+- **Desktop overhaul increment 2:** Output card Audio / Advanced band headers; title-case field labels; first-run guide uses AppTheme tokens; chrome tests cover Audio/Advanced bands.
 
 ### Exact next step
-- **Increment 2:** regroup Output card internals into clearer Output / Audio / Advanced bands (section dividers + spacing), keep AutoScroll + Pick-button visibility at 1280×720, add/adjust layout tests.
+- **Increment 3:** tighten session Go-live rail visual hierarchy (primary button size/spacing), activity strip denser status, and short-window resize regressions (Pick + Go live still reachable at 880×640 and 1280×720). Then hardware-deferred DPI/on-screen pass remains out of this cloud run.
 
 ### Deferred
 - Physical hardware / on-screen / DPI checks — post-5.5 hardware pass

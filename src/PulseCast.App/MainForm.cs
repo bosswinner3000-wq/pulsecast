@@ -880,12 +880,12 @@ public class MainForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 42,
+            RowCount = 44,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 42; row++)
+        for (var row = 0; row < 44; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -897,7 +897,7 @@ public class MainForm : Form
         layout.Controls.Add(title, 0, 0);
         layout.SetColumnSpan(title, 2);
 
-        var platformLabel = CreateLabel("WHERE TO SEND / RECORD", "muted", 8F, bold: true);
+        var platformLabel = CreateLabel("Destination", "muted", 8F, bold: true);
         platformLabel.Name = "destinationLabel";
         platformLabel.Margin = new Padding(0, 2, 0, 3);
         layout.Controls.Add(platformLabel, 0, 1);
@@ -1204,12 +1204,19 @@ public class MainForm : Form
         };
         layout.Controls.Add(_privacyOffButton, 1, 24);
 
-        var micLabel = CreateLabel("YOUR MIC", "muted", 8F, bold: true);
+        var audioBand = CreateLabel("Audio", "heading", 10F, bold: true);
+        audioBand.Name = "audioSectionTitle";
+        audioBand.Margin = new Padding(0, AppTheme.SpaceMd, 0, AppTheme.SpaceXs);
+        audioBand.AccessibleName = "Audio";
+        layout.Controls.Add(audioBand, 0, 25);
+        layout.SetColumnSpan(audioBand, 2);
+
+        var micLabel = CreateLabel("Your mic", "muted", 8F, bold: true);
         micLabel.Margin = new Padding(0, 2, 8, 3);
-        var loopLabel = CreateLabel("DESKTOP AUDIO", "muted", 8F, bold: true);
+        var loopLabel = CreateLabel("Desktop audio", "muted", 8F, bold: true);
         loopLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(micLabel, 0, 25);
-        layout.Controls.Add(loopLabel, 1, 25);
+        layout.Controls.Add(micLabel, 0, 26);
+        layout.Controls.Add(loopLabel, 1, 26);
 
         _micBox = new ComboBox
         {
@@ -1232,23 +1239,23 @@ public class MainForm : Form
             AccessibleName = "Desktop audio loopback"
         };
         PopulateAudioEndpoints();
-        layout.Controls.Add(_micBox, 0, 26);
-        layout.Controls.Add(_loopbackBox, 1, 26);
+        layout.Controls.Add(_micBox, 0, 27);
+        layout.Controls.Add(_loopbackBox, 1, 27);
 
         _audioMixerStrip = new AudioMixerStripPanel(_streamService.Mixer)
         {
             Dock = DockStyle.Top,
             Margin = new Padding(0, 4, 0, 4)
         };
-        layout.Controls.Add(_audioMixerStrip, 0, 27);
+        layout.Controls.Add(_audioMixerStrip, 0, 28);
         layout.SetColumnSpan(_audioMixerStrip, 2);
 
-        var cameraLabel = CreateLabel("CAMERA", "muted", 8F, bold: true);
+        var cameraLabel = CreateLabel("Camera", "muted", 8F, bold: true);
         cameraLabel.Margin = new Padding(0, 8, 8, 3);
-        var modeLabel = CreateLabel("CAMERA MODE", "muted", 8F, bold: true);
+        var modeLabel = CreateLabel("Camera mode", "muted", 8F, bold: true);
         modeLabel.Margin = new Padding(0, 8, 0, 3);
-        layout.Controls.Add(cameraLabel, 0, 28);
-        layout.Controls.Add(modeLabel, 1, 28);
+        layout.Controls.Add(cameraLabel, 0, 29);
+        layout.Controls.Add(modeLabel, 1, 29);
 
         _cameraBox = new ComboBox
         {
@@ -1284,9 +1291,9 @@ public class MainForm : Form
         _cameraModeBox.SelectedIndexChanged += OnCameraModeChanged;
         PopulateCameraDevices();
         _streamService.Cameras.Changed += OnCameraHubChanged;
-        layout.Controls.Add(_cameraBox, 0, 29);
-        layout.Controls.Add(_cameraModeBox, 1, 29);
-        layout.Controls.Add(_cameraHonestyLabel, 0, 30);
+        layout.Controls.Add(_cameraBox, 0, 30);
+        layout.Controls.Add(_cameraModeBox, 1, 30);
+        layout.Controls.Add(_cameraHonestyLabel, 0, 31);
         layout.SetColumnSpan(_cameraHonestyLabel, 2);
 
         _useMyPhoneButton = new Button
@@ -1302,7 +1309,7 @@ public class MainForm : Form
                 "Select a plugged-in or Windows-connected phone. Wi-Fi browser pairing is not wired yet."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
-        layout.Controls.Add(_useMyPhoneButton, 0, 31);
+        layout.Controls.Add(_useMyPhoneButton, 0, 32);
 
         _phonePairingLabel = CreateLabel(
             SourceCatalog.PhoneWaitingHonesty,
@@ -1312,7 +1319,7 @@ public class MainForm : Form
         _phonePairingLabel.Name = "phonePairingLabel";
         _phonePairingLabel.Margin = new Padding(0, 10, 0, 0);
         _phonePairingLabel.MaximumSize = new Size(360, 0);
-        layout.Controls.Add(_phonePairingLabel, 1, 31);
+        layout.Controls.Add(_phonePairingLabel, 1, 32);
 
         _pulseCastRemoteButton = new Button
         {
@@ -1327,7 +1334,7 @@ public class MainForm : Form
                 "Start the local-network remote so a phone on the same Wi-Fi can control layouts, mute, privacy, replay, and Go live. Off until you tap this."
         };
         _pulseCastRemoteButton.Click += (_, _) => OnPulseCastRemoteClicked();
-        layout.Controls.Add(_pulseCastRemoteButton, 0, 32);
+        layout.Controls.Add(_pulseCastRemoteButton, 0, 33);
 
         _remotePairingLabel = CreateLabel(
             PulseCastRemote.CombinedHonesty,
@@ -1337,7 +1344,7 @@ public class MainForm : Form
         _remotePairingLabel.Name = "remotePairingLabel";
         _remotePairingLabel.Margin = new Padding(0, 10, 0, 0);
         _remotePairingLabel.MaximumSize = new Size(360, 0);
-        layout.Controls.Add(_remotePairingLabel, 1, 32);
+        layout.Controls.Add(_remotePairingLabel, 1, 33);
 
         _recordToggle = new CheckBox
         {
@@ -1359,12 +1366,12 @@ public class MainForm : Form
                 || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString());
             RefreshValidation();
         };
-        layout.Controls.Add(_recordToggle, 0, 33);
+        layout.Controls.Add(_recordToggle, 0, 34);
         layout.SetColumnSpan(_recordToggle, 2);
 
-        _recordPathLabel = CreateLabel("RECORDING PATH (ADVANCED)", "muted", 8F, bold: true);
+        _recordPathLabel = CreateLabel("Recording path (advanced)", "muted", 8F, bold: true);
         _recordPathLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_recordPathLabel, 0, 34);
+        layout.Controls.Add(_recordPathLabel, 0, 35);
         layout.SetColumnSpan(_recordPathLabel, 2);
 
         _recordPathBox = new TextBox
@@ -1381,7 +1388,7 @@ public class MainForm : Form
                 "recording.mp4"),
             AccessibleName = "Local recording path"
         };
-        layout.Controls.Add(_recordPathBox, 0, 35);
+        layout.Controls.Add(_recordPathBox, 0, 36);
         layout.SetColumnSpan(_recordPathBox, 2);
 
         _tlsVerifyToggle = new CheckBox
@@ -1394,12 +1401,12 @@ public class MainForm : Form
             Tag = "surface",
             AccessibleName = "Verify RTMPS certificates"
         };
-        layout.Controls.Add(_tlsVerifyToggle, 0, 36);
+        layout.Controls.Add(_tlsVerifyToggle, 0, 37);
         layout.SetColumnSpan(_tlsVerifyToggle, 2);
 
-        _tlsCaLabel = CreateLabel("TLS CA FILE (OPTIONAL)", "muted", 8F, bold: true);
+        _tlsCaLabel = CreateLabel("TLS CA file (optional)", "muted", 8F, bold: true);
         _tlsCaLabel.Margin = new Padding(0, 2, 0, 3);
-        layout.Controls.Add(_tlsCaLabel, 0, 37);
+        layout.Controls.Add(_tlsCaLabel, 0, 38);
         layout.SetColumnSpan(_tlsCaLabel, 2);
 
         _tlsCaBox = new TextBox
@@ -1412,28 +1419,35 @@ public class MainForm : Form
             Tag = "input",
             AccessibleName = "TLS CA file path"
         };
-        layout.Controls.Add(_tlsCaBox, 0, 38);
+        layout.Controls.Add(_tlsCaBox, 0, 39);
         layout.SetColumnSpan(_tlsCaBox, 2);
+
+        var advancedBand = CreateLabel("Advanced", "heading", 10F, bold: true);
+        advancedBand.Name = "advancedSectionTitle";
+        advancedBand.Margin = new Padding(0, AppTheme.SpaceMd, 0, AppTheme.SpaceXs);
+        advancedBand.AccessibleName = "Advanced";
+        layout.Controls.Add(advancedBand, 0, 40);
+        layout.SetColumnSpan(advancedBand, 2);
 
         _advancedToggle = new CheckBox
         {
             Name = "advancedSettingsCheckBox",
             Text = "Advanced",
             AutoSize = true,
-            Margin = new Padding(0, 8, 0, 3),
+            Margin = new Padding(0, 0, 0, 3),
             Tag = "surface",
             AccessibleName = "Show advanced settings"
         };
         _advancedToggle.CheckedChanged += (_, _) => ApplyAdvancedVisibility();
-        layout.Controls.Add(_advancedToggle, 0, 39);
+        layout.Controls.Add(_advancedToggle, 0, 41);
 
         _wgcStatusLabel = CreateLabel(WgcCapability.Describe(), "muted", 8F, bold: false);
-        _wgcStatusLabel.Margin = new Padding(8, 10, 0, 0);
-        layout.Controls.Add(_wgcStatusLabel, 1, 39);
+        _wgcStatusLabel.Margin = new Padding(8, 4, 0, 0);
+        layout.Controls.Add(_wgcStatusLabel, 1, 41);
 
         _settingsAdvancedPanel = BuildSettingsAdvancedPanel();
         _settingsAdvancedPanel.Visible = false;
-        layout.Controls.Add(_settingsAdvancedPanel, 0, 40);
+        layout.Controls.Add(_settingsAdvancedPanel, 0, 42);
         layout.SetColumnSpan(_settingsAdvancedPanel, 2);
 
         _replayStudioHonestyLabel = CreateLabel(
@@ -1449,7 +1463,7 @@ public class MainForm : Form
         _replayStudioHonestyLabel.MaximumSize = new Size(420, 0);
         _replayStudioHonestyLabel.AutoSize = true;
         _replayStudioHonestyLabel.Visible = false;
-        layout.Controls.Add(_replayStudioHonestyLabel, 0, 41);
+        layout.Controls.Add(_replayStudioHonestyLabel, 0, 43);
         layout.SetColumnSpan(_replayStudioHonestyLabel, 2);
 
         card.Controls.Add(layout);
