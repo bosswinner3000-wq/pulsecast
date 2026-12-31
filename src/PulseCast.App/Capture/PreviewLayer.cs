@@ -31,6 +31,9 @@ public sealed class PreviewLayer
     public string DisplayName { get; set; }
     public bool Visible { get; set; } = true;
 
+    /// <summary>Raised when the user-facing capture issue changes, including when a real frame clears it.</summary>
+    public event Action? CaptureIssueChanged;
+
     public float X { get; set; }
     public float Y { get; set; }
     public float Width { get; set; }
@@ -246,21 +249,36 @@ public sealed class PreviewLayer
 
         var copy = new byte[length];
         bgra.Slice(0, length).CopyTo(copy);
+        bool issueChanged;
         lock (_sourceGate)
         {
             _sourceBgra = copy;
             _sourceWidth = width;
             _sourceHeight = height;
+            issueChanged = _captureIssue is not null;
             _captureIssue = null;
+        }
+
+        if (issueChanged)
+        {
+            CaptureIssueChanged?.Invoke();
         }
     }
 
     public void SetCaptureIssue(string? message)
     {
+        var normalized = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
         lock (_sourceGate)
         {
-            _captureIssue = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
+            if (string.Equals(_captureIssue, normalized, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _captureIssue = normalized;
         }
+
+        CaptureIssueChanged?.Invoke();
     }
 
     public void ClearSource()

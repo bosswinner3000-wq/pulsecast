@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace PulseCast.App.Capture.Camera;
 
 /// <summary>
@@ -68,6 +70,11 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                 _layers.Changed -= OnGraphOrHubChanged;
                 _hub.Changed -= OnGraphOrHubChanged;
                 closing = _open.Values.ToList();
+                foreach (var item in closing)
+                {
+                    item.Closed = true;
+                }
+
                 _open.Clear();
             }
 
@@ -158,11 +165,14 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
             foreach (var pair in _open.ToArray())
             {
                 if (!wanted.TryGetValue(pair.Key, out var need)
+                    || pair.Value.Closed
+                    || pair.Value.Source.IsClosed
                     || !string.Equals(pair.Value.DeviceId, need.Device.Id, StringComparison.Ordinal)
                     || pair.Value.Mode.Width != need.Mode.Width
                     || pair.Value.Mode.Height != need.Mode.Height
                     || pair.Value.Mode.FramesPerSecond != need.Mode.FramesPerSecond)
                 {
+                    pair.Value.Closed = true;
                     toClose.Add(pair.Value);
                     _open.Remove(pair.Key);
                     pair.Value.Layer.ClearSource();
@@ -195,11 +205,16 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         layer.SetCaptureIssue(null);
         try
         {
-            source = _factory.TryOpen(device, mode);
+            source = await Task.Run(() => _factory.TryOpen(device, mode)).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex)
         {
             layer.SetCaptureIssue(ex.Message);
+            source = null;
+        }
+        catch (COMException ex)
+        {
+            layer.SetCaptureIssue(CameraCaptureError.UserMessage(ex.HResult));
             source = null;
         }
         catch
@@ -229,6 +244,12 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
             layer.SetCaptureIssue(ex.Message);
             return;
         }
+        catch (COMException ex)
+        {
+            await CloseOpenAsync(open).ConfigureAwait(false);
+            layer.SetCaptureIssue(CameraCaptureError.UserMessage(ex.HResult));
+            return;
+        }
         catch
         {
             await CloseOpenAsync(open).ConfigureAwait(false);
@@ -242,10 +263,11 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         var keep = false;
         lock (_gate)
         {
-            if (_running)
+            if (_running && !open.Closed && !source.IsClosed)
             {
                 if (_open.TryGetValue(layer.Id, out var existing) && !ReferenceEquals(existing, open))
                 {
+                    existing.Closed = true;
                     replaced = existing;
                 }
 
@@ -267,14 +289,31 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
     private void OnSourceClosed(OpenCamera open)
     {
-        open.Layer.ClearSource();
-        open.Layer.SetCaptureIssue("Camera disconnected. Reconnect it or choose another camera.");
-        if (!_running)
+        lock (_gate)
         {
-            return;
+            // CloseOpenAsync marks intentional stops first; do not turn those into disconnects.
+            if (open.Closed)
+            {
+                return;
+            }
+
+            open.Closed = true;
+            if (_open.TryGetValue(open.Layer.Id, out var current) && ReferenceEquals(current, open))
+            {
+                _open.Remove(open.Layer.Id);
+            }
         }
 
-        _ = SyncAsync();
+        const string disconnected = "Camera disconnected. Reconnect it or choose another camera.";
+        var message = open.Source.FailureHResult is int hresult
+            ? CameraCaptureError.UserMessageOrDefault(hresult, disconnected)
+            : disconnected;
+        open.Layer.ClearSource();
+        open.Layer.SetCaptureIssue(message);
+
+        // A later hub refresh or picker rebind triggers SyncAsync and opens a fresh source.
+        // Do not immediately reopen a failed device in an unbounded retry loop.
+        _ = CloseOpenAsync(open, preserveCaptureIssue: true);
     }
 
     private async Task DrainAsync(OpenCamera open)
@@ -286,9 +325,14 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
             {
                 try
                 {
-                    if (_privacy.TryAdmit())
+                    lock (_gate)
                     {
-                        open.Layer.SetSourceBgra(sample.Bgra, sample.Width, sample.Height);
+                        // The close handler uses this same lock, so an already-dequeued frame
+                        // cannot publish after a disconnect and erase its user-facing issue.
+                        if (!open.Closed && _running && _privacy.TryAdmit())
+                        {
+                            open.Layer.SetSourceBgra(sample.Bgra, sample.Width, sample.Height);
+                        }
                     }
                 }
                 finally
@@ -310,8 +354,16 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         }
     }
 
-    private static async Task CloseOpenAsync(OpenCamera open)
+    private Task CloseOpenAsync(OpenCamera open, bool preserveCaptureIssue = false) =>
+        Task.Run(() => CloseOpenCoreAsync(open, preserveCaptureIssue));
+
+    private async Task CloseOpenCoreAsync(OpenCamera open, bool preserveCaptureIssue)
     {
+        lock (_gate)
+        {
+            open.Closed = true;
+        }
+
         try { open.Cts.Cancel(); } catch { /* ignore */ }
         try { await open.Source.StopAsync().ConfigureAwait(false); } catch { /* ignore */ }
         if (open.DrainTask is not null)
@@ -329,8 +381,11 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         try { await open.Source.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         open.Queue.Dispose();
         try { open.Cts.Dispose(); } catch { /* ignore */ }
-        open.Layer.ClearSource();
-        open.Layer.SetCaptureIssue(null);
+        if (!preserveCaptureIssue)
+        {
+            open.Layer.ClearSource();
+            open.Layer.SetCaptureIssue(null);
+        }
     }
 
     private sealed class OpenCamera
@@ -358,5 +413,6 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         public BoundedSampleQueue<VideoFrameSample> Queue { get; }
         public CancellationTokenSource Cts { get; }
         public Task? DrainTask { get; set; }
+        public bool Closed { get; set; }
     }
 }

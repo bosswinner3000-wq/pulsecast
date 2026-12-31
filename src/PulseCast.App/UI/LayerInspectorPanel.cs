@@ -30,6 +30,7 @@ public sealed class LayerInspectorPanel : Panel
     private readonly TextBox _textBox = new();
     private readonly Label _honestyLabel = new();
     private readonly Label _titleLabel = new();
+    private readonly List<PreviewLayer> _captureIssueSubscriptions = new();
     private bool _suppressUi;
     private bool _editVertical;
     private bool _pruningPlacements;
@@ -68,6 +69,13 @@ public sealed class LayerInspectorPanel : Panel
             {
                 _vertical.Changed -= OnGraphChanged;
             }
+
+            foreach (var layer in _captureIssueSubscriptions)
+            {
+                layer.CaptureIssueChanged -= OnCaptureIssueChanged;
+            }
+
+            _captureIssueSubscriptions.Clear();
         };
 
         BuildUi();
@@ -109,6 +117,37 @@ public sealed class LayerInspectorPanel : Panel
         else
         {
             RefreshFromGraph();
+        }
+    }
+
+    private void OnCaptureIssueChanged()
+    {
+        if (IsDisposed || Disposing)
+        {
+            return;
+        }
+
+        if (IsHandleCreated && InvokeRequired)
+        {
+            BeginInvoke(RefreshHonestyLabel);
+            return;
+        }
+
+        RefreshHonestyLabel();
+    }
+
+    private void SyncCaptureIssueSubscriptions()
+    {
+        foreach (var layer in _captureIssueSubscriptions)
+        {
+            layer.CaptureIssueChanged -= OnCaptureIssueChanged;
+        }
+
+        _captureIssueSubscriptions.Clear();
+        foreach (var layer in _graph.Layers)
+        {
+            layer.CaptureIssueChanged += OnCaptureIssueChanged;
+            _captureIssueSubscriptions.Add(layer);
         }
     }
 
@@ -454,6 +493,7 @@ public sealed class LayerInspectorPanel : Panel
 
     private void RefreshFromGraph()
     {
+        SyncCaptureIssueSubscriptions();
         _suppressUi = true;
         try
         {
@@ -520,9 +560,7 @@ public sealed class LayerInspectorPanel : Panel
 
         if (layer is null)
         {
-            _honestyLabel.Text = _editVertical
-                ? "Vertical crop reframes the portrait canvas. Landscape layer crop is unchanged."
-                : "No Studio Mode. Add a short source; drag it on the preview.";
+            RefreshHonestyLabel();
             return;
         }
 
@@ -537,6 +575,20 @@ public sealed class LayerInspectorPanel : Panel
             _cropBottom.Value = (decimal)Math.Round(layer.CropBottom * 100);
         }
         _textBox.Text = layer.Kind == PreviewLayerKind.Text ? layer.TextContent : string.Empty;
+        RefreshHonestyLabel();
+    }
+
+    private void RefreshHonestyLabel()
+    {
+        var layer = _graph.Selected;
+        if (layer is null)
+        {
+            _honestyLabel.Text = _editVertical
+                ? "Vertical crop reframes the portrait canvas. Landscape layer crop is unchanged."
+                : "No Studio Mode. Add a short source; drag it on the preview.";
+            return;
+        }
+
         _honestyLabel.Text = layer.IsDeviceStub
             ? layer.HonestyNote
             : "Crop and opacity stay here — rearrange with Up/Down on the big preview list.";

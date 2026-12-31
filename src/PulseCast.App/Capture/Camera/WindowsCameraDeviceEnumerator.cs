@@ -71,7 +71,7 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
         }
     }
 
-    private static IReadOnlyList<CameraDeviceInfo> RunBounded(
+    internal static IReadOnlyList<CameraDeviceInfo> RunBounded(
         Func<IReadOnlyList<CameraDeviceInfo>> enumerate,
         TimeSpan timeout)
     {
@@ -79,6 +79,11 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
         if (!task.Wait(timeout))
         {
             Interlocked.Exchange(ref _mfStuck, 1);
+            _ = task.ContinueWith(
+                _ => Interlocked.Exchange(ref _mfStuck, 0),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
             throw new TimeoutException("Camera enumeration timed out.");
         }
 

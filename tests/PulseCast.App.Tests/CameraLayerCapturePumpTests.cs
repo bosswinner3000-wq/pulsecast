@@ -180,6 +180,172 @@ public class CameraLayerCapturePumpTests
         Assert.True(camera.IsDeviceStub);
     }
 
+    [Fact(Timeout = 15000)]
+    public async Task Pump_StartComFailure_MapsWindowsPrivacyInstructions()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(SmallWebcam());
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        var factory = new FakeCameraCaptureSourceFactory
+        {
+            CreateSource = (_, _) => new StartFailingSource(
+                new System.Runtime.InteropServices.COMException(
+                    "Access denied.",
+                    unchecked((int)0x80070005)))
+        };
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+
+        Assert.Contains("Windows privacy settings", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Pump_UnexpectedClose_WaitsForExplicitRetry_ThenOpensFreshSource()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(SmallWebcam());
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        var factory = new FakeCameraCaptureSourceFactory();
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+        Assert.True(await WaitUntilAsync(() => camera.HasLiveCapture));
+
+        factory.Opened.Single().CloseSource();
+        Assert.True(await WaitUntilAsync(() => camera.HonestyNote.Contains(
+            "disconnected",
+            StringComparison.OrdinalIgnoreCase)));
+        await Task.Delay(150);
+        Assert.Single(factory.Opened);
+
+        graph.NotifyMutated();
+
+        Assert.True(await WaitUntilAsync(() => factory.Opened.Count == 2 && camera.HasLiveCapture));
+        Assert.Equal(2, factory.Opened.Count);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Pump_UnexpectedCloseThenDeviceRemoval_KeepsDisconnectIssue()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        var watcher = new SimulatedCameraHotPlugWatcher();
+        var device = SmallWebcam();
+        enumerator.Add(device);
+        using var hub = new CameraDeviceHub(enumerator, watcher);
+        var graph = new PreviewLayerGraph();
+        var camera = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
+        CameraLayerBinder.Bind(camera, device, device.Modes[0]);
+        var factory = new FakeCameraCaptureSourceFactory();
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+        Assert.True(await WaitUntilAsync(() => camera.HasLiveCapture));
+
+        factory.Opened.Single().CloseSource();
+        Assert.True(await WaitUntilAsync(() => camera.HonestyNote.Contains(
+            "disconnected",
+            StringComparison.OrdinalIgnoreCase)));
+        enumerator.Remove(device.Id);
+        watcher.NotifyDevicesChanged();
+
+        await Task.Delay(150);
+        Assert.True(camera.IsBoundToDevice);
+        Assert.Contains("disconnected", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Pump_AsyncAccessDenied_MapsWindowsPrivacyInstructions()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(SmallWebcam());
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        var source = new ControllableCameraSource();
+        var factory = new FakeCameraCaptureSourceFactory { CreateSource = (_, _) => source };
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+
+        source.CloseSource(unchecked((int)0x80070005));
+
+        Assert.True(await WaitUntilAsync(() => camera.HonestyNote.Contains(
+            "Windows privacy settings",
+            StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain("disconnected", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Pump_ClosedSource_CannotPublishAQueuedFrame()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(SmallWebcam());
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        var source = new ControllableCameraSource();
+        var factory = new FakeCameraCaptureSourceFactory { CreateSource = (_, _) => source };
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+
+        source.CloseSource();
+        source.TryEnqueue(91, 92, 93);
+
+        Assert.True(await WaitUntilAsync(() => camera.HonestyNote.Contains(
+            "disconnected",
+            StringComparison.OrdinalIgnoreCase)));
+        await Task.Delay(150);
+        Assert.False(camera.HasLiveCapture);
+        Assert.True(camera.IsDeviceStub);
+    }
+
+    [Fact]
+    public void Pump_StartAndStop_OffloadOpenAndTeardownFromSta()
+    {
+        Exception? threadFault = null;
+        using var done = new ManualResetEventSlim(false);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var enumerator = new SimulatedCameraDeviceEnumerator();
+                enumerator.Add(SmallWebcam());
+                using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+                var graph = new PreviewLayerGraph();
+                new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+                var factory = new ApartmentRecordingFactory();
+                var pump = new CameraLayerCapturePump(graph, hub, factory);
+
+                pump.StartAsync(new PrivacyGate(), new CopyAccounting()).GetAwaiter().GetResult();
+                pump.StopAsync().GetAwaiter().GetResult();
+                pump.DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+                Assert.NotEqual(ApartmentState.STA, factory.OpenApartment);
+                Assert.NotEqual(ApartmentState.STA, factory.Source.StopApartment);
+            }
+            catch (Exception ex)
+            {
+                threadFault = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+
+        Assert.True(done.Wait(TimeSpan.FromSeconds(10)), "STA camera pump test timed out.");
+        Assert.True(threadFault is null, threadFault?.ToString());
+    }
+
     [Fact]
     public void Compositor_BlitsLiveCameraFrame_ThenStubAfterClear()
     {
@@ -206,6 +372,127 @@ public class CameraLayerCapturePumpTests
         Assert.Equal(70, canvas[0]);
         Assert.Equal(71, canvas[1]);
         Assert.Equal(72, canvas[2]);
+    }
+
+    private sealed class ControllableCameraSource : IVideoCaptureSource
+    {
+        private BoundedSampleQueue<VideoFrameSample>? _sink;
+        private int _closed = 1;
+
+        public string DisplayName => "Controllable camera";
+        public int Width => 8;
+        public int Height => 8;
+        public int Generation => 1;
+        public bool IsClosed => Volatile.Read(ref _closed) != 0;
+        public int? FailureHResult { get; private set; }
+
+        public event Action? SourceClosed;
+        public event Action<int, int>? SizeChanged { add { } remove { } }
+
+        public Task StartAsync(
+            BoundedSampleQueue<VideoFrameSample> sink,
+            PrivacyGate privacy,
+            CopyAccounting copies,
+            CancellationToken cancellationToken)
+        {
+            _sink = sink;
+            Interlocked.Exchange(ref _closed, 0);
+            return Task.CompletedTask;
+        }
+
+        public void CloseSource(int? hresult = null)
+        {
+            FailureHResult = hresult;
+            if (Interlocked.Exchange(ref _closed, 1) == 0)
+            {
+                SourceClosed?.Invoke();
+            }
+        }
+
+        public bool TryEnqueue(byte b, byte g, byte r)
+        {
+            if (_sink is null)
+            {
+                return false;
+            }
+
+            var pixels = new byte[Width * Height * 4];
+            for (var i = 0; i < pixels.Length; i += 4)
+            {
+                pixels[i] = b;
+                pixels[i + 1] = g;
+                pixels[i + 2] = r;
+                pixels[i + 3] = 255;
+            }
+
+            try
+            {
+                return _sink.TryEnqueue(new VideoFrameSample(Width, Height, 0, Generation, pixels));
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+        }
+
+        public Task StopAsync()
+        {
+            Interlocked.Exchange(ref _closed, 1);
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Interlocked.Exchange(ref _closed, 1);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class ApartmentRecordingFactory : ICameraCaptureSourceFactory
+    {
+        public string BackendDescription => "Apartment recording fake";
+        public ApartmentState OpenApartment { get; private set; }
+        public ApartmentRecordingSource Source { get; } = new();
+
+        public IVideoCaptureSource TryOpen(CameraDeviceInfo device, CameraCaptureMode mode)
+        {
+            OpenApartment = Thread.CurrentThread.GetApartmentState();
+            return Source;
+        }
+    }
+
+    private sealed class ApartmentRecordingSource : IVideoCaptureSource
+    {
+        private int _closed = 1;
+
+        public string DisplayName => "Apartment recording camera";
+        public int Width => 8;
+        public int Height => 8;
+        public int Generation => 1;
+        public bool IsClosed => Volatile.Read(ref _closed) != 0;
+        public ApartmentState StopApartment { get; private set; }
+
+        public event Action? SourceClosed { add { } remove { } }
+        public event Action<int, int>? SizeChanged { add { } remove { } }
+
+        public Task StartAsync(
+            BoundedSampleQueue<VideoFrameSample> sink,
+            PrivacyGate privacy,
+            CopyAccounting copies,
+            CancellationToken cancellationToken)
+        {
+            Interlocked.Exchange(ref _closed, 0);
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync()
+        {
+            StopApartment = Thread.CurrentThread.GetApartmentState();
+            Interlocked.Exchange(ref _closed, 1);
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class StartFailingSource : IVideoCaptureSource

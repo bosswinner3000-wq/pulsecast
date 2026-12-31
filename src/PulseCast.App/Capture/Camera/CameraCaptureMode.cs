@@ -4,8 +4,19 @@ namespace PulseCast.App.Capture.Camera;
 /// One mode the connected device actually reports. Basic UI shows
 /// <see cref="DisplayLabel"/> (e.g. 4K · 30 fps); format jargon stays secondary.
 /// </summary>
-public sealed record CameraCaptureMode(int Width, int Height, int FramesPerSecond, string Subtype)
+public sealed record CameraCaptureMode(
+    int Width,
+    int Height,
+    int FramesPerSecond,
+    string Subtype,
+    uint FrameRateNumerator = 0,
+    uint FrameRateDenominator = 0)
 {
+    internal (uint Numerator, uint Denominator) CaptureFrameRate =>
+        FrameRateNumerator > 0 && FrameRateDenominator > 0
+            ? (FrameRateNumerator, FrameRateDenominator)
+            : ((uint)FramesPerSecond, 1);
+
     public string DisplayLabel
     {
         get

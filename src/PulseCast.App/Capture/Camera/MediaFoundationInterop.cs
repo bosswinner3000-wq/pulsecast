@@ -20,7 +20,7 @@ internal static class MediaFoundationInterop
     public static readonly Guid VideoFormatRgb32 = new("00000016-0000-0010-8000-00AA00389B71");
     public static readonly Guid FrameSize = new("1652C33D-D6B2-4012-B834-72030849A37D");
     public static readonly Guid FrameRate = new("C459A2E8-3D2C-4E44-B132-FEE5156C7BB0");
-    public static readonly Guid DefaultStride = new("644BFE0C-3E6F-4F5F-A814-24CC18B50ABF");
+    public static readonly Guid DefaultStride = new("644B4E48-1E02-4516-B0EB-C01CA9D49AC6");
 
     public static void Check(int hresult)
     {

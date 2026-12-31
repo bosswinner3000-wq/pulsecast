@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using PulseCast.App.Capture;
 using PulseCast.App.Capture.Camera;
 using Xunit;
 
@@ -72,6 +73,98 @@ public class MediaFoundationCameraTests
         {
             pin.Free();
         }
+    }
+
+    [Fact]
+    public void DefaultStride_MatchesTheWindowsSdkGuid()
+    {
+        Assert.Equal(
+            new Guid("644B4E48-1E02-4516-B0EB-C01CA9D49AC6"),
+            MediaFoundationInterop.DefaultStride);
+    }
+
+    [Fact]
+    public void NativeFrameRate_PreservesTheDeviceRatioForCaptureRequests()
+    {
+        var mode = MediaFoundationDevice.CreateMode(
+            1920,
+            1080,
+            rateNumerator: 30000,
+            rateDenominator: 1001,
+            MediaFoundationInterop.VideoFormatRgb32);
+
+        Assert.Equal(30, mode.FramesPerSecond);
+        Assert.Equal(30000u, mode.FrameRateNumerator);
+        Assert.Equal(1001u, mode.FrameRateDenominator);
+        Assert.Equal("1080p · 30 fps", mode.DisplayLabel);
+    }
+
+    [Fact]
+    public async Task EnumerationTimeout_ClearsBlockedStateWhenTheWorkerFinishes()
+    {
+        var blockedField = typeof(WindowsCameraDeviceEnumerator).GetField(
+            "_mfStuck",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        blockedField.SetValue(null, 0);
+
+        try
+        {
+            var timedOut = Task.Run(() => Assert.Throws<TimeoutException>(() =>
+                WindowsCameraDeviceEnumerator.RunBounded(
+                    () =>
+                    {
+                        entered.TrySetResult();
+                        release.Task.GetAwaiter().GetResult();
+                        return Array.Empty<CameraDeviceInfo>();
+                    },
+                    TimeSpan.FromMilliseconds(20))));
+
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await timedOut.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(1, blockedField.GetValue(null));
+
+            release.TrySetResult();
+            var deadline = DateTime.UtcNow.AddSeconds(2);
+            while (DateTime.UtcNow < deadline && !Equals(blockedField.GetValue(null), 0))
+            {
+                await Task.Delay(10);
+            }
+
+            Assert.Equal(0, blockedField.GetValue(null));
+        }
+        finally
+        {
+            release.TrySetResult();
+            blockedField.SetValue(null, 0);
+        }
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task SimulatedCameraAdmission_DoesNotCountAsPublishedOutput()
+    {
+        var device = new CameraDeviceInfo(
+            "sim-small-cam",
+            "Acme UVC",
+            CameraDeviceKind.Webcam,
+            IsUvcClassCompliant: true,
+            Modes: new[] { new CameraCaptureMode(8, 8, 30, "YUY2") },
+            VendorHonestyNote: string.Empty);
+        await using var source = new SimulatedCameraCaptureSource(device, device.Modes[0]);
+        using var queue = new BoundedSampleQueue<VideoFrameSample>(2);
+        var copies = new CopyAccounting();
+
+        await source.StartAsync(queue, new PrivacyGate(), copies, CancellationToken.None);
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline && queue.Count == 0)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(queue.Count > 0);
+        Assert.Equal(0, copies.VideoFramesPublished);
+        await source.StopAsync();
     }
 
     [Theory]

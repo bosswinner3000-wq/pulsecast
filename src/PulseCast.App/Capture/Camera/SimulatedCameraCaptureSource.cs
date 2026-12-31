@@ -119,11 +119,8 @@ public sealed class SimulatedCameraCaptureSource : IVideoCaptureSource
                 copies.AddDroppedVideo();
                 sample.Dispose();
             }
-            else
-            {
-                copies.AddPublishedVideo();
-            }
 
+            // Queue admission is not published output; CapturePipeBridge counts actual pipe writes.
             try { await Task.Delay(delayMs, ct).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
         }
     }

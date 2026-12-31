@@ -67,6 +67,67 @@ public class WindowsCameraHardwareTests
         Assert.False(layer.HasLiveCapture);
     }
 
+    [Fact(Timeout = 30000)]
+    public async Task LiveCameraLayerPump_StaStartAndStop_DeliversFrame_WhenHardwareOptInIsSet()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("PULSECAST_LIVE_CAMERA_TEST"), "1", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var enumerator = new WindowsCameraDeviceEnumerator();
+        var device = enumerator.Enumerate().FirstOrDefault();
+        Assert.True(device is not null, "No Windows camera was found.");
+        Assert.NotEmpty(device.Modes);
+        var mode = CameraCaptureMode.AutoPick(device.Modes);
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        var layer = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
+        CameraLayerBinder.Bind(layer, device, mode);
+        await using var pump = new CameraLayerCapturePump(graph, hub, new WindowsCameraCaptureSourceFactory());
+        using var started = new ManualResetEventSlim(false);
+        using var stopRequested = new ManualResetEventSlim(false);
+        using var stopped = new ManualResetEventSlim(false);
+        Exception? threadFault = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                pump.StartAsync(new PrivacyGate(), new CopyAccounting()).GetAwaiter().GetResult();
+                started.Set();
+                stopRequested.Wait(TimeSpan.FromSeconds(20));
+                pump.StopAsync().GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                threadFault = ex;
+                started.Set();
+            }
+            finally
+            {
+                stopped.Set();
+            }
+        });
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(started.Wait(TimeSpan.FromSeconds(20)), "STA camera pump start timed out.");
+        Assert.True(threadFault is null, threadFault?.ToString());
+
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < deadline && !layer.HasLiveCapture && threadFault is null)
+        {
+            await Task.Delay(25);
+        }
+
+        var receivedFrame = layer.HasLiveCapture;
+        stopRequested.Set();
+        Assert.True(stopped.Wait(TimeSpan.FromSeconds(20)), "STA camera pump stop timed out.");
+        Assert.True(threadFault is null, threadFault?.ToString());
+        Assert.True(receivedFrame, "The STA-started pump did not publish a real frame.");
+        _output.WriteLine("STA start and stop completed with a live Media Foundation frame.");
+    }
+
     private async Task<VideoFrameSample> CaptureOneFrameAsync(CameraDeviceInfo device, CameraCaptureMode mode)
     {
         await using var source = Assert.IsAssignableFrom<IVideoCaptureSource>(

@@ -11,12 +11,16 @@ internal static class CameraCaptureError
     private const int ElementNotFound = unchecked((int)0x80070490);
     private const int AttributeNotFound = unchecked((int)0xC00D36E6);
 
-    public static string UserMessage(int hresult) => hresult switch
+    public static string UserMessage(int hresult) => UserMessageOrDefault(
+        hresult,
+        "The camera could not be opened. Reconnect it or choose another camera, then retry.");
+
+    public static string UserMessageOrDefault(int hresult, string fallback) => hresult switch
     {
         AccessDenied => "Camera access is blocked. Allow camera access in Windows privacy settings, then retry.",
         SharingViolation or Busy => "The camera is in use by another app. Close that app's camera, then retry.",
         FileNotFound or ElementNotFound or AttributeNotFound => "Camera not found. Reconnect it, then refresh the camera list and choose it again.",
-        _ => "The camera could not be opened. Reconnect it or choose another camera, then retry."
+        _ => fallback
     };
 
     public static InvalidOperationException Exception(int hresult, Exception? inner = null) =>

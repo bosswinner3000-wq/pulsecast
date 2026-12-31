@@ -21,6 +21,7 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
     private int _closed;
     private int _stopping;
     private int _started;
+    private int _failureHResult;
     private bool _disposed;
 
     public WindowsMediaFoundationCameraSource(CameraDeviceInfo device, CameraCaptureMode mode)
@@ -54,6 +55,14 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
     public int Height => Volatile.Read(ref _height);
     public int Generation => Volatile.Read(ref _generation);
     public bool IsClosed => Volatile.Read(ref _closed) != 0;
+    public int? FailureHResult
+    {
+        get
+        {
+            var hresult = Volatile.Read(ref _failureHResult);
+            return hresult == 0 ? null : hresult;
+        }
+    }
 
     public event Action? SourceClosed;
     public event Action<int, int>? SizeChanged;
@@ -166,9 +175,10 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
             MediaFoundationInterop.Check(target.SetUINT64(
                 MediaFoundationInterop.FrameSize,
                 MediaFoundationInterop.PackRatio((uint)mode.Width, (uint)mode.Height)));
+            var (rateNumerator, rateDenominator) = mode.CaptureFrameRate;
             MediaFoundationInterop.Check(target.SetUINT64(
                 MediaFoundationInterop.FrameRate,
-                MediaFoundationInterop.PackRatio((uint)mode.FramesPerSecond, 1)));
+                MediaFoundationInterop.PackRatio(rateNumerator, rateDenominator)));
             MediaFoundationInterop.Check(target.SetUINT32(
                 MediaFoundationInterop.DefaultStride,
                 unchecked((uint)checked(mode.Width * 4))));
@@ -220,6 +230,7 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
     private void OnReadSample(int status, uint streamFlags, long timestamp, IntPtr samplePointer)
     {
         var failed = false;
+        int? failureHResult = null;
         lock (_callbackGate)
         {
             if (Volatile.Read(ref _stopping) != 0)
@@ -230,6 +241,7 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
             if (status < 0)
             {
                 failed = true;
+                failureHResult = status;
             }
             else
             {
@@ -250,9 +262,10 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
                         failed = true;
                     }
                 }
-                catch (COMException)
+                catch (COMException ex)
                 {
                     failed = true;
+                    failureHResult = ex.HResult;
                 }
                 catch (Exception) when (samplePointer != IntPtr.Zero)
                 {
@@ -263,13 +276,17 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
 
         if (failed)
         {
-            FailUnexpectedly();
+            FailUnexpectedly(failureHResult);
             return;
         }
 
         try
         {
             RequestNextSample();
+        }
+        catch (COMException ex)
+        {
+            FailUnexpectedly(ex.HResult);
         }
         catch
         {
@@ -316,10 +333,8 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
             {
                 copies.AddDroppedVideo();
             }
-            else
-            {
-                copies.AddPublishedVideo();
-            }
+
+            // Queue admission is not published output; CapturePipeBridge counts actual pipe writes.
         }
         finally
         {
@@ -344,8 +359,13 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
             IntPtr.Zero));
     }
 
-    private void FailUnexpectedly()
+    private void FailUnexpectedly(int? hresult = null)
     {
+        if (hresult is int failure && failure != 0)
+        {
+            Interlocked.Exchange(ref _failureHResult, failure);
+        }
+
         if (Interlocked.Exchange(ref _closed, 1) != 0)
         {
             return;

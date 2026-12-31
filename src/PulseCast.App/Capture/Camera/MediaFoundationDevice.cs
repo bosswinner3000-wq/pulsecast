@@ -120,8 +120,25 @@ internal static class MediaFoundationDevice
             return false;
         }
 
-        mode = new CameraCaptureMode((int)width, (int)height, framesPerSecond, SubtypeName(subtype));
+        mode = CreateMode(width, height, rateNumerator, rateDenominator, subtype);
         return true;
+    }
+
+    internal static CameraCaptureMode CreateMode(
+        uint width,
+        uint height,
+        uint rateNumerator,
+        uint rateDenominator,
+        Guid subtype)
+    {
+        var framesPerSecond = (int)Math.Round(rateNumerator / (double)rateDenominator);
+        return new CameraCaptureMode(
+            (int)width,
+            (int)height,
+            framesPerSecond,
+            SubtypeName(subtype),
+            rateNumerator,
+            rateDenominator);
     }
 
     private static string SubtypeName(Guid subtype)
