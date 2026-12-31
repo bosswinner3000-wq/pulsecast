@@ -17,6 +17,7 @@ public sealed class PreviewLayer
     private byte[]? _sourceBgra;
     private int _sourceWidth;
     private int _sourceHeight;
+    private string? _captureIssue;
 
     private PreviewLayer(string id, PreviewLayerKind kind, string displayName)
     {
@@ -87,7 +88,14 @@ public sealed class PreviewLayer
             {
                 if (!HasLiveCapture)
                 {
-                    var inactive = $"{DisplayName} — listed by plain name; {PreviewCaptureInactiveHonesty} (placeholder).";
+                    string inactive;
+                    lock (_sourceGate)
+                    {
+                        inactive = string.IsNullOrWhiteSpace(_captureIssue)
+                            ? $"{DisplayName} — listed by plain name; {PreviewCaptureInactiveHonesty} (placeholder)."
+                            : $"{DisplayName} — {_captureIssue} (placeholder).";
+                    }
+
                     if (!string.IsNullOrWhiteSpace(BoundVendorHonesty))
                     {
                         inactive += " " + BoundVendorHonesty;
@@ -243,6 +251,15 @@ public sealed class PreviewLayer
             _sourceBgra = copy;
             _sourceWidth = width;
             _sourceHeight = height;
+            _captureIssue = null;
+        }
+    }
+
+    public void SetCaptureIssue(string? message)
+    {
+        lock (_sourceGate)
+        {
+            _captureIssue = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
         }
     }
 

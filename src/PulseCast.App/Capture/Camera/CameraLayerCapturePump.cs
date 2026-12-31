@@ -3,7 +3,7 @@ namespace PulseCast.App.Capture.Camera;
 /// <summary>
 /// Opens bound camera / capture-card sources and copies the latest frame onto
 /// preview layers. When open fails or a device disconnects, layers fall back to
-/// stub colors. Windows Media Foundation open currently returns null.
+/// stub colors and a plain-language capture issue.
 /// </summary>
 public sealed class CameraLayerCapturePump : IAsyncDisposable
 {
@@ -192,12 +192,19 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
     private async Task OpenAsync(PreviewLayer layer, CameraDeviceInfo device, CameraCaptureMode mode)
     {
         IVideoCaptureSource? source;
+        layer.SetCaptureIssue(null);
         try
         {
             source = _factory.TryOpen(device, mode);
         }
+        catch (InvalidOperationException ex)
+        {
+            layer.SetCaptureIssue(ex.Message);
+            source = null;
+        }
         catch
         {
+            layer.SetCaptureIssue("Camera could not be opened. Choose it again or try another camera.");
             source = null;
         }
 
@@ -216,10 +223,16 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         {
             await source.StartAsync(queue, _privacy, _copies, linked.Token).ConfigureAwait(false);
         }
+        catch (InvalidOperationException ex)
+        {
+            await CloseOpenAsync(open).ConfigureAwait(false);
+            layer.SetCaptureIssue(ex.Message);
+            return;
+        }
         catch
         {
-            layer.ClearSource();
             await CloseOpenAsync(open).ConfigureAwait(false);
+            layer.SetCaptureIssue("Camera could not be started. Reconnect it or choose another camera, then retry.");
             return;
         }
 
@@ -255,6 +268,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
     private void OnSourceClosed(OpenCamera open)
     {
         open.Layer.ClearSource();
+        open.Layer.SetCaptureIssue("Camera disconnected. Reconnect it or choose another camera.");
         if (!_running)
         {
             return;
@@ -316,6 +330,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         open.Queue.Dispose();
         try { open.Cts.Dispose(); } catch { /* ignore */ }
         open.Layer.ClearSource();
+        open.Layer.SetCaptureIssue(null);
     }
 
     private sealed class OpenCamera

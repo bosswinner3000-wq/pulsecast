@@ -27,7 +27,11 @@ public static class CameraDeviceServices
 
     public static ICameraCaptureSourceFactory CreateDefaultCaptureFactory()
     {
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows()
+            && !string.Equals(
+                Environment.GetEnvironmentVariable("PULSECAST_CAMERA_BACKEND"),
+                "sim",
+                StringComparison.OrdinalIgnoreCase))
         {
             return new WindowsCameraCaptureSourceFactory();
         }

@@ -11,10 +11,10 @@ namespace PulseCast.App.Capture.Camera;
 [SupportedOSPlatform("windows10.0.19041")]
 public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
 {
-    private static readonly Guid MfDevsourceAttributeSourceType = new("C60AC5FE-252A-478F-A0EF-AFD569EE50FC");
-    private static readonly Guid MfDevsourceAttributeSourceTypeVidcapGuid = new("8AC3587A-4AE7-42D8-99E0-0A6019FFF587");
+    private static readonly Guid MfDevsourceAttributeSourceType = new("C60AC5FE-252A-478F-A0EF-BC8FA5F7CAD3");
+    private static readonly Guid MfDevsourceAttributeSourceTypeVidcapGuid = new("8AC3587A-4AE7-42D8-99E0-0A6013EEF90F");
     private static readonly Guid MfDevsourceAttributeFriendlyName = new("60D0E559-52F8-4FA2-BBCE-ACDB34A8EC01");
-    private static readonly Guid MfDevsourceAttributeSourceTypeVidcapSymbolicLink = new("58F0AAD8-22AE-4AD4-8E6C-1B465A992B86");
+    private static readonly Guid MfDevsourceAttributeSourceTypeVidcapSymbolicLink = new("58F0AAD8-22BF-4F8A-BB3D-D2C4978C6E2F");
 
     private string _backend = "Media Foundation / Windows.Media.Capture (not probed yet).";
 
@@ -22,7 +22,6 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
 
     private static readonly object EnumerateGate = new();
     private static int _mfStuck;
-    private static int _mfStarted;
 
     public IReadOnlyList<CameraDeviceInfo> Enumerate()
     {
@@ -136,7 +135,7 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
                         var kind = CameraDeviceClassifier.Classify(name);
                         var uvc = CameraDeviceClassifier.LooksUvcClassCompliant(name, kind);
                         // Empty modes are honest — never invent 4K · 120 fps.
-                        var modes = WindowsCameraModeProbe.TryProbe(source);
+                        var modes = WindowsCameraModeProbe.TryProbe(id);
                         list.Add(
                             new CameraDeviceInfo(
                                 id,
@@ -169,21 +168,7 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
         }
     }
 
-    private static void EnsureMediaFoundationStarted()
-    {
-        if (Volatile.Read(ref _mfStarted) != 0)
-        {
-            return;
-        }
-
-        var hr = MFStartup(0x70, 0);
-        if (hr < 0)
-        {
-            throw new COMException("MFStartup failed.", hr);
-        }
-
-        Volatile.Write(ref _mfStarted, 1);
-    }
+    private static void EnsureMediaFoundationStarted() => MediaFoundationRuntime.EnsureStarted();
 
     private static IReadOnlyList<CameraDeviceInfo> EnumerateViaDeviceInformation()
     {
@@ -270,9 +255,9 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
         [PreserveSig] int SetUINT64(in Guid guidKey, ulong unValue);
         void SetDouble();
         [PreserveSig] int SetGUID(in Guid guidKey, in Guid guidValue);
-        [PreserveSig] int SetString([In, MarshalAs(UnmanagedType.LPWStr)] string wszValue);
+        [PreserveSig] int SetString(in Guid guidKey, [In, MarshalAs(UnmanagedType.LPWStr)] string wszValue);
         void SetBlob();
-        void SetUnknown();
+        [PreserveSig] int SetUnknown(in Guid guidKey, [MarshalAs(UnmanagedType.IUnknown)] object pUnknown);
         void LockStore();
         void UnlockStore();
         void GetCount();

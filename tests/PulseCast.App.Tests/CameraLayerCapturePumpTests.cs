@@ -115,6 +115,71 @@ public class CameraLayerCapturePumpTests
         }
     }
 
+    [Fact(Timeout = 15000)]
+    public async Task Pump_PermissionDenied_ShowsPlainWindowsPrivacyInstructions()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(SmallWebcam());
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        var factory = new FakeCameraCaptureSourceFactory
+        {
+            OpenException = new InvalidOperationException(
+                "Camera access is blocked. Allow camera access in Windows privacy settings, then retry.")
+        };
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+
+        Assert.Contains("Windows privacy settings", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.True(camera.IsDeviceStub);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Pump_StartFailure_KeepsPlainCameraIssueVisible()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(SmallWebcam());
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        var factory = new FakeCameraCaptureSourceFactory
+        {
+            CreateSource = (_, _) => new StartFailingSource(
+                new InvalidOperationException("The camera is in use by another app. Close that app's camera, then retry."))
+        };
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+
+        Assert.Contains("in use by another app", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.True(camera.IsDeviceStub);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Pump_UnexpectedClose_ExplainsCameraDisconnected()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(SmallWebcam());
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        var factory = new FakeCameraCaptureSourceFactory();
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+        Assert.True(await WaitUntilAsync(() => camera.HasLiveCapture));
+
+        factory.Opened.Single().CloseSource();
+
+        Assert.True(await WaitUntilAsync(() =>
+            camera.HonestyNote.Contains("disconnected", StringComparison.OrdinalIgnoreCase)));
+        Assert.True(camera.IsDeviceStub);
+    }
+
     [Fact]
     public void Compositor_BlitsLiveCameraFrame_ThenStubAfterClear()
     {
@@ -141,6 +206,31 @@ public class CameraLayerCapturePumpTests
         Assert.Equal(70, canvas[0]);
         Assert.Equal(71, canvas[1]);
         Assert.Equal(72, canvas[2]);
+    }
+
+    private sealed class StartFailingSource : IVideoCaptureSource
+    {
+        private readonly Exception _exception;
+
+        public StartFailingSource(Exception exception) => _exception = exception;
+
+        public string DisplayName => "Failing camera";
+        public int Width => 8;
+        public int Height => 8;
+        public int Generation => 1;
+        public bool IsClosed => true;
+
+        public event Action? SourceClosed { add { } remove { } }
+        public event Action<int, int>? SizeChanged { add { } remove { } }
+
+        public Task StartAsync(
+            BoundedSampleQueue<VideoFrameSample> sink,
+            PrivacyGate privacy,
+            CopyAccounting copies,
+            CancellationToken cancellationToken) => Task.FromException(_exception);
+
+        public Task StopAsync() => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static CameraDeviceInfo SmallWebcam() => new(

@@ -142,22 +142,30 @@ public sealed class SimulatedCameraCaptureSourceFactory : ICameraCaptureSourceFa
     }
 }
 
-/// <summary>
-/// Windows Media Foundation / Windows.Media.Capture open path.
-/// Returns null until a soaked capture session is wired — enumeration stays available.
-/// </summary>
+/// <summary>Opens live BGRA camera frames through an asynchronous Media Foundation source reader.</summary>
 public sealed class WindowsCameraCaptureSourceFactory : ICameraCaptureSourceFactory
 {
     public string BackendDescription =>
         OperatingSystem.IsWindows()
-            ? "Media Foundation / Windows.Media.Capture open path (capture session not opened in this build; enumeration is live)."
+            ? "Live Media Foundation camera capture (BGRA32 source reader)."
             : "Camera capture unavailable: not Windows.";
 
     public IVideoCaptureSource? TryOpen(CameraDeviceInfo device, CameraCaptureMode mode)
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(mode);
-        // Honest null: device list + modes are Milestone 3.2; live MF frame pump follows soak on hardware.
-        return null;
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        try
+        {
+            return new WindowsMediaFoundationCameraSource(device, mode);
+        }
+        catch (System.Runtime.InteropServices.COMException ex)
+        {
+            throw CameraCaptureError.Exception(ex.HResult, ex);
+        }
     }
 }

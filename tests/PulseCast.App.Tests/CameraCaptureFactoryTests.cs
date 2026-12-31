@@ -40,15 +40,41 @@ public class CameraCaptureFactoryTests
             || factory.BackendDescription.Contains("Windows.Media.Capture", StringComparison.OrdinalIgnoreCase)
             || factory.BackendDescription.Contains("not Windows", StringComparison.OrdinalIgnoreCase));
 
-        var device = SimulatedCameraDeviceEnumerator.CreateDemo()
-            .Enumerate()
-            .First();
-        var mode = CameraCaptureMode.AutoPick(device.Modes);
-        // Honest: may return null until soaked MF open is wired.
-        var opened = factory.TryOpen(device, mode);
-        if (opened is not null)
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public void SimBackendEnvironment_SelectsSimulatedFactoryOnWindows()
+    {
+        var previous = Environment.GetEnvironmentVariable("PULSECAST_CAMERA_BACKEND");
+        try
         {
-            await opened.DisposeAsync();
+            Environment.SetEnvironmentVariable("PULSECAST_CAMERA_BACKEND", "sim");
+            var factory = CameraDeviceServices.CreateDefaultCaptureFactory();
+            Assert.IsType<SimulatedCameraCaptureSourceFactory>(factory);
         }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PULSECAST_CAMERA_BACKEND", previous);
+        }
+    }
+
+    [Fact]
+    public void WindowsFactory_MissingDevice_ExplainsThatCameraWasNotFound()
+    {
+        var factory = new WindowsCameraCaptureSourceFactory();
+        var device = new CameraDeviceInfo(
+            "\\\\?\\pulsecast-not-a-real-camera#missing",
+            "Missing camera",
+            CameraDeviceKind.Webcam,
+            IsUvcClassCompliant: true,
+            Modes: new[] { new CameraCaptureMode(640, 480, 30, "YUY2") },
+            VendorHonestyNote: string.Empty);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => factory.TryOpen(device, device.Modes[0]));
+        Assert.True(
+            ex.Message.Contains("not found", StringComparison.OrdinalIgnoreCase),
+            $"Unexpected HRESULT 0x{ex.InnerException?.HResult:X8}: {ex.Message}");
+        Assert.Contains("reconnect", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 }
