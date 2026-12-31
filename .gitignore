@@ -13,3 +13,10 @@ TestResults/
 *.user
 *.suo
 **/pulsecast.json
+
+# Secrets and local certificates (never commit)
+*.key
+*.pfx
+*.crt
+.env
+.env.*
