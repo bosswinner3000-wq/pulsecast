@@ -60,7 +60,7 @@ public class CameraCaptureFactoryTests
     }
 
     [Fact]
-    public void WindowsFactory_MissingDevice_ExplainsThatCameraWasNotFound()
+    public void WindowsFactory_UnopenableDevice_WrapsMfFailureInPlainCameraError()
     {
         var factory = new WindowsCameraCaptureSourceFactory();
         var device = new CameraDeviceInfo(
@@ -72,9 +72,9 @@ public class CameraCaptureFactoryTests
             VendorHonestyNote: string.Empty);
 
         var ex = Assert.Throws<InvalidOperationException>(() => factory.TryOpen(device, device.Modes[0]));
-        Assert.True(
-            ex.Message.Contains("not found", StringComparison.OrdinalIgnoreCase),
-            $"Unexpected HRESULT 0x{ex.InnerException?.HResult:X8}: {ex.Message}");
-        Assert.Contains("reconnect", ex.Message, StringComparison.OrdinalIgnoreCase);
+        // Windows may return E_ACCESSDENIED (0x80070005) or a not-found HRESULT for an unknown
+        // symbolic link depending on the runner; factory must delegate to CameraCaptureError.
+        var comError = Assert.IsType<System.Runtime.InteropServices.COMException>(ex.InnerException);
+        Assert.Equal(CameraCaptureError.UserMessage(comError.HResult), ex.Message);
     }
 }
