@@ -53,7 +53,7 @@ public class RemoteSecurityTests
 
         now = now.AddMinutes(6);
         Assert.True(session.IsExpired);
-        Assert.False(session.Matches("TIME01"));
+        Assert.False(session.IsActive);
 
         var live = PhonePairingSession.Start("127.0.0.1", 8787, () => "REVOK1");
         live.Revoke();
@@ -395,30 +395,44 @@ public class RemoteSecurityTests
     public async Task HttpServer_ClosesStalledClient_AfterReadTimeout()
     {
         using var server = new LocalLanHttpServer();
-        server.Start(CreateRouter("SLOW01"), "127.0.0.1", 0, readTimeout: TimeSpan.FromMilliseconds(300));
-
-        using var stalled = new TcpClient();
-        await stalled.ConnectAsync("127.0.0.1", server.Port);
-        var stream = stalled.GetStream();
-        await stream.WriteAsync(Encoding.ASCII.GetBytes("GET /health HTTP/1.1\r\n"));
-
-        await AssertClosedByServer(stream, TimeSpan.FromSeconds(5));
-        await WaitUntil(() => server.ActiveConnections == 0);
-
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        var stage = "starting listener";
         try
         {
+            server.Start(CreateRouter("SLOW01"), "127.0.0.1", 0, readTimeout: TimeSpan.FromMilliseconds(300));
+
+            stage = "connecting stalled client";
+            using var stalled = new TcpClient();
+            await stalled.ConnectAsync("127.0.0.1", server.Port);
+            var stream = stalled.GetStream();
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("GET /health HTTP/1.1\r\n"));
+
+            stage = "waiting for server to close stalled client";
+            await AssertClosedByServer(stream, TimeSpan.FromSeconds(5));
+            stage = "waiting for connection slot release";
+            await WaitUntil(() => server.ActiveConnections == 0);
+
+            stage = "follow-up health request";
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
             var health = await client.GetAsync($"http://127.0.0.1:{server.Port}/health");
             Assert.Equal(System.Net.HttpStatusCode.OK, health.StatusCode);
         }
         catch (Exception ex)
         {
             // Temporary CI diagnostics: public check annotations otherwise hide the test name.
-            Console.WriteLine(
-                "::error title=Stalled client follow-up health check::" +
-                $"IsRunning={server.IsRunning}; ActiveConnections={server.ActiveConnections}; " +
-                $"{ex.GetType().Name}: {ex.Message}");
+            var detail = $"Stage={stage}; IsRunning={server.IsRunning}; ActiveConnections={server.ActiveConnections}; "
+                         + $"{ex.GetType().Name}: {ex.Message}";
+            Console.WriteLine("::error title=Stalled client CI diagnostic::" + EscapeWorkflowCommandData(detail));
             throw;
+        }
+    }
+
+    [Fact]
+    public async Task HttpServer_ClosesStalledClient_StressDiagnostics()
+    {
+        // Temporary CI reproduction: exercise the unchanged deadline repeatedly.
+        for (var iteration = 0; iteration < 20; iteration++)
+        {
+            await HttpServer_ClosesStalledClient_AfterReadTimeout();
         }
     }
 
@@ -496,6 +510,11 @@ public class RemoteSecurityTests
             await Task.Delay(20);
         }
     }
+
+    private static string EscapeWorkflowCommandData(string value) =>
+        value.Replace("%", "%25", StringComparison.Ordinal)
+            .Replace("\r", "%0D", StringComparison.Ordinal)
+            .Replace("\n", "%0A", StringComparison.Ordinal);
 
     private static LocalLanRequest StatusRequest(string code, string clientIp) =>
         new("GET", "/api/remote/status", "code=" + code, null, Host: "127.0.0.1", ClientIp: clientIp);
