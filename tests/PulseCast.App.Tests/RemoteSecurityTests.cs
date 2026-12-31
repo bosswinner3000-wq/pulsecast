@@ -193,6 +193,15 @@ public class RemoteSecurityTests
         }
 
         Assert.False(full.IsLockedOut("10.3.0.1"));
+        for (var i = 0; i < PairingAttemptLimiter.MaxTrackedClients; i++)
+        {
+            for (var j = 0; j < PairingSecrets.MaxFailedAttempts; j++)
+            {
+                full.RecordFailure($"10.2.{i / 256}.{i % 256}");
+            }
+        }
+
+        Assert.False(full.IsLockedOut("10.3.0.1"));
         for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
         {
             full.RecordFailure($"10.3.0.{i + 1}");
@@ -395,45 +404,19 @@ public class RemoteSecurityTests
     public async Task HttpServer_ClosesStalledClient_AfterReadTimeout()
     {
         using var server = new LocalLanHttpServer();
-        var stage = "starting listener";
-        try
-        {
-            server.Start(CreateRouter("SLOW01"), "127.0.0.1", 0, readTimeout: TimeSpan.FromMilliseconds(300));
+        server.Start(CreateRouter("SLOW01"), "127.0.0.1", 0, readTimeout: TimeSpan.FromMilliseconds(300));
 
-            stage = "connecting stalled client";
-            using var stalled = new TcpClient();
-            await stalled.ConnectAsync("127.0.0.1", server.Port);
-            var stream = stalled.GetStream();
-            await stream.WriteAsync(Encoding.ASCII.GetBytes("GET /health HTTP/1.1\r\n"));
+        using var stalled = new TcpClient();
+        await stalled.ConnectAsync("127.0.0.1", server.Port);
+        var stream = stalled.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("GET /health HTTP/1.1\r\n"));
 
-            stage = "waiting for server to close stalled client";
-            await AssertClosedByServer(stream, TimeSpan.FromSeconds(5));
-            stage = "waiting for connection slot release";
-            await WaitUntil(() => server.ActiveConnections == 0);
+        await AssertClosedByServer(stream, TimeSpan.FromSeconds(5));
+        await WaitUntil(() => server.ActiveConnections == 0);
 
-            stage = "follow-up health request";
-            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-            var health = await client.GetAsync($"http://127.0.0.1:{server.Port}/health");
-            Assert.Equal(System.Net.HttpStatusCode.OK, health.StatusCode);
-        }
-        catch (Exception ex)
-        {
-            // Temporary CI diagnostics: public check annotations otherwise hide the test name.
-            var detail = $"Stage={stage}; IsRunning={server.IsRunning}; ActiveConnections={server.ActiveConnections}; "
-                         + $"{ex.GetType().Name}: {ex.Message}";
-            Console.WriteLine("::error title=Stalled client CI diagnostic::" + EscapeWorkflowCommandData(detail));
-            throw;
-        }
-    }
-
-    [Fact]
-    public async Task HttpServer_ClosesStalledClient_StressDiagnostics()
-    {
-        // Temporary CI reproduction: exercise the unchanged deadline repeatedly.
-        for (var iteration = 0; iteration < 20; iteration++)
-        {
-            await HttpServer_ClosesStalledClient_AfterReadTimeout();
-        }
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        var health = await client.GetAsync($"http://127.0.0.1:{server.Port}/health");
+        Assert.Equal(System.Net.HttpStatusCode.OK, health.StatusCode);
     }
 
     [Fact]
@@ -495,9 +478,9 @@ public class RemoteSecurityTests
             var read = await stream.ReadAsync(buffer, timeout.Token);
             Assert.Equal(0, read);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or SocketException)
         {
-            // A reset also means the server closed the connection.
+            // EOF, an IOException, or a direct socket reset all prove closure.
         }
     }
 
@@ -510,11 +493,6 @@ public class RemoteSecurityTests
             await Task.Delay(20);
         }
     }
-
-    private static string EscapeWorkflowCommandData(string value) =>
-        value.Replace("%", "%25", StringComparison.Ordinal)
-            .Replace("\r", "%0D", StringComparison.Ordinal)
-            .Replace("\n", "%0A", StringComparison.Ordinal);
 
     private static LocalLanRequest StatusRequest(string code, string clientIp) =>
         new("GET", "/api/remote/status", "code=" + code, null, Host: "127.0.0.1", ClientIp: clientIp);
