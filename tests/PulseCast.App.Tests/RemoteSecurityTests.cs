@@ -53,7 +53,7 @@ public class RemoteSecurityTests
 
         now = now.AddMinutes(6);
         Assert.True(session.IsExpired);
-        Assert.False(session.IsActive);
+        Assert.False(session.Matches("TIME01"));
 
         var live = PhonePairingSession.Start("127.0.0.1", 8787, () => "REVOK1");
         live.Revoke();
