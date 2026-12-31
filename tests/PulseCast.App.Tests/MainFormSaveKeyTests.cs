@@ -249,6 +249,55 @@ public class MainFormSaveKeyTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData(DialogResult.OK)]
+    [InlineData(DialogResult.Cancel)]
+    public void UnreadablePreferences_FirstRunFinishOrSkip_KeepsSavedEncryptedKeysAcrossTwoLaunches(DialogResult guideResult)
+    {
+        const string secret = "keep-after-first-run-primary";
+        const string alsoSecret = "keep-after-first-run-also";
+        ConfigurationService.Save(new PulseCast.App.Models.StreamPreferences
+        {
+            FirstRunCompleted = true,
+            SaveKeyForReuse = true,
+            SaveAlsoKeyForReuse = true,
+            AlsoSendTo = PulseCast.App.Services.OutputDestination.YouTube
+        });
+        Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Primary, secret, out _));
+        Assert.True(StreamKeyStore.TrySave(StreamKeySlot.Also, alsoSecret, out _));
+        var primaryPath = StreamKeyStore.FilePath(StreamKeySlot.Primary);
+        var alsoPath = StreamKeyStore.FilePath(StreamKeySlot.Also);
+        File.WriteAllText(ConfigurationService.ConfigFilePath, "{ not-json");
+        var unreadablePreferences = File.ReadAllText(ConfigurationService.ConfigFilePath);
+
+        RunSta(() =>
+        {
+            using (var firstLaunch = CreateForm(guideResult))
+            {
+                Assert.Equal(secret, firstLaunch.Controls.Find("streamKeyTextBox", true)[0].Text);
+                Assert.Equal(alsoSecret, firstLaunch.Controls.Find("alsoStreamKeyTextBox", true)[0].Text);
+
+                // CreateForm closed the real guide with OK (finish) or Cancel
+                // (skip), so OnShownMaybeFirstRun has already run its normal path.
+                Assert.Equal(unreadablePreferences, File.ReadAllText(ConfigurationService.ConfigFilePath));
+                Assert.True(File.Exists(primaryPath));
+                Assert.True(File.Exists(alsoPath));
+            }
+
+            // A second launch used to see reuse=false in the default preferences
+            // written above and delete both encrypted blobs during restore.
+            using var secondLaunch = CreateForm();
+            var primaryToggle = (CheckBox)secondLaunch.Controls.Find("saveStreamKeyCheckBox", true)[0];
+            var alsoToggle = (CheckBox)secondLaunch.Controls.Find("saveAlsoStreamKeyCheckBox", true)[0];
+            Assert.True(primaryToggle.Checked);
+            Assert.True(alsoToggle.Checked);
+            Assert.Equal(secret, secondLaunch.Controls.Find("streamKeyTextBox", true)[0].Text);
+            Assert.Equal(alsoSecret, secondLaunch.Controls.Find("alsoStreamKeyTextBox", true)[0].Text);
+            Assert.True(File.Exists(primaryPath));
+            Assert.True(File.Exists(alsoPath));
+        });
+    }
+
     [Fact]
     public void FailedReSave_PreservesPreviouslySavedEncryptedKey()
     {
@@ -290,18 +339,42 @@ public class MainFormSaveKeyTests : IDisposable
             => new WindowsDpapiSecretProtector().Unprotect(protectedBytes);
     }
 
-    private static MainForm CreateForm()
+    private static MainForm CreateForm(DialogResult? guideResult = null)
     {
         Application.EnableVisualStyles();
         var form = new MainForm
         {
-            SuppressFirstRunGuide = true,
+            SuppressFirstRunGuide = guideResult is null,
             StartPosition = FormStartPosition.Manual,
             Location = new Point(-4000, -4000)
         };
+        var guideSeen = guideResult is null;
+        using var guideTimer = new System.Windows.Forms.Timer { Interval = 25 };
+        guideTimer.Tick += (_, _) =>
+        {
+            if (guideResult is not { } result
+                || Application.OpenForms.OfType<FirstRunGuideForm>().FirstOrDefault() is not { } guide)
+            {
+                return;
+            }
+
+            guideSeen = true;
+            guideTimer.Stop();
+            // Closing directly avoids requesting the Windows capture picker while
+            // still exercising the production DialogResult OK/Cancel handler.
+            guide.DialogResult = result;
+            guide.Close();
+        };
+        if (guideResult is not null)
+        {
+            guideTimer.Start();
+        }
+
         form.Show();
         form.PerformLayout();
         Application.DoEvents();
+        guideTimer.Stop();
+        Assert.True(guideSeen, "The first-run guide was not shown.");
         return form;
     }
 

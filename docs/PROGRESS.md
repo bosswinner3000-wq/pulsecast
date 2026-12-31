@@ -7,9 +7,23 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 | Milestone | Status |
 | --- | --- |
-| 1.1–5.4 | Merged on `main` (`c37ef884a3b71108c9b54f1f032bd65938b08c9e`) |
-| **5.5 Publish-ready UI/UX polish** | **Review fixes on `feat/m55-ui-ux-polish` — PR #19** |
+| 1.1–5.5 | Merged on `main` (`ed89042b74816df664d22bb8d77317f91e1278d0`) |
+| **5.5 stabilization follow-up** | **In progress on `fix/m55-first-run-and-remote-ci`** |
 | Phase 6 | Not started |
+
+## Stabilization follow-up
+
+- First-run completion now refuses to overwrite unreadable `pulsecast.json` defaults, preserving opt-in DPAPI key reuse across the next launch.
+- Two-launch regression coverage exercises both first-run guide outcomes (finish and skip) for primary and also-send-to encrypted keys.
+- The stalled-client test keeps its 300 ms server read timeout and five-second test deadlines. Its closure helper now accepts a direct `SocketException` reset as well as EOF or `IOException`; cancellation and timeouts still fail.
+- The exact exception in `main` run 52735708284 is **NEEDS CONFIRMATION**: its public annotation contains only the generic test-step exit code.
+- The README now names GitHub as the canonical repository.
+
+### CI evidence
+
+- `ff31876e92908978bf274ae4c372f2ba3adbac2a`: push run 52866810740 **PASS**; PR run 52866819731 **PASS**. These runs exercised the real first-run guide OK/Cancel paths.
+- `273038556a8ca5accd1ac59f272bb01d6adf74d0`: push run 52868466547 **PASS**; PR run 52868474160 **PASS**. Temporary stage diagnostics and 20 extra stalled-client attempts ran in each job: 42 attempts total, all passed. The temporary instrumentation was removed afterward.
+- Final-head push and PR checks remain required and are recorded on PR #20. A green rerun alone is not treated as proof of the original failure's root cause.
 
 ## Milestone 5.5 notes
 

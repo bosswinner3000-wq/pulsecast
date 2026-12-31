@@ -199,7 +199,13 @@ public static class ConfigurationService
 
     public static void MarkFirstRunCompleted()
     {
-        var prefs = Load();
+        // Finishing or skipping the guide must never replace an unreadable file
+        // with defaults: the next launch would infer reuse off and delete saved keys.
+        if (!TryLoad(out var prefs))
+        {
+            return;
+        }
+
         prefs.FirstRunCompleted = true;
         Save(prefs);
     }

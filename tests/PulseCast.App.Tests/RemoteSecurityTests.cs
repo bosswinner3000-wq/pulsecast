@@ -469,9 +469,9 @@ public class RemoteSecurityTests
             var read = await stream.ReadAsync(buffer, timeout.Token);
             Assert.Equal(0, read);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or SocketException)
         {
-            // A reset also means the server closed the connection.
+            // EOF, an IOException, or a direct socket reset all prove closure.
         }
     }
 

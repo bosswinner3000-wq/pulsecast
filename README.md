@@ -4,17 +4,16 @@ Experimental Windows-first streaming platform focused on simplicity, recovery, a
 
 ## Canonical repository
 
-**Source of truth:** [gitlab.com/pulsecast1/pulsecast](https://gitlab.com/pulsecast1/pulsecast) (project ID `89035569`).
+**Source of truth:** [github.com/bosswinner3000-wq/pulsecast](https://github.com/bosswinner3000-wq/pulsecast).
 
-Clone / push:
+Clone:
 
 ```text
-git@gitlab.com:pulsecast1/pulsecast.git
+https://github.com/bosswinner3000-wq/pulsecast.git
 ```
 
-Issues, merge requests, CI, and releases for PulseCast live on that GitLab project.
-
-**Rollback only:** the historical GitHub mirror [github.com/Colinlet100/PulseCast](https://github.com/Colinlet100/PulseCast) is retained as a read-only fallback. Do not treat GitHub as the active development remote.
+Issues, pull requests, Windows CI, and releases for PulseCast live on that GitHub project.
+The former GitLab project and older GitHub mirrors are historical; do not treat them as active development remotes.
 
 ## MVP Goals
 - RTMP/RTMPS streaming
