@@ -1,0 +1,16 @@
+---
+description: PulseCast mandatory git, secrets, hardware, and privacy safety rules
+alwaysApply: true
+---
+
+Read and follow `@AGENTS.md` (repo root) and `docs/PROGRESS.md` before editing. Core non-negotiables:
+
+- Canonical repo is `C:\PulseCast\pulsecast` (GitHub `bosswinner3000-wq/pulsecast`). Never edit/commit product code in legacy root `C:\PulseCast`.
+- Check `git status --short` and current branch first. One coding agent per branch — never reset, clean, checkout-overwrite, or stash away uncommitted work (especially active camera work).
+- Never commit, push, merge PRs, delete branches, force-push, or rebase without Colin's explicit approval. Never push to `main`. Stage files explicitly by path (never `git add .`).
+- Never commit or log stream keys, secrets, `*.key`, `*.crt`, or `pulsecast.json`. Saved keys stay DPAPI CurrentUser and opt-in. Redact destinations/keys in diagnostics.
+- Always set `PULSECAST_CAMERA_BACKEND=sim` for automated tests, with `--blame-hang --blame-hang-timeout 30s`. SDK pinned to 10.0.404; no `.sln` file. Never weaken timeouts/TLS to pass flaky tests.
+- Ask Colin's confirmation before any Dell hardware, real UI, webcam/mic, fullscreen FlashBeep, or soak run. Use dummy keys and local/private receivers only. Never delete or overwrite `C:\PulseCast\.evidence\`.
+- Never regress: RTMPS TLS verify, Privacy off flush/hide, click-only quality step-down (500 kbps floor), dual-lane isolation, Remote timeouts/lockouts, DPAPI first-run protection, dark teal theme and AA contrast.
+- Honest reporting: only claim what was run (PASS/FAIL/NOT RUN/BLOCKED); mark unknowns `NEEDS CONFIRMATION`; CPU pipes not zero-copy; no OBS speed claims without measured benchmark; trust code over docs.
+- Ask Colin for decisions with explicit clickable choices; leave legal, FFmpeg licensing, pricing, and payments to Colin.
