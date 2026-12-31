@@ -193,15 +193,6 @@ public class RemoteSecurityTests
         }
 
         Assert.False(full.IsLockedOut("10.3.0.1"));
-        for (var i = 0; i < PairingAttemptLimiter.MaxTrackedClients; i++)
-        {
-            for (var j = 0; j < PairingSecrets.MaxFailedAttempts; j++)
-            {
-                full.RecordFailure($"10.2.{i / 256}.{i % 256}");
-            }
-        }
-
-        Assert.False(full.IsLockedOut("10.3.0.1"));
         for (var i = 0; i < PairingSecrets.MaxFailedAttempts; i++)
         {
             full.RecordFailure($"10.3.0.{i + 1}");
