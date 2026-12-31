@@ -371,9 +371,9 @@ public class MainFormSaveKeyTests : IDisposable
         }
 
         form.Show();
-        guideTimer.Stop();
         form.PerformLayout();
         Application.DoEvents();
+        guideTimer.Stop();
         Assert.True(guideSeen, "The first-run guide was not shown.");
         return form;
     }
