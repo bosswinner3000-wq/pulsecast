@@ -15,9 +15,15 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 - First-run completion now refuses to overwrite unreadable `pulsecast.json` defaults, preserving opt-in DPAPI key reuse across the next launch.
 - Two-launch regression coverage exercises both first-run guide outcomes (finish and skip) for primary and also-send-to encrypted keys.
-- The stalled-client CI failure from `main` run 52735708284 remains under investigation; fresh branch and PR runs are required before calling it resolved.
+- The stalled-client test keeps its 300 ms server read timeout and five-second test deadlines. Its closure helper now accepts a direct `SocketException` reset as well as EOF or `IOException`; cancellation and timeouts still fail.
+- The exact exception in `main` run 52735708284 is **NEEDS CONFIRMATION**: its public annotation contains only the generic test-step exit code.
 - The README now names GitHub as the canonical repository.
-- Windows CI checks on the active PR are the verification record for this follow-up.
+
+### CI evidence
+
+- `ff31876e92908978bf274ae4c372f2ba3adbac2a`: push run 52866810740 **PASS**; PR run 52866819731 **PASS**. These runs exercised the real first-run guide OK/Cancel paths.
+- `273038556a8ca5accd1ac59f272bb01d6adf74d0`: push run 52868466547 **PASS**; PR run 52868474160 **PASS**. Temporary stage diagnostics and 20 extra stalled-client attempts ran in each job: 42 attempts total, all passed. The temporary instrumentation was removed afterward.
+- Final-head push and PR checks remain required and are recorded on PR #20. A green rerun alone is not treated as proof of the original failure's root cause.
 
 ## Milestone 5.5 notes
 
