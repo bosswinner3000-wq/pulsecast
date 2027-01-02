@@ -30,6 +30,11 @@ public class BrandLogoTests
             Assert.StartsWith("Version ", AboutInfo.VersionText);
             Assert.Contains("Colin Letourneau. All rights reserved.", w.AboutCopyright.Text);
             Assert.Contains("FFmpeg keep their own licenses", w.AboutCopyright.Text);
+            // IsVisible is always false in a window that was never shown, so check each ancestor.
+            for (DependencyObject? e = w.AboutCopyright; e is not null && e != w; e = VisualTreeHelper.GetParent(e))
+            {
+                if (e is UIElement element) Assert.Equal(Visibility.Visible, element.Visibility);
+            }
             var copyrightRight = w.AboutCopyright.TransformToAncestor(root).Transform(new Point(w.AboutCopyright.ActualWidth, 0)).X;
             Assert.True(w.AboutCopyright.ActualHeight > 0 && copyrightRight <= 864, "The copyright notice should fit in the window.");
         }
