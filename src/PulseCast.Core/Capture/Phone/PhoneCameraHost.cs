@@ -163,8 +163,10 @@ internal sealed class PhoneCameraHost : IDisposable
             return null;
         }
 
-        return PngByteQRCodeHelper.GetQRCode(payload, QRCodeGenerator.ECCLevel.M, 8);
+        return RenderQr(payload);
     }
+
+    internal static byte[] RenderQr(string payload) => PngByteQRCodeHelper.GetQRCode(payload, QRCodeGenerator.ECCLevel.M, 8);
 
     internal static IPAddress? FindLanAddress()
     {

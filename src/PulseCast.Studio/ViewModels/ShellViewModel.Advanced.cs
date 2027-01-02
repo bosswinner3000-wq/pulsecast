@@ -62,7 +62,8 @@ public sealed partial class ShellViewModel : ISessionCommandView
             LayoutHandler = StageFromRemote,
             UpNextName = () => _isStudioModeOn ? UpNext.Staged?.DisplayName : null,
             // Live frames also fill the studio slot; only a staged layout changes what viewers see.
-            CanTake = () => UpNext.HasNext
+            CanTake = () => UpNext.HasNext,
+            Destination = () => _settings.Destination
         };
         _layoutChoices = CameraLayout;
         var config = StreamConfig.FromPreferences(loaded);

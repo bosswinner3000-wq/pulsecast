@@ -75,6 +75,10 @@ When a reconnect or encoder fallback replaces the capture bridge, the newest scr
 
 With two outputs, each streaming encoder now has a stall watchdog. If one stops taking video or sound for 15 seconds, it is ended and handled as a dropped connection, which frees the other output. The other output pauses until then. Single output and a main output that only records are not watched, and the vertical recorder keeps its own watchdog. The FFmpeg command line is unchanged. The second output reconnects onto new pipes (#79). Regression tests failed before the fix and **PASS** after it, including with the bundled FFmpeg. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
+## Clearer remote and phone pages
+
+The remote page asks before starting or ending a session, shows only the button that fits, and labels hiding "Hide and end stream" while live. Hiding stays instant. Sound status reads "Mic muted" or "Mic on". The page reports a stopped or reconnecting output, local recording, plain overload warnings, and the result of each command. It hides actions that are off and disables commands other than hiding while the PC is unreachable. Pairing offers a QR code, masked while live, and a code form behind the same lockout. The phone page shows when the PC has muted its mic or keeps rejecting its sound. Regression tests failed before the fix and **PASS** after it. Real phones: **NOT RUN**.
+
 ## Thread pool stalls
 
 The WASAPI capture loops and the FFmpeg stdout and stderr reads block for a whole session, so each now runs on its own thread (`DedicatedThread`). On the thread pool they could hold every worker on a machine with few CPUs, which stalled start and stop for several seconds. The RTMP tests no longer raise the minimum thread count. Regression tests failed before the fix and **PASS** after it. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.

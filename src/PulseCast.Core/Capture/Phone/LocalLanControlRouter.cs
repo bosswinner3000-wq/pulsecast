@@ -144,6 +144,12 @@ public sealed class LocalLanControlRouter
                 _limiter.RecordFailure(request.ClientIp);
             }
 
+            // The form submits to this same path, so every guess passes the limiter above.
+            if (path == "/remote" && string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                return Html(RemotePairingPage.Render(PairingSecrets.Normalize(code).Length > 0)) with { StatusCode = 403 };
+            }
+
             return Text(403, "Pairing code required or incorrect.");
         }
 
@@ -266,7 +272,7 @@ public sealed class LocalLanControlRouter
             }
 
             var action = actionEl.GetString()?.Trim().ToLowerInvariant();
-            if (action is "go-live" or "stop" or "save-replay"
+            if (action is "go-live" or "stop" or "save-replay" or "take"
                 && _surface.TryBeginCommand(action) is { } outcome)
             {
                 pending.Outcome = outcome;
@@ -442,6 +448,21 @@ public sealed class LocalLanControlRouter
         if (status.PhoneMicrophoneMuted is { } phoneMuted)
         {
             payload["phoneMicMuted"] = phoneMuted;
+        }
+
+        if (status.RecordOnly)
+        {
+            payload["recordOnly"] = true;
+        }
+
+        if (status.ServiceName is not null)
+        {
+            payload["service"] = status.ServiceName;
+        }
+
+        if (status.Outputs is not null)
+        {
+            payload["outputs"] = status.Outputs.Select(o => new { name = o.Name, state = o.State }).ToArray();
         }
 
         lock (_lateGate)

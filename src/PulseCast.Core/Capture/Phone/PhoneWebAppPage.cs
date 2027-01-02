@@ -129,7 +129,7 @@ public static class PhoneWebAppPage
                   let epoch = null, startedAt = null, lastContact = 0, cutOff = false, watchdog = null;
                   const lostLimit = 15000;
                   const micBtn = $('mic'), micStatus = $('micStatus');
-                  let audioCtx = null, mic = null, micRun = 0, micMuted = false, micOpening = false;
+                  let audioCtx = null, mic = null, micRun = 0, micMuted = false, micOpening = false, pcMuted = false;
 
                   try { session = sessionStorage.getItem('pcSession'); } catch (e) {}
                   function keep(value) {
@@ -177,6 +177,8 @@ public static class PhoneWebAppPage
                       if (!r.data) { showPairing(r.text, 'error'); return; }
                       keep(r.data.session);
                       epoch = r.data.epoch;
+                      pcMuted = !!r.data.micMuted;
+                      liveMic();
                       $('code').value = '';
                       showCamera();
                     } catch (e) {
@@ -200,6 +202,14 @@ public static class PhoneWebAppPage
                     micBtn.disabled = !stream || micOpening;
                     micBtn.textContent = mic ? 'Mute mic' : 'Turn on mic';
                     if (text !== undefined) micStatus.textContent = text;
+                  }
+
+                  function liveMic() {
+                    if (!mic) return;
+                    const text = pcMuted ? 'Muted on your PC. Unmute the phone mic there to be heard.'
+                      : mic.rejected >= 5 ? 'Your PC is not receiving your sound. Tap Mute mic, then Turn on mic.'
+                      : 'Your mic is on.';
+                    if (micStatus.textContent !== text) showMic(text);
                   }
 
                   function stopMic(text) {
@@ -233,7 +243,7 @@ public static class PhoneWebAppPage
                       next = await navigator.mediaDevices.getUserMedia({ video: false, audio: { channelCount: 1, echoCancellation: false } });
                       if (run !== micRun) { next.getTracks().forEach(t => t.stop()); return; }
                       audioCtx.resume().catch(() => {});
-                      const m = { stream: next, epoch: started, rate: Math.round(audioCtx.sampleRate), pending: [], count: 0, base: null, total: 0, first: 0, sending: false };
+                      const m = { stream: next, epoch: started, rate: Math.round(audioCtx.sampleRate), pending: [], count: 0, base: null, total: 0, first: 0, sending: false, rejected: 0 };
                       m.source = audioCtx.createMediaStreamSource(next);
                       m.node = new AudioWorkletNode(audioCtx, 'pulsecast-mic', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
                       m.node.port.onmessage = e => { if (mic === m) hear(m, e.data); };
@@ -244,7 +254,7 @@ public static class PhoneWebAppPage
                       });
                       mic = m;
                       micOpening = false;
-                      showMic('Your mic is on.');
+                      liveMic();
                     } catch (e) {
                       if (next) next.getTracks().forEach(t => t.stop());
                       if (run !== micRun) return;
@@ -286,6 +296,10 @@ public static class PhoneWebAppPage
                         stopMic();
                         // The watchdog keeps running until the video loop stops the camera.
                         schedule(0);
+                      } else if (mic === m) {
+                        m.rejected = r.data ? 0 : m.rejected + 1;
+                        if (r.data) pcMuted = !!r.data.micMuted;
+                        liveMic();
                       }
                     } catch (e) {
                       // The video loop reports the lost connection.
@@ -415,6 +429,8 @@ public static class PhoneWebAppPage
                       if (cutOff) { cutOff = false; say('Connected again. Tap Start camera to send video.'); }
                       lastContact = Date.now();
                       epoch = r.data.epoch;
+                      pcMuted = !!r.data.micMuted;
+                      liveMic();
                       if (!r.data.hidden && wanted && startedAt !== null && startedAt !== epoch) {
                         wanted = false;
                         stopCamera();
