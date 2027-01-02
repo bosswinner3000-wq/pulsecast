@@ -24,7 +24,7 @@ Status: implemented. A `pulsecast.installed` marker beside the executable select
 - Done when tests cover migration, a failed copy, and an unreadable config.
 
 ### 2. Installer
-Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds an unsigned installer into `artifacts/installer/releases`, and `scripts/Test-Installer.ps1` installs, launches, and uninstalls it on a clean profile. The `PulseCast Installer` workflow runs both on demand and on PRs that touch packaging. It uploads a build artifact and never publishes a release. The app installs to `%LOCALAPPDATA%\PulseCastApp`, and uninstalling keeps user data. Phase 4 adds FFmpeg.
+Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds an unsigned installer into `artifacts/installer/releases`, and `scripts/Test-Installer.ps1` installs, launches, and uninstalls it on a clean profile. The `PulseCast Installer` workflow runs both on demand and on PRs that touch packaging. It uploads only checksums, because an installer containing FFmpeg is distributed only with its source archives, and it never publishes a release. The app installs to `%LOCALAPPDATA%\PulseCastApp`, and uninstalling keeps user data. Phase 4 adds FFmpeg.
 
 - Ship `pulsecast.installed` beside the executable. Velopack installs under `%LOCALAPPDATA%\<packId>`, so pick an ID other than `PulseCast` to keep user data outside the install root.
 - Add a version number and publish self-contained for `win-x64`.
