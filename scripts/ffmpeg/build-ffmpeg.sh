@@ -83,9 +83,11 @@ make -j "$jobs" build_libs
 make install_dev
 
 cd "$work/src/srt"
-cm -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_CXX_DEPS=ON -DUSE_STATIC_LIBSTDCXX=ON \
+# ENABLE_CXX_DEPS would add -lgcc_s, which conflicts with a static link.
+cm -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_CXX_DEPS=OFF -DUSE_STATIC_LIBSTDCXX=ON \
   -DENABLE_ENCRYPTION=ON -DUSE_ENCLIB=openssl-evp -DENABLE_APPS=OFF -DENABLE_UNITTESTS=OFF
-sed -i 's/^Libs.private:.*/& -lstdc++/' "$prefix/lib/pkgconfig/srt.pc"
+sed -i 's/^Libs.private:.*/& -lstdc++ -lpthread/' "$prefix/lib/pkgconfig/srt.pc"
+cat "$prefix/lib/pkgconfig/srt.pc"
 
 cd "$work/src/libvpl"
 # MinGW leaves _MSC_VER undefined, which would otherwise enable old MSVC shims.
@@ -136,7 +138,7 @@ cp "$archive"/notices/* "$work/bin/"
   dpkg-query -W gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix mingw-w64-x86-64-dev mingw-w64-common binutils-mingw-w64-x86-64 || true
 } > "$archive/BUILDINFO.txt"
 cp "$archive/BUILDINFO.txt" "$work/bin/BUILDINFO.txt"
-for doc in /usr/share/doc/mingw-w64-common/copyright /usr/share/doc/gcc-mingw-w64-base/copyright /usr/share/doc/g++-mingw-w64-x86-64-posix/copyright; do
+for doc in /usr/share/doc/mingw-w64-common/copyright /usr/share/doc/gcc-mingw-w64-x86-64-posix/copyright /usr/share/doc/g++-mingw-w64-x86-64-posix/copyright; do
   [ -f "$doc" ] || { echo "Missing toolchain notice $doc" >&2; exit 1; }
   printf '==== %s ====\n\n' "$doc"
   cat "$doc"
@@ -146,10 +148,10 @@ cat > "$archive/README.txt" <<EOF
 Source code for the FFmpeg build $build used by PulseCast.
 inputs/ holds every pinned source archive. ffmpeg-components.json lists their origins and SHA-256 hashes.
 To rebuild on Ubuntu with the toolchain in BUILDINFO.txt plus cmake, make, nasm, pkg-config, jq, and zip:
-  ./build-ffmpeg.sh OUTPUT_DIR .
+  bash build-ffmpeg.sh OUTPUT_DIR .
 EOF
 
 tar -C "$work" -cf "$out/$srcname.tar" "$srcname"
 rm -f "$out/ffmpeg-$build-win64.zip"
-(cd "$work/bin" && zip -q -X "$out/ffmpeg-$build-win64.zip" ./*)
+(cd "$work/bin" && zip -q -X "$out/ffmpeg-$build-win64.zip" -- *)
 (cd "$out" && sha256sum "ffmpeg-$build-win64.zip" "$srcname.tar" > SHA256SUMS.txt && cat SHA256SUMS.txt)

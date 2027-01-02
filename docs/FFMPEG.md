@@ -30,7 +30,7 @@ The fallback encoder appears as **Windows** and uses `h264_mf` in its default so
 | OpenSSL | SRT encryption only. RTMPS and HTTPS use Windows SChannel and its certificate store |
 | nv-codec-headers, Intel VPL, AMD AMF headers | NVENC, QSV, and AMF |
 
-The script downloads all inputs into the source archive and builds only from those copies. The archive also holds the script, the pins, and the toolchain versions. `./build-ffmpeg.sh OUT .` inside an unpacked archive rebuilds without downloads. The build uses `--enable-version3` (LGPLv3) because OpenSSL 3 is Apache-2.0 licensed. Compiler runtime libraries come from Ubuntu packages; their notices are copied into the bundle, and their sources are not archived.
+The script downloads all inputs into the source archive and builds only from those copies. The archive also holds the script, the pins, and the toolchain versions. `bash build-ffmpeg.sh OUT .` inside an unpacked archive rebuilds without downloads. The build uses `--enable-version3` (LGPLv3) because OpenSSL 3 is Apache-2.0 licensed. Compiler runtime libraries come from Ubuntu packages; their notices are copied into the bundle, and their sources are not archived.
 
 To update an input, change its pin and notice, raise the `build` suffix, and update `scripts/ffmpeg-release.json`.
 
