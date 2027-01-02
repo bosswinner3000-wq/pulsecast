@@ -42,6 +42,21 @@ Both archives are stored in the GitHub prerelease `ffmpeg-9.0.2-pulsecast1`, whi
 
 The app looks for FFmpeg at the configured path, then in `ffmpeg\`, then beside the app, then on PATH. It checks every bundled file against `ffmpeg-bundle.json` and refuses a damaged bundle. The app never downloads FFmpeg.
 
+## RTMP tests
+
+`tests/PulseCast.Rtmp.Tests` streams from the WPF window through the bundled FFmpeg to receivers on 127.0.0.1. The bundle has no FLV demuxer, so the receiver is a small RTMP server inside the tests. The bundle decodes the received H.264 keyframe, and Windows decodes the received AAC. The tests skip when no bundle is present. CI requires one.
+
+The RTMPS test requires SChannel's untrusted-root error (`0x80090325`). The bundle's SChannel backend ignores `-ca_file`, so a custom certificate file has no effect and the tests have no trusted local RTMPS case.
+
+To run them locally, build the project, put the bundle beside the test assembly, and run:
+
+```powershell
+dotnet build tests/PulseCast.Rtmp.Tests -c Release -o artifacts/rtmp-tests
+./scripts/Add-BundledFfmpeg.ps1 -OutputDirectory artifacts/rtmp-tests/ffmpeg -SourceDirectory .work/ffmpeg-sources
+$env:PULSECAST_CAMERA_BACKEND = 'sim'
+dotnet test artifacts/rtmp-tests/PulseCast.Rtmp.Tests.dll --blame-hang --blame-hang-timeout 30s
+```
+
 ## Licenses view
 
 `ThirdPartyLicenses` in `PulseCast.Core` supplies the notices and the source link. The WinForms app shows them under Advanced, **Open-source licenses**. The WPF app can reuse the same data.

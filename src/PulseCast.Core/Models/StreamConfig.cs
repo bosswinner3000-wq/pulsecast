@@ -142,15 +142,15 @@ public sealed class StreamConfig
         BitrateKbps = preferences.BitrateKbps,
         Destination = string.IsNullOrWhiteSpace(preferences.Destination)
             ? OutputDestination.FromPlatform(preferences.Platform, preferences.ServerUrl)
-            : preferences.Destination,
+            : OutputDestination.NormalizeSaved(preferences.Destination),
         Platform = string.IsNullOrWhiteSpace(preferences.Platform)
             ? StreamingPlatform.InferFromServerUrl(preferences.ServerUrl)
-            : preferences.Platform,
+            : StreamingPlatform.NormalizeSaved(preferences.Platform),
         RecordLocally = preferences.RecordLocally,
         LocalRecordingPath = preferences.LocalRecordingPath,
         AlsoSendTo = string.IsNullOrWhiteSpace(preferences.AlsoSendTo)
             ? DualOutput.Off
-            : preferences.AlsoSendTo.Trim(),
+            : OutputDestination.NormalizeSaved(preferences.AlsoSendTo.Trim()),
         AlsoServerUrl = preferences.AlsoServerUrl ?? string.Empty,
         TlsVerify = preferences.TlsVerify,
         TlsCaFilePath = preferences.TlsCaFilePath,

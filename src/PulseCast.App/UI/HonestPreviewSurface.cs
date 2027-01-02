@@ -466,8 +466,8 @@ public sealed class HonestPreviewSurface : Panel
         if (TryReadFrame(out var width, out var height))
         {
             _statusText = _showVertical
-                ? "Live portrait canvas (same sources; own crop/layout; not dual-dest yet)."
-                : "Live composite (same canvas as encode; cameras bind by plain name).";
+                ? "Portrait preview (same sources; own crop/layout; not dual-dest yet)."
+                : "Preview (same canvas as encode; cameras bind by plain name).";
             BlitReusable(width, height);
         }
         else

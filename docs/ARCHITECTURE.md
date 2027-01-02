@@ -55,3 +55,5 @@ pipes.
 
 Auto selects NVENC, QSV, AMF, then the Windows Media Foundation encoder (`h264_mf`), which also
 encodes replays. Installed builds carry a verified FFmpeg in `ffmpeg\` beside the app. See `docs/FFMPEG.md`.
+
+Update safety lives in Core (`StagedUpdateCheck`, `UpdateRollbackStore`, `SafeMode`, `CompatibilityPolicy`); see `docs/MILESTONE-6.2.md`.

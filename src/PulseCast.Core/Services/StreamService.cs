@@ -7,7 +7,7 @@ using PulseCast.App.Validation;
 
 namespace PulseCast.App.Services;
 
-public sealed class StreamService : IAsyncDisposable
+public sealed partial class StreamService : IAsyncDisposable
 {
     /// <summary>Default time to wait for graceful 'q' before forced tree-kill.</summary>
     public static readonly TimeSpan DefaultGracefulQuitDeadline = TimeSpan.FromSeconds(5);
@@ -586,7 +586,17 @@ public sealed class StreamService : IAsyncDisposable
         VirtualCamera.ClearFrame();
         Replay.Flush();
         _captureSession?.PrivacyOff();
+        HidePreview();
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
+    }
+
+    /// <summary>True when an encoder process has exited before its exit was reported as a status.</summary>
+    internal bool EncoderExited => HasExited(_process) || HasExited(_alsoProcess);
+
+    private static bool HasExited(Process? process)
+    {
+        try { return process?.HasExited == true; }
+        catch (InvalidOperationException) { return true; }
     }
 
     private volatile bool _privacyEnding;
@@ -668,8 +678,9 @@ public sealed class StreamService : IAsyncDisposable
         bool ownsCaptureSession,
         CancellationToken sessionToken)
     {
+        var fromPreview = await TakeOverPreviewAsync(captureSession).ConfigureAwait(false);
         _captureSession = captureSession;
-        _ownsCaptureSession = ownsCaptureSession;
+        _ownsCaptureSession = ownsCaptureSession || fromPreview;
 
         var width = BgraScaler.EvenFloor(
             config.CaptureWidth > 0 ? config.CaptureWidth : Math.Max(2, captureSession.Video?.Width ?? 1280));
@@ -679,7 +690,7 @@ public sealed class StreamService : IAsyncDisposable
         config.CaptureHeight = height;
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
-        if (!_privacyEnding)
+        if (!_privacyEnding && !fromPreview)
         {
             Preview.ClearPrivacyCover();
             VerticalPreview.ClearPrivacyCover();
@@ -707,6 +718,20 @@ public sealed class StreamService : IAsyncDisposable
         config.CaptureVideoPipePath = bridge.VideoPipePath;
         config.CaptureAudioPipePath = bridge.AudioPipePath;
         _captureBridge = bridge;
+
+        if (fromPreview)
+        {
+            // Screen and cameras keep running; only sound starts now.
+            await captureSession.ContinueFromPreviewAsync(sessionToken).ConfigureAwait(false);
+            ThrowIfPrivacyEnding();
+            if (captureSession.HasFatalFault || captureSession.Privacy.IsPrivacyOff)
+            {
+                throw new InvalidOperationException(
+                    captureSession.LastFailure ?? "Capture stopped while starting. Try again.");
+            }
+
+            return;
+        }
 
         captureSession.CaptureFaulted += OnCaptureFaulted;
         await captureSession.StartAsync(sessionToken).ConfigureAwait(false);
@@ -742,6 +767,7 @@ public sealed class StreamService : IAsyncDisposable
 
     private async Task CleanupCaptureAsync()
     {
+        await StopPreviewCoreAsync().ConfigureAwait(false);
         var bridge = _captureBridge;
         _captureBridge = null;
         var session = _captureSession;
@@ -789,6 +815,11 @@ public sealed class StreamService : IAsyncDisposable
         if (bridge is not null)
         {
             try { await bridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
+        }
+
+        if (session is not null)
+        {
+            await EndPreviewPumpAsync(session).ConfigureAwait(false);
         }
 
         if (_privacyEnding)
@@ -2198,6 +2229,12 @@ public sealed class StreamService : IAsyncDisposable
 
     private void OnPreviewFrameForOutputs()
     {
+        // Frames from the preview before going live never reach replay or other outputs.
+        if (_previewSession is not null || _captureSession?.PreviewPump is not null)
+        {
+            return;
+        }
+
         if (!Replay.IsEnabled && VirtualCamera.Status != VirtualCameraOutputStatus.Running && !Studio.IsEnabled)
         {
             return;
