@@ -161,6 +161,54 @@ public class StartupTimelineTests
     }
 
     [Fact]
+    public async Task Bridge_StallDuringCatchUp_StillBringsVideoUpToAudio()
+    {
+        await using var session = new CaptureSession(null, new ManualSource(), null);
+        await session.StartAsync();
+        await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 20);
+        bridge.AlignStartupTimelines();
+        bridge.IgnoreSlowCatchUpWrites();
+        bridge.BeginAccept();
+        using var video = PipeTestIo.Connect(bridge.VideoPipePath);
+        using var audio = PipeTestIo.Connect(bridge.AudioPipePath);
+        session.VideoQueue.TryEnqueue(new VideoFrameSample(Size, Size, 0, 0, SyntheticFrames.Solid(Size, Size, 10, 0, 0)));
+        var frame = new byte[Size * Size * 4];
+        long audioBytes = 0;
+        var drain = Task.Run(async () =>
+        {
+            var buffer = new byte[4096];
+            try
+            {
+                int n;
+                while ((n = await audio.ReadAsync(buffer)) > 0) Interlocked.Add(ref audioBytes, n);
+            }
+            catch (Exception) { }
+        });
+
+        // Audio keeps flowing while video stalls, so the first realignment starts a catch-up.
+        await Task.Delay(700);
+        var telemetry = bridge.Compositor.Telemetry;
+        var frames = 0;
+        async Task Read()
+        {
+            Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(video, frame, PipeTestIo.DefaultReadTimeout));
+            frames++;
+        }
+
+        while (telemetry.StartupRealignments == 0 && frames < 40) await Read();
+        await Task.Delay(300); // Stall inside that catch-up.
+
+        var clock = Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < 1000) await Read();
+        var videoMs = frames * 50.0;
+        var audioMs = Interlocked.Read(ref audioBytes) / 192.0;
+        Assert.True(Math.Abs(videoMs - audioMs) < 300, $"video {videoMs} ms, audio {audioMs} ms.");
+
+        await bridge.StopAsync();
+        await drain;
+    }
+
+    [Fact]
     public void Health_ToleratesMildOrBriefRepeats_WhileOutputKeepsRealTime()
     {
         var feed = new Feed();
@@ -197,6 +245,10 @@ public class StartupTimelineTests
         severe.Run(20, repeated: 0);
         severe.Run(10, repeated: 12);
         Assert.NotNull(severe.Monitor.ActiveWarning);
+        severe.Run(30, repeated: 4);
+        Assert.NotNull(severe.Monitor.ActiveWarning);
+        severe.Run(20, repeated: 0);
+        Assert.Null(severe.Monitor.ActiveWarning);
 
         var slow = new Feed();
         slow.Run(20, repeated: 0);

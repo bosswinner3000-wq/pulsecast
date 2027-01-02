@@ -225,7 +225,7 @@ public sealed class StreamHealthMonitor
                 }
             }
 
-            var kind = Classify(snapshot, out var detail);
+            var kind = Classify(snapshot, out var detail, out var severeRepeats);
             if (kind == SampleKind.Startup)
             {
                 kind = SampleKind.Overload;
@@ -265,7 +265,7 @@ public sealed class StreamHealthMonitor
                         $"{detail} streak={_lowStreak}",
                         out var overloadWarning))
                 {
-                    _freshWarning = false;
+                    _freshWarning = severeRepeats;
                     changed = true;
                     announced = overloadWarning;
                 }
@@ -452,8 +452,9 @@ public sealed class StreamHealthMonitor
         }
     }
 
-    private SampleKind Classify(FfmpegProgressSnapshot snapshot, out string detail)
+    private SampleKind Classify(FfmpegProgressSnapshot snapshot, out string detail, out bool severeRepeats)
     {
+        severeRepeats = false;
         var speedKnown = TryParseSpeed(snapshot.Speed, out var speed);
         var fpsKnown = snapshot.Fps is double;
         var fps = fpsKnown ? snapshot.Fps!.Value : 0;
@@ -511,7 +512,7 @@ public sealed class StreamHealthMonitor
             // The encoder keeps up; only the share of new frames is in question.
             fps = _targetFps * fresh / (fresh + repeated + skipped);
             var holding = _freshWarning && _activeWarning is not null;
-            fpsLow = fps < _targetFps * SevereFreshFpsFloorRatio;
+            fpsLow = severeRepeats = fps < _targetFps * SevereFreshFpsFloorRatio;
             lowFresh = !fpsLow && fps < _targetFps * (holding ? FreshFpsRecoveryRatio : FreshFpsFloorRatio);
         }
 

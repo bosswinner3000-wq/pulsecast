@@ -556,9 +556,10 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             }
 
             var late = _pacer.Lateness(claimedAt);
-            if (_startup is { } startup && latest is not null && startup.TakeRealignment(_session.AudioPipeline.NeedsAlignment))
+            if (_startup is { } startup && latest is not null)
             {
-                RealignAfterStartupStall(claimedAt);
+                if (startup.TakeRealignment(_session.AudioPipeline.NeedsAlignment)) RealignAfterStartupStall(claimedAt);
+                else if (!startup.Settling) EndStartupAlignment();
             }
 
             var epoch = heldEpoch;
@@ -590,9 +591,15 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                     {
                         var done = clock.Elapsed;
                         starting.RecordWrite(done - now, done, _session.AudioPipeline.NeedsAlignment);
-                        if (starting.TakeRealignment() && RealignAfterStartupStall(done))
+                        if (!starting.TakeRealignment())
                         {
-                            break;
+                            if (!starting.Settling) EndStartupAlignment();
+                        }
+                        else if (RealignAfterStartupStall(done))
+                        {
+                            // Start over with the catch-up the realignment asked for, if any.
+                            burstStart = done;
+                            i = -1;
                         }
                     }
                 }
