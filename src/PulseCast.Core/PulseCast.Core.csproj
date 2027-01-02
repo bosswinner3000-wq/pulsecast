@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="PulseCast.App" />
+    <InternalsVisibleTo Include="PulseCast.Studio" />
     <InternalsVisibleTo Include="PulseCast.App.Tests" />
     <InternalsVisibleTo Include="PulseCast.EnginePerf" />
   </ItemGroup>
