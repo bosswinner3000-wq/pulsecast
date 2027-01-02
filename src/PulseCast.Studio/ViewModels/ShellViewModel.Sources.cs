@@ -92,7 +92,7 @@ public sealed partial class ShellViewModel
         {
             problem = PulseCast.App.Validation.StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } invalid
                 ? $"Settings were not saved. {invalid}"
-                : PreferencesSession.TrySaveSettings(BuildConfig(), IsAdvancedOpen);
+                : SaveOutputSettings();
         }
 
         _firstRun = false;

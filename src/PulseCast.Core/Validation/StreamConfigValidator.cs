@@ -242,7 +242,7 @@ public static class StreamConfigValidator
 
         if (protocol == OutputProtocol.Srt)
         {
-            var passphraseError = ValidateSrtPassphraseQuery(uri);
+            var passphraseError = ValidateSrtPassphraseQuery(uri, rawUrl);
             if (passphraseError is not null)
             {
                 return passphraseError;
@@ -372,8 +372,23 @@ public static class StreamConfigValidator
         return rtmpBuilder.Uri.AbsoluteUri;
     }
 
-    private static string? ValidateSrtPassphraseQuery(Uri uri)
+    private static string? ValidateSrtPassphraseQuery(Uri uri, string rawUrl)
     {
+        // Uri decodes some escapes, so check the spelling as typed.
+        var at = rawUrl.IndexOf('?');
+        if (at >= 0)
+        {
+            foreach (var pair in rawUrl[(at + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var raw = pair.Split('=')[0];
+                if (raw != SrtEncryption.Key
+                    && Uri.UnescapeDataString(raw).Equals(SrtEncryption.Key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return SrtEncryption.SpellingMessage;
+                }
+            }
+        }
+
         if (string.IsNullOrEmpty(uri.Query))
         {
             return null;
@@ -383,7 +398,7 @@ public static class StreamConfigValidator
         {
             var eq = pair.IndexOf('=');
             var name = eq >= 0 ? pair[..eq] : pair;
-            if (!string.Equals(Uri.UnescapeDataString(name), "passphrase", StringComparison.OrdinalIgnoreCase))
+            if (name != SrtEncryption.Key)
             {
                 continue;
             }

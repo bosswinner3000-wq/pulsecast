@@ -1633,7 +1633,7 @@ public sealed partial class StreamService : IAsyncDisposable
         CancellationToken sessionToken,
         int _)
     {
-        var also = DualOutput.BuildAlsoLaneConfig(primary, Vertical);
+        var also = DualOutput.BuildAlsoLaneConfig(WithLaunchedRecording(primary), Vertical);
         also.ResolvedFfmpegEncoder = primary.ResolvedFfmpegEncoder;
         if (primary.InputKind == CaptureInputKind.WindowsCapture)
         {
@@ -1884,7 +1884,9 @@ public sealed partial class StreamService : IAsyncDisposable
                     {
                         // The encoder never opened. A new name still keeps anything already written.
                         fallbackConfig.LocalRecordingPath =
-                            VerticalRecording.NewFilePath(fallbackConfig.LocalRecordingPath, DateTime.Now);
+                            VerticalRecording.NewFilePath(
+                                _recordingPaths is [.., var launched] ? launched : fallbackConfig.LocalRecordingPath,
+                                DateTime.Now);
                         LastVerticalRecordingPath = fallbackConfig.LocalRecordingPath;
                     }
 

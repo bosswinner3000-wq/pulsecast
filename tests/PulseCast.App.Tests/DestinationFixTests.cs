@@ -127,6 +127,45 @@ public sealed class DestinationFixTests : IDisposable
         Assert.DoesNotContain("hidden", summary);
     }
 
+    [Fact]
+    public void Redact_MasksWholeAddressesBeforeKeyParts()
+    {
+        var config = new StreamConfig
+        {
+            ServerUrl = "rtmp://localhost/live?sig=dummy-server-secret",
+            StreamKey = "rtmp?bandwidthtest=true"
+        };
+        Assert.DoesNotContain("dummy-server-secret", FfmpegCommandBuilder.BuildDiagnosticSummary(config));
+        Assert.Equal("name ***", DiagnosticRedactor.Redact("name rtmp", config.StreamKey));
+    }
+
+    [Fact]
+    public void DiagnosticSummary_MasksAWhipTokenWithAnEscapedApostrophe()
+    {
+        var config = new StreamConfig
+        {
+            Destination = OutputDestination.CustomWhip,
+            ServerUrl = "https://example.com/whip",
+            StreamKey = @"dummy\' credential-tail"
+        };
+        Assert.Null(StreamConfigValidator.ValidateWhipToken(config.StreamKey, config.ServerUrl));
+        Assert.DoesNotContain("credential-tail", FfmpegCommandBuilder.BuildDiagnosticSummary(config));
+    }
+
+    [Theory]
+    [InlineData("PASSPHRASE")]
+    [InlineData("Passphrase")]
+    [InlineData("%70assphrase")]
+    public void SrtPassphrase_MustBeSpelledExactly(string name)
+    {
+        var url = $"{Srt}?{name}={Passphrase}";
+        Assert.False(SrtEncryption.HasPassphrase(url));
+        var config = SrtConfig(url);
+        Assert.False(StreamConfigValidator.TryValidate(config, out var error));
+        Assert.Contains("passphrase", error);
+        Assert.DoesNotContain(Passphrase, error);
+    }
+
     private static StreamConfig SrtConfig(string url) => new()
     {
         Destination = OutputDestination.CustomSrt,

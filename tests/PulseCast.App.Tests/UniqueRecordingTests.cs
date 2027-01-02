@@ -46,11 +46,14 @@ public sealed class UniqueRecordingTests : IDisposable
         Assert.Equal(files[1], Assert.Single(service.RecordingPaths));
     }
 
-    [Fact(Timeout = 20000)]
-    public async Task Reconnect_WritesToANewFile()
+    [Theory(Timeout = 20000)]
+    [InlineData("show.mp4")]
+    [InlineData(@"O'Brien\show.mp4")]
+    public async Task Reconnect_WritesToANewFile(string name)
     {
         await using var service = Service(n => n == 1 ? "/c exit 7" : QuitOnQ);
         var config = Config();
+        config.LocalRecordingPath = Path.Combine(_dir, name);
         config.Destination = OutputDestination.LocalTest;
         config.StreamKey = "dummy-key";
 
@@ -82,6 +85,24 @@ public sealed class UniqueRecordingTests : IDisposable
         Assert.Equal(Path.Combine(_dir, "show-20270102-030405-2.mp4"), LocalRecordingPaths.NewFilePath(chosen, now));
     }
 
+    [Fact(Timeout = 20000)]
+    public async Task VerticalRecording_AvoidsThePrimaryFileBeforeItExists()
+    {
+        await using var service = Service(_ => QuitOnQ, write: false);
+        var config = Config();
+        config.LocalRecordingPath = Path.Combine(_dir, "vertical.mp4");
+        config.AlsoSendTo = OutputDestination.RecordToThisPc;
+        File.WriteAllText(config.LocalRecordingPath, "earlier");
+
+        await service.StartAsync(config);
+        var primary = Assert.Single(service.RecordingPaths);
+        var vertical = service.LastVerticalRecordingPath;
+        await service.StopAsync();
+
+        Assert.NotNull(vertical);
+        Assert.NotEqual(primary, vertical);
+    }
+
     private StreamConfig Config() => new()
     {
         ServerUrl = "rtmp://localhost/live",
@@ -93,13 +114,13 @@ public sealed class UniqueRecordingTests : IDisposable
         BitrateKbps = 2500
     };
 
-    private StreamService Service(Func<int, string> command) => new(info =>
+    private StreamService Service(Func<int, string> command, bool write = true) => new(info =>
     {
         var target = info.ArgumentList[^1];
         var at = target.IndexOf(TeeMp4, StringComparison.Ordinal);
-        var path = at >= 0 ? Path.GetFullPath(target[(at + TeeMp4.Length)..]) : target;
+        var path = at >= 0 ? Path.GetFullPath(target[(at + TeeMp4.Length)..].Replace(@"\'", "'")) : target;
         _launched.Enqueue(path);
-        File.WriteAllText(path, "video " + _launched.Count);
+        if (write) File.WriteAllText(path, "video " + _launched.Count);
         return new Process
         {
             StartInfo = new ProcessStartInfo("cmd.exe", command(_launched.Count))

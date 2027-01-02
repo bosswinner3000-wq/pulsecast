@@ -9,6 +9,11 @@ public static class SrtEncryption
     public const string RequiredMessage =
         "This server used encryption before. Paste the full server address again, including its ?passphrase= part, or choose Send without encryption.";
 
+    public const string SpellingMessage =
+        "Write the word passphrase in the server address in plain lowercase letters.";
+
+    internal const string Key = "passphrase";
+
     public static bool HasPassphrase(string? serverUrl)
     {
         if (!IsSrt(serverUrl)) return false;
@@ -18,11 +23,7 @@ public static class SrtEncryption
         foreach (var pair in url[(at + 1)..].Split('#')[0].Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
             var eq = pair.IndexOf('=');
-            if (eq > 0 && eq < pair.Length - 1
-                && Uri.UnescapeDataString(pair[..eq]).Equals("passphrase", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
+            if (eq > 0 && eq < pair.Length - 1 && pair[..eq] == Key) return true;
         }
 
         return false;
@@ -33,12 +34,18 @@ public static class SrtEncryption
         IsSrt(serverUrl) && (required || HasPassphrase(serverUrl));
 
     /// <summary>The requirement belongs to the saved server. Another server starts fresh.</summary>
-    internal static bool StillRequired(bool required, string? savedUrl, string? currentUrl) =>
-        required && IsSrt(currentUrl)
+    internal static bool StillRequired(string? requiredFor, string? currentUrl) =>
+        requiredFor is not null && IsSrt(currentUrl)
         && string.Equals(
-            ConfigurationService.SanitizePersistedServerUrl(savedUrl),
+            ConfigurationService.SanitizePersistedServerUrl(requiredFor),
             ConfigurationService.SanitizePersistedServerUrl(currentUrl),
             StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The server that needs encryption after <paramref name="serverUrl"/> is saved.</summary>
+    internal static string? AfterSave(string? requiredFor, string? serverUrl) =>
+        Remember(serverUrl, StillRequired(requiredFor, serverUrl))
+            ? ConfigurationService.SanitizePersistedServerUrl(serverUrl)
+            : null;
 
     internal static string? Validate(string? serverUrl, bool required) =>
         required && !HasPassphrase(serverUrl) ? RequiredMessage : null;

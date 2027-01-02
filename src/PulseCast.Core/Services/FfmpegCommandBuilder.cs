@@ -468,8 +468,8 @@ public static class FfmpegCommandBuilder
     public static string BuildDiagnosticSummary(StreamConfig config)
     {
         var args = BuildArgumentList(config);
-        // Redaction stops at an apostrophe, so drop the escaped ones from the summary.
-        var joined = string.Join(' ', args.Select(QuoteIfNeeded)).Replace("\\'", string.Empty);
+        var joined = string.Join(' ', args.Select((arg, i) =>
+            QuoteIfNeeded(i >= 2 && args[i - 2] == "-f" && args[i - 1] == "tee" ? WithoutTargetApostrophes(arg) : arg)));
         return DiagnosticRedactor.Redact(joined, SecretsFor(config));
     }
 
@@ -506,6 +506,11 @@ public static class FfmpegCommandBuilder
             }
         }
     }
+
+    /// <summary>Redaction stops at an apostrophe. Option values are left exact so their secrets still match.</summary>
+    private static string WithoutTargetApostrophes(string spec) =>
+        System.Text.RegularExpressions.Regex.Replace(
+            spec, @"(?<=(?<!\\)\])(?:\\.|[^\\|])*", target => target.Value.Replace("\\'", string.Empty));
 
     private static string QuoteIfNeeded(string token)
         => token.Contains(' ', StringComparison.Ordinal) ? $"\"{token}\"" : token;
