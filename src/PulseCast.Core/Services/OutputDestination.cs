@@ -27,7 +27,17 @@ public static class OutputDestination
     {
         var url = serverUrl?.Trim();
         return !string.IsNullOrEmpty(url) &&
-            All.Any(d => string.Equals(SuggestedServerUrl(d), url, StringComparison.OrdinalIgnoreCase));
+            All.Any(d => SuggestedServerUrl(d) is { } preset && MatchesPreset(preset, url));
+    }
+
+    // Scheme and host ignore case; the path does not.
+    private static bool MatchesPreset(string preset, string url)
+    {
+        var pathStart = preset.IndexOf('/', preset.IndexOf("://", StringComparison.Ordinal) + 3);
+        if (pathStart < 0) pathStart = preset.Length;
+        return url.Length == preset.Length &&
+            url.AsSpan(0, pathStart).Equals(preset.AsSpan(0, pathStart), StringComparison.OrdinalIgnoreCase) &&
+            url.AsSpan(pathStart).SequenceEqual(preset.AsSpan(pathStart));
     }
 
     /// <summary>Primary picker order — platforms and local record before protocol customs.</summary>

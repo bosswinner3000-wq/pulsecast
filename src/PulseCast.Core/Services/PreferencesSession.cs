@@ -67,7 +67,8 @@ internal sealed class PreferencesSession
             ? OutputDestination.FromPlatform(preferences.Platform, preferences.ServerUrl)
             : OutputDestination.NormalizeSaved(preferences.Destination);
         preferences.Destination = FindChoice(OutputDestination.All, destination) ?? OutputDestination.LocalTest;
-        preferences.ServerUrl = OrDefault(preferences.ServerUrl, DefaultServerUrl);
+        preferences.ServerUrl = OrDefault(preferences.ServerUrl,
+            preferences.Destination == OutputDestination.CustomRtmp ? string.Empty : DefaultServerUrl);
 
         // Blank/unknown saved encoder → Windows, NOT Auto. Explicit Auto is preserved.
         preferences.Encoder = EncoderLabels.NormalizeSaved(preferences.Encoder);

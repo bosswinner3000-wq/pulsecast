@@ -56,10 +56,26 @@ public class OtherPlatformTests : IDisposable
     [Theory]
     [InlineData(Typed)]
     [InlineData("rtmp://localhost/my-own-path")]
+    [InlineData("rtmp://localhost/LIVE")]
     public void SwitchingToOther_KeepsTypedAddresses(string url)
     {
         Assert.Equal(url, OutputSettingsRules.ServerUrlAfterChange(Other, url));
         Assert.Equal(url, OutputSettingsRules.AlsoServerUrlAfterChange(Other, url));
+    }
+
+    [Fact]
+    public void PresetMatch_IgnoresSchemeAndHostCase() =>
+        Assert.True(OutputDestination.IsPresetServerUrl("RTMP://LocalHost/live"));
+
+    [Fact]
+    public void BlankSavedAddress_StaysBlankOnlyForOtherPlatform()
+    {
+        ConfigurationService.Save(new StreamPreferences { Destination = Other, Platform = Other, ServerUrl = string.Empty });
+        Assert.Equal(string.Empty, new PreferencesSession().Load().Preferences.ServerUrl);
+
+        var twitch = new StreamPreferences { Destination = OutputDestination.Twitch, ServerUrl = string.Empty };
+        PreferencesSession.Normalize(twitch);
+        Assert.Equal("rtmp://localhost/live", twitch.ServerUrl);
     }
 
     [Fact]
