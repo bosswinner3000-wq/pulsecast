@@ -37,10 +37,7 @@ public class MainForm : Form
     private CheckBox _saveStreamKeyToggle = null!;
     private CheckBox _saveAlsoStreamKeyToggle = null!;
     private bool _suppressStreamKeyPersist;
-    private bool _primaryKeyRestoreUnresolved;
-    private bool _alsoKeyRestoreUnresolved;
-    private string? _primaryKeySaveNotice;
-    private string? _alsoKeySaveNotice;
+    private readonly PreferencesSession _preferences = new();
     private Label _alsoSendToLabel = null!;
     private ComboBox _alsoSendToBox = null!;
     private Label _alsoHonestyLabel = null!;
@@ -279,8 +276,7 @@ public class MainForm : Form
                 return;
             }
 
-            var prefs = ConfigurationService.Load();
-            if (prefs.FirstRunCompleted)
+            if (!PreferencesSession.ShouldShowFirstRun())
             {
                 return;
             }
@@ -323,15 +319,7 @@ public class MainForm : Form
                 _inputKindBox.SelectedIndex = 1;
             }
 
-            try
-            {
-                ConfigurationService.MarkFirstRunCompleted();
-            }
-            catch (Exception)
-            {
-                // async void: a failed preference write must not tear down the UI thread.
-                _activityLabel.Text = "Could not save first-run state.";
-            }
+            ShowPreferencesNotice(PreferencesSession.CompleteFirstRun());
 
             RefreshValidation();
             EnsurePickButtonVisibleInSettingsCard();
@@ -2567,142 +2555,64 @@ public class MainForm : Form
 
     private void LoadPreferencesIntoUi()
     {
-        if (!ConfigurationService.TryLoad(out var preferences))
+        var loaded = _preferences.Load();
+        if (loaded.Notice is not null)
         {
-            preferences = new StreamPreferences();
-            // Corrupt/unreadable prefs must not turn reuse off and wipe DPAPI blobs.
-            // Infer reuse from existing ciphertext; restore when possible.
-            InferSaveKeyFlagsFromStoredBlobs(preferences);
-            _activityLabel.Text =
-                "Could not read preferences; using defaults. Saved stream keys were kept.";
-            ApplyLoadedPreferencesToUi(
-                preferences,
-                restoreStreamKeys: true,
-                priorNotice: "Could not read preferences; using defaults.");
-            return;
+            _activityLabel.Text = loaded.Notice;
         }
 
-        ApplyLoadedPreferencesToUi(preferences, restoreStreamKeys: true);
+        ApplyLoadedPreferencesToUi(loaded);
     }
 
-    /// <summary>
-    /// When <c>pulsecast.json</c> cannot be read, keep encrypted keys unless the user
-    /// later clears them or turns reuse off after preferences become writable again.
-    /// </summary>
-    private static void InferSaveKeyFlagsFromStoredBlobs(StreamPreferences preferences)
+    private void ApplyLoadedPreferencesToUi(LoadedPreferences loaded)
     {
-        if (StreamKeyStore.MayExist(StreamKeySlot.Primary))
-        {
-            preferences.SaveKeyForReuse = true;
-        }
-
-        if (StreamKeyStore.MayExist(StreamKeySlot.Also))
-        {
-            preferences.SaveAlsoKeyForReuse = true;
-        }
-    }
-
-    private void ApplyLoadedPreferencesToUi(StreamPreferences preferences, bool restoreStreamKeys, string? priorNotice = null)
-    {
-        _urlBox.Text = string.IsNullOrWhiteSpace(preferences.ServerUrl)
-            ? "rtmp://localhost/live"
-            : preferences.ServerUrl;
+        var preferences = loaded.Preferences;
+        _urlBox.Text = preferences.ServerUrl;
 
         _suppressPlatformUrlWrite = true;
         try
         {
-            var destination = string.IsNullOrWhiteSpace(preferences.Destination)
-                ? OutputDestination.FromPlatform(preferences.Platform, preferences.ServerUrl)
-                : preferences.Destination;
-            var destinationIndex = _platformBox.Items.IndexOf(destination);
-            _platformBox.SelectedIndex = destinationIndex >= 0
-                ? destinationIndex
-                : _platformBox.Items.IndexOf(OutputDestination.LocalTest);
+            _platformBox.SelectedIndex = _platformBox.Items.IndexOf(preferences.Destination);
         }
         finally
         {
             _suppressPlatformUrlWrite = false;
         }
 
-        // Blank/unknown saved encoder → x264, NOT Auto. Explicit Auto is preserved.
-        var encoder = EncoderLabels.NormalizeSaved(preferences.Encoder);
-        var encoderIndex = -1;
-        for (var i = 0; i < _encoderBox.Items.Count; i++)
-        {
-            if (string.Equals(_encoderBox.Items[i]?.ToString(), encoder, StringComparison.OrdinalIgnoreCase))
-            {
-                encoderIndex = i;
-                break;
-            }
-        }
-
-        if (encoderIndex < 0)
-        {
-            for (var i = 0; i < _encoderBox.Items.Count; i++)
-            {
-                if (string.Equals(_encoderBox.Items[i]?.ToString(), EncoderLabels.X264, StringComparison.OrdinalIgnoreCase))
-                {
-                    encoderIndex = i;
-                    break;
-                }
-            }
-        }
-
-        _encoderBox.SelectedIndex = encoderIndex >= 0 ? encoderIndex : 0;
-
-        var bitrate = preferences.BitrateKbps;
-        if (bitrate < StreamConfigValidator.MinBitrateKbps) bitrate = StreamConfigValidator.MinBitrateKbps;
-        if (bitrate > StreamConfigValidator.MaxBitrateKbps) bitrate = StreamConfigValidator.MaxBitrateKbps;
-        _bitrateBox.Value = bitrate;
+        _encoderBox.SelectedIndex = Math.Max(0, _encoderBox.Items.IndexOf(preferences.Encoder));
+        _bitrateBox.Value = preferences.BitrateKbps;
 
         _advancedToggle.Checked = preferences.AdvancedSettingsVisible;
-        _recordToggle.Checked = preferences.RecordLocally
-            || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString());
+        _recordToggle.Checked = preferences.RecordLocally;
         _saveACopyToggle.Checked = _recordToggle.Checked;
-        if (!string.IsNullOrWhiteSpace(preferences.LocalRecordingPath))
+        if (preferences.LocalRecordingPath is not null)
         {
             _recordPathBox.Text = preferences.LocalRecordingPath;
         }
 
-        var alsoSendTo = string.IsNullOrWhiteSpace(preferences.AlsoSendTo)
-            ? DualOutput.Off
-            : preferences.AlsoSendTo;
-        var alsoIndex = _alsoSendToBox.Items.IndexOf(alsoSendTo);
         _suppressAlsoSendToUi = true;
         try
         {
-            _alsoSendToBox.SelectedIndex = alsoIndex >= 0 ? alsoIndex : 0;
+            _alsoSendToBox.SelectedIndex = _alsoSendToBox.Items.IndexOf(preferences.AlsoSendTo);
         }
         finally
         {
             _suppressAlsoSendToUi = false;
         }
 
-        _alsoUrlBox.Text = string.IsNullOrWhiteSpace(preferences.AlsoServerUrl)
-            ? OutputDestination.SuggestedServerUrl(alsoSendTo) ?? string.Empty
-            : preferences.AlsoServerUrl;
+        _alsoUrlBox.Text = preferences.AlsoServerUrl;
 
         _replayBufferToggle.Checked = preferences.ReplayBufferEnabled;
-        var replaySeconds = ReplayBuffer.ClampSeconds(
-            preferences.ReplayBufferSeconds <= 0 ? ReplayBuffer.DefaultSeconds : preferences.ReplayBufferSeconds);
-        _replaySecondsBox.Value = replaySeconds;
+        _replaySecondsBox.Value = preferences.ReplayBufferSeconds;
         _virtualCameraToggle.Checked = preferences.VirtualCameraEnabled;
         _studioModeToggle.Checked = preferences.StudioModeEnabled;
-        var transitionIndex = _studioTransitionBox.Items.IndexOf(
-            StudioMode.DisplayName(StudioMode.ParseTransition(preferences.StudioTransition)));
-        _studioTransitionBox.SelectedIndex = transitionIndex >= 0 ? transitionIndex : 0;
-        _hotkeyGoLiveBox.Text = string.IsNullOrWhiteSpace(preferences.HotkeyGoLive) ? "F9" : preferences.HotkeyGoLive;
-        _hotkeyStopBox.Text = string.IsNullOrWhiteSpace(preferences.HotkeyStop) ? "F10" : preferences.HotkeyStop;
-        _hotkeyMuteBox.Text = string.IsNullOrWhiteSpace(preferences.HotkeyMute) ? "F8" : preferences.HotkeyMute;
-        _hotkeyLayoutBox.Text = string.IsNullOrWhiteSpace(preferences.HotkeyLayoutSwitch)
-            ? "F7"
-            : preferences.HotkeyLayoutSwitch;
-        _hotkeySaveReplayBox.Text = string.IsNullOrWhiteSpace(preferences.HotkeySaveReplay)
-            ? "F11"
-            : preferences.HotkeySaveReplay;
-        _hotkeyTakeBox.Text = string.IsNullOrWhiteSpace(preferences.HotkeyTake)
-            ? "F6"
-            : preferences.HotkeyTake;
+        _studioTransitionBox.SelectedIndex = _studioTransitionBox.Items.IndexOf(preferences.StudioTransition);
+        _hotkeyGoLiveBox.Text = preferences.HotkeyGoLive;
+        _hotkeyStopBox.Text = preferences.HotkeyStop;
+        _hotkeyMuteBox.Text = preferences.HotkeyMute;
+        _hotkeyLayoutBox.Text = preferences.HotkeyLayoutSwitch;
+        _hotkeySaveReplayBox.Text = preferences.HotkeySaveReplay;
+        _hotkeyTakeBox.Text = preferences.HotkeyTake;
 
         ApplyDestinationUiState();
         ApplyAlsoSendToUiState();
@@ -2712,53 +2622,25 @@ public class MainForm : Form
         SyncReplayAndVirtualCameraServices();
 
         _tlsVerifyToggle.Checked = preferences.TlsVerify;
-        _tlsCaBox.Text = preferences.TlsCaFilePath ?? string.Empty;
+        _tlsCaBox.Text = preferences.TlsCaFilePath;
 
-        if (restoreStreamKeys)
-        {
-            var restoreNotice = RestoreSavedStreamKeys(preferences);
-            if (restoreNotice is not null)
-            {
-                restoreNotice = JoinNotices(priorNotice, restoreNotice);
-            }
-
-            if (!string.IsNullOrEmpty(restoreNotice))
-            {
-                _activityLabel.Text = restoreNotice;
-            }
-            else if (preferences.LastSavedUtc is { } saved)
-            {
-                _activityLabel.Text = $"Loaded preferences (saved {saved.ToLocalTime():yyyy-MM-dd HH:mm}).";
-            }
-        }
-    }
-
-    private string? RestoreSavedStreamKeys(StreamPreferences preferences)
-    {
-        string? restoreNotice = null;
         _suppressStreamKeyPersist = true;
+        RestoredStreamKeys restored;
         try
         {
             _saveStreamKeyToggle.Checked = preferences.SaveKeyForReuse;
             _saveAlsoStreamKeyToggle.Checked = preferences.SaveAlsoKeyForReuse;
             UpdateStreamKeyLabels();
 
-            if (preferences.SaveKeyForReuse)
+            restored = _preferences.RestoreKeys(loaded);
+            if (restored.PrimaryKey is not null)
             {
-                restoreNotice = RestoreSavedStreamKey(StreamKeySlot.Primary, _keyBox);
-            }
-            else if (!StreamKeyStore.Delete(StreamKeySlot.Primary))
-            {
-                restoreNotice ??= "Could not clear the saved stream key.";
+                _keyBox.Text = restored.PrimaryKey;
             }
 
-            if (preferences.SaveAlsoKeyForReuse)
+            if (restored.AlsoKey is not null)
             {
-                restoreNotice = JoinNotices(restoreNotice, RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox));
-            }
-            else if (!StreamKeyStore.Delete(StreamKeySlot.Also))
-            {
-                restoreNotice = JoinNotices(restoreNotice, "Could not clear the saved also-send-to key.");
+                _alsoKeyBox.Text = restored.AlsoKey;
             }
         }
         finally
@@ -2766,55 +2648,9 @@ public class MainForm : Form
             _suppressStreamKeyPersist = false;
         }
 
-        return restoreNotice;
-    }
-
-    private static string? JoinNotices(string? first, string? second) =>
-        string.IsNullOrEmpty(first) ? second
-        : string.IsNullOrEmpty(second) ? first
-        : first + " " + second;
-
-    private string? RestoreSavedStreamKey(StreamKeySlot slot, TextBox box)
-    {
-        SetKeyRestoreUnresolved(slot, false);
-        var loaded = StreamKeyStore.TryLoad(slot);
-        if (loaded.Found)
+        if (restored.Notice is not null)
         {
-            box.Text = loaded.Key;
-            return null;
-        }
-
-        if (loaded.Unreadable)
-        {
-            box.Text = string.Empty;
-            if (StreamKeyStore.MayExist(slot))
-            {
-                SetKeyRestoreUnresolved(slot, true);
-                return slot == StreamKeySlot.Also
-                    ? "Saved also-send-to key could not be read yet. It stays saved for the next try."
-                    : "Saved stream key could not be read yet. It stays saved for the next try.";
-            }
-
-            return slot == StreamKeySlot.Also
-                ? "Saved also-send-to key could not be restored. Enter it again."
-                : "Saved stream key could not be restored. Enter it again.";
-        }
-
-        return null;
-    }
-
-    private bool IsKeyRestoreUnresolved(StreamKeySlot slot)
-        => slot == StreamKeySlot.Also ? _alsoKeyRestoreUnresolved : _primaryKeyRestoreUnresolved;
-
-    private void SetKeyRestoreUnresolved(StreamKeySlot slot, bool unresolved)
-    {
-        if (slot == StreamKeySlot.Also)
-        {
-            _alsoKeyRestoreUnresolved = unresolved;
-        }
-        else
-        {
-            _primaryKeyRestoreUnresolved = unresolved;
+            _activityLabel.Text = restored.Notice;
         }
     }
 
@@ -2825,128 +2661,47 @@ public class MainForm : Form
             return;
         }
 
-        if (!PersistSaveKeyPreferences())
+        var also = slot == StreamKeySlot.Also;
+        if (!_preferences.TryChangeReuse(
+                slot,
+                _saveStreamKeyToggle.Checked,
+                _saveAlsoStreamKeyToggle.Checked,
+                also ? _alsoKeyBox.Text : _keyBox.Text,
+                out var notice))
         {
             _suppressStreamKeyPersist = true;
             try
             {
-                if (slot == StreamKeySlot.Also)
-                {
-                    _saveAlsoStreamKeyToggle.Checked = !_saveAlsoStreamKeyToggle.Checked;
-                }
-                else
-                {
-                    _saveStreamKeyToggle.Checked = !_saveStreamKeyToggle.Checked;
-                }
-
-                UpdateStreamKeyLabels();
+                var toggle = also ? _saveAlsoStreamKeyToggle : _saveStreamKeyToggle;
+                toggle.Checked = !toggle.Checked;
             }
             finally
             {
                 _suppressStreamKeyPersist = false;
             }
-
-            RefreshValidation();
-            return;
         }
 
         UpdateStreamKeyLabels();
-        PersistSavedStreamKey(slot);
+        ShowPreferencesNotice(notice);
         RefreshValidation();
     }
 
-    private bool PersistSaveKeyPreferences()
+    private void OnStreamKeyEdited(StreamKeySlot slot, bool enabled, string key)
     {
-        try
+        if (!_suppressStreamKeyPersist)
         {
-            if (!ConfigurationService.TryLoad(out var prefs))
-            {
-                _activityLabel.Text = "Could not save the Save key for reuse setting.";
-                return false;
-            }
+            ShowPreferencesNotice(_preferences.KeyEdited(slot, enabled, key));
+        }
 
-            prefs.SaveKeyForReuse = _saveStreamKeyToggle.Checked;
-            prefs.SaveAlsoKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
-            ConfigurationService.Save(prefs);
-            return true;
-        }
-        catch (Exception)
-        {
-            _activityLabel.Text = "Could not save the Save key for reuse setting.";
-            return false;
-        }
+        RefreshValidation();
     }
 
-    /// <summary>Saves or clears one key. Returns the notice shown when that fails.</summary>
-    private string? PersistSavedStreamKey(StreamKeySlot slot)
+    private void ShowPreferencesNotice(string? notice)
     {
-        if (_suppressStreamKeyPersist)
+        if (notice is not null)
         {
-            return null;
-        }
-
-        var notice = PersistSavedStreamKeyCore(slot);
-        if (slot == StreamKeySlot.Also)
-        {
-            _alsoKeySaveNotice = notice;
-        }
-        else
-        {
-            _primaryKeySaveNotice = notice;
-        }
-
-        return notice;
-    }
-
-    private string? PersistSavedStreamKeyCore(StreamKeySlot slot)
-    {
-
-        var enabled = slot == StreamKeySlot.Also
-            ? _saveAlsoStreamKeyToggle.Checked
-            : _saveStreamKeyToggle.Checked;
-        var key = slot == StreamKeySlot.Also ? _alsoKeyBox.Text : _keyBox.Text;
-
-        if (enabled && string.IsNullOrEmpty(key) && IsKeyRestoreUnresolved(slot))
-        {
-            return null;
-        }
-
-        if (!enabled || string.IsNullOrEmpty(key))
-        {
-            SetKeyRestoreUnresolved(slot, false);
-            var also = slot == StreamKeySlot.Also;
-            if (!StreamKeyStore.Delete(slot))
-            {
-                _activityLabel.Text = also
-                    ? "Could not clear the saved also-send-to key."
-                    : "Could not clear the saved stream key.";
-                return _activityLabel.Text;
-            }
-
-            return null;
-        }
-
-        if (!StreamKeyStore.TrySave(slot, key, out var error))
-        {
-            // Keep the previously saved ciphertext; a failed re-save must not wipe it.
-            var notice = string.IsNullOrWhiteSpace(error)
-                ? "Could not save the stream key encrypted. It stays in this session only."
-                : error;
-            var savedName = slot == StreamKeySlot.Also ? "also-send-to key" : "stream key";
-            if (File.Exists(StreamKeyStore.FilePath(slot)))
-            {
-                notice += $" The previously saved {savedName} will come back next time you open PulseCast.";
-            }
-            else if (StreamKeyStore.MayExist(slot))
-            {
-                notice += $" If an older {savedName} was saved, it may come back next time you open PulseCast.";
-            }
-
             _activityLabel.Text = notice;
-            return notice;
         }
-
-        return null;
     }
 
     private void UpdateStreamKeyLabels()
@@ -2992,16 +2747,12 @@ public class MainForm : Form
         _urlBox.TextChanged += (_, _) => RefreshValidation();
         _keyBox.TextChanged += (_, _) =>
         {
-            SetKeyRestoreUnresolved(StreamKeySlot.Primary, false);
-            PersistSavedStreamKey(StreamKeySlot.Primary);
-            RefreshValidation();
+            OnStreamKeyEdited(StreamKeySlot.Primary, _saveStreamKeyToggle.Checked, _keyBox.Text);
         };
         _alsoUrlBox.TextChanged += (_, _) => RefreshValidation();
         _alsoKeyBox.TextChanged += (_, _) =>
         {
-            SetKeyRestoreUnresolved(StreamKeySlot.Also, false);
-            PersistSavedStreamKey(StreamKeySlot.Also);
-            RefreshValidation();
+            OnStreamKeyEdited(StreamKeySlot.Also, _saveAlsoStreamKeyToggle.Checked, _alsoKeyBox.Text);
         };
         _encoderBox.SelectedIndexChanged += (_, _) => RefreshValidation();
         _bitrateBox.ValueChanged += (_, _) => RefreshValidation();
@@ -3606,27 +3357,10 @@ public class MainForm : Form
 
         try
         {
-            try
-            {
-                var prefs = config.ToPreferences();
-                prefs.AdvancedSettingsVisible = _advancedToggle.Checked;
-                prefs.FirstRunCompleted = true;
-                prefs.SaveKeyForReuse = _saveStreamKeyToggle.Checked;
-                prefs.SaveAlsoKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
-                ConfigurationService.Save(prefs);
-                var primaryNotice = PersistSavedStreamKey(StreamKeySlot.Primary);
-                keyNotice = JoinNotices(primaryNotice, PersistSavedStreamKey(StreamKeySlot.Also));
-                if (keyNotice is not null)
-                {
-                    _activityLabel.Text = keyNotice;
-                }
-            }
-            catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
-            {
-                // Preferences are non-essential; a read-only install dir must not block streaming.
-                _activityLabel.Text = "Could not save preferences; continuing with start.";
-                keyNotice = JoinNotices(_primaryKeySaveNotice, _alsoKeySaveNotice);
-            }
+            var saved = _preferences.SaveForStart(
+                config, _advancedToggle.Checked, _saveStreamKeyToggle.Checked, _saveAlsoStreamKeyToggle.Checked);
+            keyNotice = saved.KeyNotice;
+            ShowPreferencesNotice(saved.ActivityNotice);
 
             await _streamService.StartAsync(config, CancellationToken.None, captureSession, ownsCaptureSession: true)
                 .ConfigureAwait(true);
@@ -3666,11 +3400,7 @@ public class MainForm : Form
         }
 
         ApplyStatusToUi(_streamService.Status, config.StreamKey);
-        if (keyNotice is not null && _activityLabel.Text != keyNotice)
-        {
-            // Keep a failed key save visible ahead of the launch details.
-            _activityLabel.Text = JoinNotices(keyNotice, _activityLabel.Text);
-        }
+        _activityLabel.Text = PreferencesSession.KeepKeyNoticeVisible(keyNotice, _activityLabel.Text);
     }
 
     private Task _stopInFlight = Task.CompletedTask;

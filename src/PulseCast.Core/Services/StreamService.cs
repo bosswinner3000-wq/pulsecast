@@ -1978,6 +1978,7 @@ public sealed class StreamService : IAsyncDisposable
         }
     }
 
+    // Internal so tools/engine-perf can drive the real output handler without FFmpeg.
     internal void AttachPreviewOutputs()
     {
         if (_previewOutputsAttached)
