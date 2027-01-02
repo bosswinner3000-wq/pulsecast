@@ -162,7 +162,7 @@ public sealed class CaptureSession : IAsyncDisposable
     /// <summary>The output-less pump that keeps the preview moving until FFmpeg connects.</summary>
     internal CapturePipeBridge? PreviewPump { get; set; }
 
-    /// <summary>Newest screen frame from the preview, so a static screen is not blank at Go live.</summary>
+    /// <summary>Newest screen frame from the preview or a replaced bridge, so a static screen is not blank.</summary>
     internal HeldScreenFrame? HeldScreen { get; set; }
 
     private async Task StartAudioAsync(int generation, CancellationToken cancellationToken)
@@ -191,6 +191,7 @@ public sealed class CaptureSession : IAsyncDisposable
     public void PrivacyOff()
     {
         Privacy.PrivacyOff(VideoQueue, MicrophoneQueue, LoopbackQueue);
+        HeldScreen = null;
         AudioPipeline.Clear();
         MixedAudioQueue.Flush();
         Mixer.ResetMeters();
