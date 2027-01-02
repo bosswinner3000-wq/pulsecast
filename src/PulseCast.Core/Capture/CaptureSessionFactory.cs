@@ -52,10 +52,12 @@ public static class CaptureSessionFactory
         string defaultId,
         AudioEndpointRole role)
     {
+        var id = string.IsNullOrWhiteSpace(requestedId) ? defaultId : requestedId;
         if (list is null)
         {
-            // Listing failed: try the Windows default, and fail loudly if that cannot open.
-            return new WasapiCaptureSource(new AudioEndpointInfo(defaultId, defaultId, role, IsDefault: true));
+            // Listing failed: open the chosen device, or the Windows default, and fail loudly if that cannot open.
+            var isDefault = id.StartsWith("@default/", StringComparison.OrdinalIgnoreCase);
+            return new WasapiCaptureSource(new AudioEndpointInfo(id, id, role, isDefault));
         }
 
         if (list.Count == 0)
@@ -63,7 +65,6 @@ public static class CaptureSessionFactory
             return null;
         }
 
-        var id = string.IsNullOrWhiteSpace(requestedId) ? defaultId : requestedId;
         return new WasapiCaptureSource(ResolveConcrete(new AudioEndpointInfo(id, id, role, IsDefault: true), list));
     }
 
