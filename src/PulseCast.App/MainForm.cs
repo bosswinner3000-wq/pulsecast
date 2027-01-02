@@ -39,6 +39,8 @@ public class MainForm : Form
     private bool _suppressStreamKeyPersist;
     private bool _primaryKeyRestoreUnresolved;
     private bool _alsoKeyRestoreUnresolved;
+    private string? _primaryKeySaveNotice;
+    private string? _alsoKeySaveNotice;
     private Label _alsoSendToLabel = null!;
     private ComboBox _alsoSendToBox = null!;
     private Label _alsoHonestyLabel = null!;
@@ -2872,6 +2874,22 @@ public class MainForm : Form
             return null;
         }
 
+        var notice = PersistSavedStreamKeyCore(slot);
+        if (slot == StreamKeySlot.Also)
+        {
+            _alsoKeySaveNotice = notice;
+        }
+        else
+        {
+            _primaryKeySaveNotice = notice;
+        }
+
+        return notice;
+    }
+
+    private string? PersistSavedStreamKeyCore(StreamKeySlot slot)
+    {
+
         var enabled = slot == StreamKeySlot.Also
             ? _saveAlsoStreamKeyToggle.Checked
             : _saveStreamKeyToggle.Checked;
@@ -3593,6 +3611,7 @@ public class MainForm : Form
             {
                 // Preferences are non-essential; a read-only install dir must not block streaming.
                 _activityLabel.Text = "Could not save preferences; continuing with start.";
+                keyNotice = JoinNotices(_primaryKeySaveNotice, _alsoKeySaveNotice);
             }
 
             await _streamService.StartAsync(config, CancellationToken.None, captureSession, ownsCaptureSession: true)

@@ -163,6 +163,9 @@ public static class RemoteControlPage
                   let pollError = '';
                   let noticePollsLeft = 0;
                   let noticeStatus = '';
+                  let privacyBusy = false;
+                  let privacyGeneration = 0;
+                  let privacyError = '';
 
                   function setError(text) {
                     const box = document.getElementById('errorBox');
@@ -263,11 +266,12 @@ public static class RemoteControlPage
                   }
 
                   async function refresh() {
-                    if (busy) return;
+                    if (busy || privacyBusy) return;
                     const generationAtStart = commandGeneration;
+                    const privacyAtStart = privacyGeneration;
                     try {
                       const status = await api('/api/remote/status');
-                      if (busy || generationAtStart !== commandGeneration) return;
+                      if (busy || privacyBusy || generationAtStart !== commandGeneration || privacyAtStart !== privacyGeneration) return;
                       pollError = '';
                       if (noticePollsLeft > 0 && (--noticePollsLeft === 0 || status.streamStatus !== noticeStatus)) {
                         noticePollsLeft = 0;
@@ -276,7 +280,7 @@ public static class RemoteControlPage
                       syncErrorBox();
                       paint(status);
                     } catch (e) {
-                      if (busy || generationAtStart !== commandGeneration) return;
+                      if (busy || privacyBusy || generationAtStart !== commandGeneration || privacyAtStart !== privacyGeneration) return;
                       document.getElementById('statusBox').setAttribute('aria-busy', 'false');
                       document.getElementById('streamStatus').textContent = 'Disconnected — stay on the same Wi-Fi and keep PulseCast Remote started on the PC.';
                       pollError = e && e.message ? e.message : 'Could not reach PulseCast.';
@@ -284,16 +288,37 @@ public static class RemoteControlPage
                     }
                   }
 
+                  // Runs beside any pending command so that command keeps its result and busy state.
+                  async function runPrivacy(body) {
+                    if (privacyBusy) return;
+                    privacyBusy = true;
+                    privacyGeneration++;
+                    try {
+                      paint(await command(body));
+                      if (!busy) { commandError = ''; syncErrorBox(); }
+                    } catch (e) {
+                      privacyError = e && e.message ? e.message : 'Command failed.';
+                      commandError = privacyError;
+                      syncErrorBox();
+                    } finally {
+                      privacyBusy = false;
+                      privacyGeneration++;
+                    }
+                  }
+
                   async function run(body) {
-                    if (busy && body.action !== 'set-privacy-off') return;
+                    if (body.action === 'set-privacy-off') return runPrivacy(body);
+                    if (busy) return;
                     const generation = ++commandGeneration;
+                    const privacyAtStart = privacyGeneration;
+                    privacyError = '';
                     noticePollsLeft = 0;
                     setNotice('');
                     setBusy(true);
                     try {
                       const status = await command(body);
                       if (generation !== commandGeneration) return;
-                      commandError = status.commandError || '';
+                      commandError = status.commandError || privacyError;
                       if (status.commandPending) {
                         noticePollsLeft = 5;
                         noticeStatus = status.streamStatus;
@@ -301,7 +326,8 @@ public static class RemoteControlPage
                       }
                       pollError = '';
                       syncErrorBox();
-                      paint(status);
+                      // A snapshot taken before Privacy off may be stale; the next poll refreshes it.
+                      if (privacyAtStart === privacyGeneration) paint(status);
                     } catch (e) {
                       if (generation !== commandGeneration) return;
                       commandError = e && e.message ? e.message : 'Command failed.';

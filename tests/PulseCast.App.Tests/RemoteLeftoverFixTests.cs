@@ -70,6 +70,7 @@ public class RemoteLeftoverFixTests
         Assert.Contains("status.commandError", html, StringComparison.Ordinal);
         Assert.Contains("status.commandPending", html, StringComparison.Ordinal);
         Assert.Contains("btn.id !== 'privacyOff'", html, StringComparison.Ordinal);
+        Assert.Contains("return runPrivacy(body)", html, StringComparison.Ordinal);
         Assert.Contains("still working", html, StringComparison.Ordinal);
     }
 
