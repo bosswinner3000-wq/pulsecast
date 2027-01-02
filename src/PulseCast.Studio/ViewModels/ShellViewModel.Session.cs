@@ -315,9 +315,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public string PreviewMessage =>
         _hidden ? "Everything is hidden"
         : !UsesScreen ? "The test pattern has no preview"
-        : IsRunning ? "Waiting for video…"
-        : IsRecordOnly ? "Preview starts when you record"
-        : "Preview starts when you go live";
+        : IsRunning || _source is not null ? "Waiting for video…"
+        : "Choose a screen or window to see a preview";
 
     /// <summary>Looks up sound devices and encoders. Call once the window is shown.</summary>
     internal async Task DiscoverDevicesAsync()
@@ -355,7 +354,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
                 _source = result.Keep ? picked.Source : null;
                 _sourceName = result.Keep ? picked.Selection.DisplayName : null;
                 _sourceLabel = _source is null ? result.Label : _sourceName ?? "Your screen";
-                Raise(nameof(SourceLabel));
+                RaiseAll(nameof(SourceLabel), nameof(PreviewMessage));
             }
 
             _notice = _source is not null || picked.Selection.Outcome == CaptureSelectionOutcome.Canceled ? null : result.Notice;
@@ -569,7 +568,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private void RefreshReadiness()
     {
         if (_closed || _session.IsBusy || _stopping) return;
-        var readiness = _session.CheckReadiness(BuildConfig(), _source is not null);
+        var readiness = _session.CheckReadiness(BuildConfig(), _source);
         _canStart = readiness.CanStart;
         _statusCore = readiness.StatusText;
         GoLive.RaiseCanExecuteChanged();

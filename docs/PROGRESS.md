@@ -36,7 +36,7 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 ## Preview before going live
 
-Choosing a screen or window starts capture for the preview only. `StreamService.StartPreviewAsync` runs the screen and every bound camera, including phone cameras, through the same compositor with no FFmpeg, pipes, sound, or replay. `Status`, the lanes, `IsBusy`, and `BlocksUpdate` stay idle. Go live continues the same session with the cameras still open, adds sound, and keeps the preview moving until FFmpeg connects. Hiding everything in preview releases the devices and stays hidden until the next Go live. The preview returns after a stream ends, and closing the app releases the devices. Hosts opt in with `StreamSessionController.CheckReadiness(config, source)`; the WinForms window uses it. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
+Choosing a screen or window starts capture for the preview only. `StreamService.StartPreviewAsync` runs the screen and every bound camera, including phone cameras, through the same compositor with no FFmpeg, pipes, sound, or replay. `Status`, the lanes, `IsBusy`, and `BlocksUpdate` stay idle. Go live continues the same session with the cameras still open, adds sound, and keeps the preview moving until FFmpeg connects. Hiding everything in preview releases the devices and stays hidden until the next Go live. The preview returns after a stream ends, and closing the app releases the devices. Hosts opt in with `StreamSessionController.CheckReadiness(config, source)`; both the WinForms and WPF windows use it. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## Engine separation
 
