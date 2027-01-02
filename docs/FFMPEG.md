@@ -27,10 +27,16 @@ The fallback encoder appears as **Windows** and uses `h264_mf` in its default so
 | FFmpeg 9.0.2 | Encoding and output |
 | Opus | Audio for WHIP |
 | SRT | SRT output |
-| OpenSSL | SRT encryption only. RTMPS and HTTPS use Windows SChannel and its certificate store |
+| OpenSSL | SRT encryption and DTLS for WHIP. RTMPS and HTTPS use Windows SChannel and its certificate store |
 | nv-codec-headers, Intel VPL, AMD AMF headers | NVENC, QSV, and AMF |
 
 The script downloads all inputs into the source archive and builds only from those copies. The archive also holds the script, the pins, and the toolchain versions. `bash build-ffmpeg.sh OUT .` inside an unpacked archive rebuilds without downloads. The build uses `--enable-version3` (LGPLv3) because OpenSSL 3 is Apache-2.0 licensed. Compiler runtime libraries come from Ubuntu packages; their notices are copied into the bundle, and their sources are not archived.
+
+### DTLS for WHIP
+
+In `9.0.2-pulsecast1`, WHIP used FFmpeg's SChannel DTLS backend and could not connect. That backend treats a STUN packet that arrives during the handshake as DTLS and fails with `0x80090331`. It also never negotiates the `use_srtp` extension that WebRTC receivers require, and its handshake has no timeout. The same limits affect receivers other than MediaMTX.
+
+From `9.0.2-pulsecast2`, the build script edits FFmpeg so that OpenSSL handles DTLS and SChannel keeps handling TLS. The edits are in `scripts/ffmpeg/build-ffmpeg.sh`, which the source archive carries. OpenSSL is built with `no-autoload-config`, and DTLS skips default CA paths and non-DTLS packets. Upstream FFmpeg 9.0.2 stores the fingerprint from the SDP answer without checking it. This build requires a SHA-256 fingerprint there and ends the connection before sending media unless the receiver's DTLS certificate matches it.
 
 To update an input, change its pin and notice, raise the `build` suffix, and update `scripts/ffmpeg-release.json`.
 
@@ -38,7 +44,7 @@ To update an input, change its pin and notice, raise the `build` suffix, and upd
 
 `scripts/Build-Installer.ps1` calls `scripts/Add-BundledFfmpeg.ps1`, which fetches the binary and source archives pinned in `scripts/ffmpeg-release.json`. It checks hashes, confirms every pinned input is in the source archive, checks the license flags and required components, and writes `ffmpeg\` inside the app. It puts `ffmpeg-<build>-sources.tar` beside the installer. **Publish that archive in the same release as the installer.**
 
-Both archives are stored in the GitHub prerelease `ffmpeg-9.0.2-pulsecast1`, which the updater ignores. Keep that release available. A new FFmpeg build needs a new prerelease approved by Colin. The installer workflow uploads checksums only. `-WithoutFfmpeg` builds a test installer with no FFmpeg.
+Both archives are stored in the GitHub prerelease `ffmpeg-9.0.2-pulsecast2` in the public [`pulsecast-releases`](https://github.com/bosswinner3000-wq/pulsecast-releases) repository, which the updater ignores. The in-app source link comes from `sourceUrl` in `scripts/ffmpeg-release.json`. Keep that release and the earlier `ffmpeg-9.0.2-pulsecast1` available. A new FFmpeg build needs a new prerelease approved by Colin. The installer workflow uploads checksums only. `-WithoutFfmpeg` builds a test installer with no FFmpeg.
 
 The app looks for FFmpeg at the configured path, then in `ffmpeg\`, then beside the app, then on PATH. It checks every bundled file against `ffmpeg-bundle.json` and refuses a damaged bundle. The app never downloads FFmpeg.
 
@@ -65,6 +71,6 @@ dotnet test artifacts/rtmp-tests/PulseCast.Rtmp.Tests.dll --blame-hang --blame-h
 
 | Decision | Owner | Status |
 | --- | --- | --- |
-| Storage location for the custom FFmpeg build and its sources | Colin | Approved: GitHub prerelease |
+| Storage location for the custom FFmpeg build and its sources | Colin | Approved: GitHub prerelease in the public `pulsecast-releases` repository (Jan 2, 2027) |
 | H.264 patent licensing review | Colin | Open |
 | Review of LGPLv3 choice, notices, and toolchain runtime handling | Colin | Open |

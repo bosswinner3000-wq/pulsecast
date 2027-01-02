@@ -35,6 +35,9 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
     /// <summary>Test hook that replaces running FFmpeg and returns an error or null.</summary>
     internal Func<IReadOnlyList<string>, string?>? RunForTests { get; set; }
 
+    /// <summary>Test hook that sees the time limit of each encode.</summary>
+    internal Action<TimeSpan>? BudgetForTests { get; set; }
+
     /// <summary>The stream's hardware encoder when it can take these frames, otherwise null.</summary>
     internal static string? ChooseHardwareEncoder(string? streamEncoder, IReadOnlyList<ReplayJpegFrame> frames)
     {
@@ -49,6 +52,13 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
             ? streamEncoder.ToLowerInvariant()
             : null;
     }
+
+    /// <summary>
+    /// h264_mf can take nearly as long as the clip itself (26 s for 33 s on a laptop), so long
+    /// clips get twice their length. Short clips keep the one-minute limit.
+    /// </summary>
+    internal static TimeSpan FallbackBudget(double clipSeconds) =>
+        TimeSpan.FromSeconds(Math.Clamp(clipSeconds * 2, Timeout.TotalSeconds, ReplayBuffer.MaxSeconds * 2));
 
     public static IReadOnlyList<string> BuildArgumentList(string framesPattern, double frameRate, string outputPath)
         => BuildArgumentList(framesPattern, frameRate, outputPath, hardwareEncoder: null);
@@ -147,7 +157,7 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
 
             if (hardware is null || (error is not null && error != CancelledError))
             {
-                error = Run(ffmpeg, BuildArgumentList(pattern, fps, outputPath), outputPath, Timeout, cancelled);
+                error = Run(ffmpeg, BuildArgumentList(pattern, fps, outputPath), outputPath, FallbackBudget(totalSeconds), cancelled);
             }
 
             if (error is not null)
@@ -178,6 +188,7 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
             return CancelledError;
         }
 
+        BudgetForTests?.Invoke(timeout);
         if (RunForTests is not null)
         {
             return RunForTests(args);

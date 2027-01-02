@@ -1,9 +1,9 @@
 {
-  "build": "9.0.2-pulsecast1",
-  "binaryUrl": "https://github.com/bosswinner3000-wq/pulsecast/releases/download/ffmpeg-9.0.2-pulsecast1/ffmpeg-9.0.2-pulsecast1-win64.zip",
-  "binarySha256": "88bb136f58c17378193defadb7f7e4b68efa72293de8b0a6b943aa887add042e",
-  "sourceUrl": "https://github.com/bosswinner3000-wq/pulsecast/releases/download/ffmpeg-9.0.2-pulsecast1/ffmpeg-9.0.2-pulsecast1-sources.tar",
-  "sourceSha256": "e02dbf2bfc12ed6177d61b2116ecb2ccdf6db00f11b33047ca653cab217b5237",
+  "build": "9.0.2-pulsecast2",
+  "binaryUrl": "https://github.com/bosswinner3000-wq/pulsecast-releases/releases/download/ffmpeg-9.0.2-pulsecast2/ffmpeg-9.0.2-pulsecast2-win64.zip",
+  "binarySha256": "9297a5853449775d200b07cceef85c4f219dc697d7ced2ca9307db6724cb2e92",
+  "sourceUrl": "https://github.com/bosswinner3000-wq/pulsecast-releases/releases/download/ffmpeg-9.0.2-pulsecast2/ffmpeg-9.0.2-pulsecast2-sources.tar",
+  "sourceSha256": "21e58c4939395ae890e7e53ea09d406de49e22ca7ff0d7abba5c6416ff3c44c5",
   "required": {
     "encoders": ["h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "aac", "libopus"],
     "decoders": ["rawvideo", "pcm_s16le", "wrapped_avframe", "mjpeg"],

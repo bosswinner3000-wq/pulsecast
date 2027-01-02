@@ -2,11 +2,17 @@ using Xunit;
 using System.Diagnostics;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
+using PulseCast.App.Tests.Fakes;
 
 namespace PulseCast.App.Tests;
 
+// Runs after the parallel tests, whose load can hold a stub process past its wait on CI.
+[Collection(VerticalRecordingCollection.Name)]
 public class StreamServiceLifecycleTests
 {
+    private const string QuitOnKey = "pause > nul";
+    private const string StderrThenWait = "echo fail unit-test-key in stderr 1>&2 & " + QuitOnKey;
+
     private static StreamConfig ValidConfig() => new()
     {
         ServerUrl = "rtmp://localhost/live",
@@ -215,36 +221,17 @@ public class StreamServiceLifecycleTests
         var stub = CreateStubFfmpeg(out var dir);
         try
         {
-            // Emit one FFmpeg-style progress block, then wait for stdin 'q' (or timeout).
+            // Emit one FFmpeg-style progress block, then wait for stdin 'q'.
             const string script =
-                "$ProgressPreference='SilentlyContinue'; " +
-                "Write-Output 'frame=42'; Write-Output 'fps=30.0'; " +
-                "Write-Output 'out_time_us=1000000'; Write-Output 'bitrate=1000.0kbits/s'; " +
-                "Write-Output 'speed=1.0x'; Write-Output 'progress=continue'; " +
-                "[Console]::Out.Flush(); " +
-                "$null = [Console]::In.Read();";
+                "echo frame=42&echo fps=30.0&echo out_time_us=1000000&echo bitrate=1000.0kbits/s&" +
+                "echo speed=1.0x&echo progress=continue&" + QuitOnKey;
 
             var progressSeen = new TaskCompletionSource<FfmpegProgressSnapshot>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
 
-            await using var service = new StreamService(_ =>
+            await using var service = new StreamService(info =>
             {
-                var process = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardInput = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    },
-                    EnableRaisingEvents = true
-                };
-                process.StartInfo.ArgumentList.Add("-NoProfile");
-                process.StartInfo.ArgumentList.Add("-Command");
-                process.StartInfo.ArgumentList.Add(script);
+                var process = MockHardwareHarness.CreateCommandProcess(info, script);
                 started.TrySetResult();
                 return process;
             })
@@ -282,24 +269,9 @@ public class StreamServiceLifecycleTests
         try
         {
             // Child ignores stdin and must be tree-killed after the graceful deadline.
-            await using var service = new StreamService(_ =>
+            await using var service = new StreamService(info =>
             {
-                var process = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardInput = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    },
-                    EnableRaisingEvents = true
-                };
-                process.StartInfo.ArgumentList.Add("-NoProfile");
-                process.StartInfo.ArgumentList.Add("-Command");
-                process.StartInfo.ArgumentList.Add("Start-Sleep -Seconds 120");
+                var process = MockHardwareHarness.CreateCommandProcess(info, "ping 127.0.0.1 -n 120 > nul");
                 started.TrySetResult();
                 return process;
             })
@@ -336,30 +308,9 @@ public class StreamServiceLifecycleTests
         var stub = CreateStubFfmpeg(out var dir);
         try
         {
-            const string script =
-                "$ProgressPreference='SilentlyContinue'; " +
-                "[Console]::Error.WriteLine('fail unit-test-key in stderr'); " +
-                "[Console]::Error.Flush(); " +
-                "$null = [Console]::In.Read();";
-
-            await using var service = new StreamService(_ =>
+            await using var service = new StreamService(info =>
             {
-                var process = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardInput = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    },
-                    EnableRaisingEvents = true
-                };
-                process.StartInfo.ArgumentList.Add("-NoProfile");
-                process.StartInfo.ArgumentList.Add("-Command");
-                process.StartInfo.ArgumentList.Add(script);
+                var process = MockHardwareHarness.CreateCommandProcess(info, StderrThenWait);
                 started.TrySetResult();
                 return process;
             })
@@ -392,30 +343,9 @@ public class StreamServiceLifecycleTests
         var stub = CreateStubFfmpeg(out var dir);
         try
         {
-            const string script =
-                "$ProgressPreference='SilentlyContinue'; " +
-                "[Console]::Error.WriteLine('fail unit-test-key in stderr'); " +
-                "[Console]::Error.Flush(); " +
-                "$null = [Console]::In.Read();";
-
-            await using var service = new StreamService(_ =>
+            await using var service = new StreamService(info =>
             {
-                var process = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardInput = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    },
-                    EnableRaisingEvents = true
-                };
-                process.StartInfo.ArgumentList.Add("-NoProfile");
-                process.StartInfo.ArgumentList.Add("-Command");
-                process.StartInfo.ArgumentList.Add(script);
+                var process = MockHardwareHarness.CreateCommandProcess(info, StderrThenWait);
                 started.TrySetResult();
                 return process;
             })
@@ -500,24 +430,9 @@ public class StreamServiceLifecycleTests
         var stub = CreateStubFfmpeg(out var dir);
         try
         {
-            await using var service = new StreamService(_ =>
+            await using var service = new StreamService(info =>
             {
-                var process = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardInput = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    },
-                    EnableRaisingEvents = true
-                };
-                process.StartInfo.ArgumentList.Add("-NoProfile");
-                process.StartInfo.ArgumentList.Add("-Command");
-                process.StartInfo.ArgumentList.Add("exit -10053");
+                var process = MockHardwareHarness.CreateExitProcess(info, FfmpegExitMessage.Wsaeconnaborted);
                 started.TrySetResult();
                 return process;
             })
@@ -540,7 +455,8 @@ public class StreamServiceLifecycleTests
 
             var start = service.StartAsync(ValidConfig());
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await failed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await MockHardwareHarness.WaitOrDescribeAsync(
+                failed.Task, TimeSpan.FromSeconds(10), "failure", service, start, () => 1);
             await start;
 
             Assert.Equal(StreamStatus.Failed, service.Status);
@@ -565,27 +481,12 @@ public class StreamServiceLifecycleTests
         var launch = 0;
         try
         {
-            await using var service = new StreamService(_ =>
+            await using var service = new StreamService(info =>
             {
                 var n = Interlocked.Increment(ref launch);
                 if (n == 1)
                 {
-                    var dying = new Process
-                    {
-                        StartInfo = new ProcessStartInfo
-                        {
-                            FileName = "powershell.exe",
-                            UseShellExecute = false,
-                            CreateNoWindow = true,
-                            RedirectStandardInput = true,
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true
-                        },
-                        EnableRaisingEvents = true
-                    };
-                    dying.StartInfo.ArgumentList.Add("-NoProfile");
-                    dying.StartInfo.ArgumentList.Add("-Command");
-                    dying.StartInfo.ArgumentList.Add("exit -10053");
+                    var dying = MockHardwareHarness.CreateExitProcess(info, FfmpegExitMessage.Wsaeconnaborted);
                     firstStarted.TrySetResult();
                     return dying;
                 }
@@ -632,9 +533,12 @@ public class StreamServiceLifecycleTests
 
             var start = service.StartAsync(ValidConfig());
             await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await reconnectingSeen.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            await runningAfterRetry.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await MockHardwareHarness.WaitOrDescribeAsync(
+                reconnectingSeen.Task, TimeSpan.FromSeconds(10), "reconnect", service, start, () => Volatile.Read(ref launch));
+            await MockHardwareHarness.WaitOrDescribeAsync(
+                secondStarted.Task, TimeSpan.FromSeconds(10), "second launch", service, start, () => Volatile.Read(ref launch));
+            await MockHardwareHarness.WaitOrDescribeAsync(
+                runningAfterRetry.Task, TimeSpan.FromSeconds(10), "running status after retry", service, start, () => Volatile.Read(ref launch));
 
             Assert.Equal(StreamStatus.Running, service.Status);
             Assert.Equal(2, launch);
@@ -657,26 +561,10 @@ public class StreamServiceLifecycleTests
         var launch = 0;
         try
         {
-            await using var service = new StreamService(_ =>
+            await using var service = new StreamService(info =>
             {
                 Interlocked.Increment(ref launch);
-                var dying = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardInput = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    },
-                    EnableRaisingEvents = true
-                };
-                dying.StartInfo.ArgumentList.Add("-NoProfile");
-                dying.StartInfo.ArgumentList.Add("-Command");
-                dying.StartInfo.ArgumentList.Add("exit -10053");
-                return dying;
+                return MockHardwareHarness.CreateExitProcess(info, FfmpegExitMessage.Wsaeconnaborted);
             })
             {
                 FfmpegPath = stub,
@@ -697,7 +585,8 @@ public class StreamServiceLifecycleTests
             };
 
             var start = service.StartAsync(ValidConfig());
-            await failed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await MockHardwareHarness.WaitOrDescribeAsync(
+                failed.Task, TimeSpan.FromSeconds(15), "failure", service, start, () => Volatile.Read(ref launch));
             await start;
 
             Assert.Equal(StreamStatus.Failed, service.Status);
@@ -719,48 +608,14 @@ public class StreamServiceLifecycleTests
         var launch = 0;
         try
         {
-            await using var service = new StreamService(_ =>
+            await using var service = new StreamService(info =>
             {
                 var n = Interlocked.Increment(ref launch);
                 if (n == 1)
-                {
-                    var dying = new Process
-                    {
-                        StartInfo = new ProcessStartInfo
-                        {
-                            FileName = "powershell.exe",
-                            UseShellExecute = false,
-                            CreateNoWindow = true,
-                            RedirectStandardInput = true,
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true
-                        },
-                        EnableRaisingEvents = true
-                    };
-                    dying.StartInfo.ArgumentList.Add("-NoProfile");
-                    dying.StartInfo.ArgumentList.Add("-Command");
-                    dying.StartInfo.ArgumentList.Add("exit -10053");
-                    return dying;
-                }
+                return MockHardwareHarness.CreateExitProcess(info, FfmpegExitMessage.Wsaeconnaborted);
 
                 // Slow second launch so Stop can race Reconnecting.
-                var slow = new Process
-                {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardInput = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    },
-                    EnableRaisingEvents = true
-                };
-                slow.StartInfo.ArgumentList.Add("-NoProfile");
-                slow.StartInfo.ArgumentList.Add("-Command");
-                slow.StartInfo.ArgumentList.Add("Start-Sleep -Seconds 30");
-                return slow;
+                return MockHardwareHarness.CreateIdleProcess();
             })
             {
                 FfmpegPath = stub,
@@ -780,11 +635,12 @@ public class StreamServiceLifecycleTests
             };
 
             var start = service.StartAsync(ValidConfig());
-            await reconnecting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await MockHardwareHarness.WaitOrDescribeAsync(
+                reconnecting.Task, TimeSpan.FromSeconds(10), "reconnect", service, start, () => Volatile.Read(ref launch));
 
             var sw = Stopwatch.StartNew();
-            // Same bound as the wait: a finished stop is not a hang. windows-latest has
-            // taken ~7s to tree-kill the republish powershell, which is under this limit.
+            // A finished stop is not a hang. windows-latest has taken ~7s to tree-kill a
+            // republish stub, which is under this limit.
             var hangLimit = TimeSpan.FromSeconds(8);
             await service.StopAsync().WaitAsync(hangLimit);
             sw.Stop();

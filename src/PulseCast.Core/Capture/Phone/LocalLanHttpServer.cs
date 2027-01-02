@@ -14,6 +14,7 @@ public sealed class LocalLanHttpServer : IDisposable
     public const int DefaultPort = 8787;
     public const int MaxHeaderBytes = 8 * 1024;
     public const int DefaultMaxConnections = 16;
+    public const int MaxConnectionsPerClient = PhoneCameraServer.MaxConnectionsPerClient;
     public static readonly TimeSpan DefaultReadTimeout = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan ShutdownWriteGrace = TimeSpan.FromSeconds(1);
 
@@ -53,6 +54,11 @@ public sealed class LocalLanHttpServer : IDisposable
             {
                 ip = IPAddress.Loopback;
                 bindAddress = "127.0.0.1";
+            }
+
+            if (!PhoneCameraServer.IsLocal(ip))
+            {
+                throw new ArgumentException("Remote only listens on a local network address.", nameof(bindAddress));
             }
 
             var timeout = readTimeout ?? DefaultReadTimeout;
@@ -120,6 +126,7 @@ public sealed class LocalLanHttpServer : IDisposable
 
     private async Task AcceptLoopAsync(SemaphoreSlim slots, TimeSpan readTimeout, CancellationToken cancellationToken)
     {
+        var perClient = new Dictionary<string, int>();
         while (!cancellationToken.IsCancellationRequested)
         {
             TcpClient? client = null;
@@ -132,7 +139,9 @@ public sealed class LocalLanHttpServer : IDisposable
                 }
 
                 client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
-                if (cancellationToken.IsCancellationRequested || !slots.Wait(0))
+                var clientIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+                if (cancellationToken.IsCancellationRequested || clientIp is null
+                    || !PhoneCameraServer.IsLocal(clientIp) || !TryAdmit(perClient, slots, clientIp.ToString()))
                 {
                     client.Dispose();
                     client = null;
@@ -142,7 +151,7 @@ public sealed class LocalLanHttpServer : IDisposable
                 var accepted = client;
                 client = null;
                 // No token here: the handler must always run so it releases its permit.
-                _ = Task.Run(() => HandleClientAsync(accepted, slots, readTimeout, cancellationToken));
+                _ = Task.Run(() => HandleClientAsync(accepted, () => Release(perClient, slots, clientIp.ToString()), readTimeout, cancellationToken));
             }
             catch (OperationCanceledException)
             {
@@ -154,7 +163,7 @@ public sealed class LocalLanHttpServer : IDisposable
                 client?.Dispose();
                 return;
             }
-            catch (SocketException)
+            catch (Exception ex) when (ex is SocketException or InvalidOperationException)
             {
                 client?.Dispose();
                 if (cancellationToken.IsCancellationRequested)
@@ -165,9 +174,38 @@ public sealed class LocalLanHttpServer : IDisposable
         }
     }
 
+    // One device cannot take every slot.
+    private static bool TryAdmit(Dictionary<string, int> perClient, SemaphoreSlim slots, string clientIp)
+    {
+        lock (perClient)
+        {
+            perClient.TryGetValue(clientIp, out var count);
+            if (count >= MaxConnectionsPerClient || !slots.Wait(0))
+            {
+                return false;
+            }
+
+            perClient[clientIp] = count + 1;
+            return true;
+        }
+    }
+
+    private static void Release(Dictionary<string, int> perClient, SemaphoreSlim slots, string clientIp)
+    {
+        lock (perClient)
+        {
+            if (--perClient[clientIp] == 0)
+            {
+                perClient.Remove(clientIp);
+            }
+
+            slots.Release();
+        }
+    }
+
     private async Task HandleClientAsync(
         TcpClient client,
-        SemaphoreSlim slots,
+        Action release,
         TimeSpan readTimeout,
         CancellationToken cancellationToken)
     {
@@ -210,7 +248,7 @@ public sealed class LocalLanHttpServer : IDisposable
         }
         finally
         {
-            slots.Release();
+            release();
         }
     }
 

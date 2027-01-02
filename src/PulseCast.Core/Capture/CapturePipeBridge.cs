@@ -10,7 +10,7 @@ internal sealed record HeldScreenFrame(byte[] Bgra, int Width, int Height, long 
 /// Pumps queued CPU frames/samples into Windows named pipes for FFmpeg rawvideo/s16le inputs.
 /// Bridge is explicitly CPU-copy based; see <see cref="CopyAccounting"/>.
 /// </summary>
-public sealed class CapturePipeBridge : IAsyncDisposable
+public sealed partial class CapturePipeBridge : IAsyncDisposable
 {
     private readonly CaptureSession _session;
     private readonly D3D11FrameCompositor _compositor;
@@ -21,15 +21,15 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private readonly bool _publishVertical;
     private string _pipeLeafVideo;
     private string _pipeLeafAudio;
-    private readonly string? _pipeLeafVerticalVideo;
-    private readonly string? _pipeLeafVerticalAudio;
+    private string? _pipeLeafVerticalVideo;
+    private string? _pipeLeafVerticalAudio;
     private CancellationTokenSource? _cts;
     private Task? _videoTask;
     private Task? _audioTask;
     private volatile NamedPipeServerStream? _videoPipe;
     private volatile NamedPipeServerStream? _audioPipe;
-    private NamedPipeServerStream? _verticalVideoPipe;
-    private NamedPipeServerStream? _verticalAudioPipe;
+    private volatile NamedPipeServerStream? _verticalVideoPipe;
+    private volatile NamedPipeServerStream? _verticalAudioPipe;
     private byte[]? _latestPortrait;
     private byte[]? _portraitCanvas;
     private CaptureFramePacer _pacer;
@@ -50,8 +50,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private volatile VerticalWriteWatchdog? _verticalWatchdog;
 
     /// <summary>Calls <paramref name="onStall"/> once if a vertical write stays blocked past the limit.</summary>
-    internal void WatchVerticalWrites(TimeSpan limit, Action onStall) =>
+    internal void WatchVerticalWrites(TimeSpan limit, Action onStall)
+    {
+        _verticalWatchdog?.Dispose();
         _verticalWatchdog = new VerticalWriteWatchdog(limit, onStall);
+    }
 
     public CapturePipeBridge(
         CaptureSession session,
@@ -904,13 +907,12 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                     // Landscape audio client gone; still feed vertical lane.
                 }
 
-                var verticalAudio = _verticalAudioPipe;
-                if (verticalAudio is { IsConnected: true })
+                if (_verticalAudioPipe is { IsConnected: true })
                 {
                     try
                     {
                         _verticalWatchdog?.Begin(VerticalWriteWatchdog.Audio);
-                        await verticalAudio.WriteAsync(pcm, token).ConfigureAwait(false);
+                        await VerticalAudioOut.WriteAsync(pcm, token).ConfigureAwait(false);
                         _session.Copies.AddPipeWrite(chunk.ByteLength);
                     }
                     catch (IOException)
@@ -948,9 +950,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
     private async Task<bool> TryWriteVerticalVideoAsync(long epoch, CancellationToken token)
     {
-        var verticalPipe = _verticalVideoPipe;
         var portrait = _latestPortrait;
-        if (!_publishVertical || verticalPipe is not { IsConnected: true } || portrait is null)
+        if (!_publishVertical || _verticalVideoPipe is not { IsConnected: true } || portrait is null)
         {
             return false;
         }
@@ -966,7 +967,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                     return false;
                 }
 
-                write = verticalPipe.WriteAsync(portrait.AsMemory(), token);
+                write = VerticalVideoOut.WriteAsync(portrait.AsMemory(), token);
             }
 
             await write.ConfigureAwait(false);
