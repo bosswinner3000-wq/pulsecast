@@ -574,6 +574,7 @@ Release 1.0 is the point where the approved scope below is done, not a date. The
 
 ### Polish and final checks
 
+- The installer ships the new WPF interface, which replaces the WinForms window once it covers everything that window does
 - Developer options such as the MediaMTX destination are hidden, technical messages are rewritten in plain words, and the app has an icon
 - A full hardware pass on the installed WPF app covers themes, DPI, accessibility, and a 30-minute soak. Dell testing needs Colin's approval first
 - Colin has decided code signing, pricing, payments, and timing. Any payment code stays off behind a feature flag until he approves it
