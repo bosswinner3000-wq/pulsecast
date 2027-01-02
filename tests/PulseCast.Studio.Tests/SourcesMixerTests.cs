@@ -359,10 +359,12 @@ public class SourcesMixerTests
         Assert.Equal(string.Empty, mic.DelayNote);
 
         channel.IsMuted = false;
+        Assert.False(mic.HasSyncStatus);
         channel.SetMeasuredSkewMs(0);
         vm.Sound.Refresh();
         Assert.False(mic.IsMuted);
         Assert.Equal("Sync: In sync", mic.SyncStatus);
+        Assert.True(mic.HasSyncStatus);
 
         var pcm = new byte[1920];
         for (var i = 0; i < pcm.Length; i += 2) BitConverter.TryWriteBytes(pcm.AsSpan(i), (short)16000);

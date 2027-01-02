@@ -15,7 +15,7 @@
                                      AutomationProperties.Name="{Binding DelayLabel}" />
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="{Binding DelayLabel}" />
-                                <TextBlock Text="{Binding SyncStatus}" Style="{StaticResource MutedText}" />
+                                <TextBlock Text="{Binding SyncStatus}" Style="{StaticResource MutedText}" Visibility="{Binding HasSyncStatus, Converter={StaticResource Show}}" />
                             </StackPanel>
                         </DockPanel>
                         <TextBlock Text="{Binding DelayNote}" Style="{StaticResource MutedText}" />

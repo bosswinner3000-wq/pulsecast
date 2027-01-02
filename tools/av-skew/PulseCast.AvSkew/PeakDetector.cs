@@ -104,6 +104,71 @@ public static class PeakDetector
         return edges;
     }
 
+    /// <summary>Tone magnitude below which nothing counts as a beep (about -60 dBFS).</summary>
+    public const double MinToneMagnitude = 0.0005;
+
+    /// <summary>
+    /// Finds where each beep starts in raw tone magnitudes. A beep must stand well above
+    /// the sound before it, and its start is where it reaches half of its own peak.
+    /// Ratios over near-silence are avoided, because noise alone makes those jump.
+    /// </summary>
+    public static IReadOnlyList<double> DetectToneOnsets(
+        IReadOnlyList<double> magnitudes,
+        int baselineWindow = 40,
+        int lookahead = 10,
+        int refractorySamples = 30)
+    {
+        var onsets = new List<double>();
+        var window = new double[baselineWindow];
+        for (var i = baselineWindow / 2; i < magnitudes.Count; i++)
+        {
+            var value = magnitudes[i];
+            if (value < MinToneMagnitude)
+            {
+                continue;
+            }
+
+            var count = Math.Min(baselineWindow, i);
+            for (var k = 0; k < count; k++)
+            {
+                window[k] = magnitudes[i - 1 - k];
+            }
+
+            Array.Sort(window, 0, count);
+            var baseline = window[count / 2];
+            if (value < baseline * 8 + MinToneMagnitude)
+            {
+                continue;
+            }
+
+            var peak = value;
+            var end = Math.Min(magnitudes.Count, i + lookahead);
+            for (var k = i + 1; k < end; k++)
+            {
+                peak = Math.Max(peak, magnitudes[k]);
+            }
+
+            if (peak < baseline * 16)
+            {
+                continue;
+            }
+
+            var onset = i;
+            while (onset < end - 1 && magnitudes[onset] < peak / 2)
+            {
+                onset++;
+            }
+
+            // A beep that began partway through the previous window left a fraction there.
+            var before = onset > 0 ? Math.Clamp((magnitudes[onset - 1] - baseline) / (peak - baseline), 0, 0.5) : 0;
+            var within = Math.Clamp((magnitudes[onset] - baseline) / (peak - baseline), 0.5, 1);
+            onsets.Add(before > 0.1 ? onset - before : onset + (1 - within));
+            i = onset + refractorySamples;
+        }
+
+        return onsets;
+    }
+
     private static double Median(List<double> values)
     {
         var sorted = values.OrderBy(static v => v).ToArray();

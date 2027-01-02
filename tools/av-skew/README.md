@@ -24,7 +24,7 @@ dotnet run --project .\tools\av-skew\PulseCast.AvSkew.FlashBeep -c Release -- --
 dotnet run --project .\tools\av-skew\PulseCast.AvSkew.Analyzer -c Release -- analyze --input .\recording.mp4 --out .\av-sync-60min-report.json
 ```
 
-Detection: flash = rolling-baseline luma jump (not absolute 0.75); beep = 1 kHz Goertzel energy relative to surrounding windows (not absolute 0.35 RMS). Use `--fullscreen` when the capture crop would otherwise dilute a windowed flash.
+Detection: flash = rolling-baseline luma jump (not absolute 0.75); beep = 1 kHz Goertzel magnitude well above the preceding 0.4 s, timed where it reaches half its peak. Audio that starts after the video is padded so both share one origin. Use `--fullscreen` when the capture crop would otherwise dilute a windowed flash.
 
 ## Milestone 4.2 — filters on / off
 
