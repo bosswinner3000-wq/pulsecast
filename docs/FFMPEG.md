@@ -27,10 +27,16 @@ The fallback encoder appears as **Windows** and uses `h264_mf` in its default so
 | FFmpeg 9.0.2 | Encoding and output |
 | Opus | Audio for WHIP |
 | SRT | SRT output |
-| OpenSSL | SRT encryption only. RTMPS and HTTPS use Windows SChannel and its certificate store |
+| OpenSSL | SRT encryption and DTLS for WHIP. RTMPS and HTTPS use Windows SChannel and its certificate store |
 | nv-codec-headers, Intel VPL, AMD AMF headers | NVENC, QSV, and AMF |
 
 The script downloads all inputs into the source archive and builds only from those copies. The archive also holds the script, the pins, and the toolchain versions. `bash build-ffmpeg.sh OUT .` inside an unpacked archive rebuilds without downloads. The build uses `--enable-version3` (LGPLv3) because OpenSSL 3 is Apache-2.0 licensed. Compiler runtime libraries come from Ubuntu packages; their notices are copied into the bundle, and their sources are not archived.
+
+### DTLS for WHIP
+
+In `9.0.2-pulsecast1`, WHIP used FFmpeg's SChannel DTLS backend and could not connect. That backend treats a STUN packet that arrives during the handshake as DTLS and fails with `0x80090331`. It also never negotiates the `use_srtp` extension that WebRTC receivers require, and its handshake has no timeout. The same limits affect receivers other than MediaMTX.
+
+From `9.0.2-pulsecast2`, the build script edits FFmpeg so that OpenSSL handles DTLS and SChannel keeps handling TLS. The edits are in `scripts/ffmpeg/build-ffmpeg.sh`, which the source archive carries. OpenSSL is built with `no-autoload-config`, and DTLS skips default CA paths and non-DTLS packets. As in upstream FFmpeg 9.0.2, WHIP requires a fingerprint in the SDP answer but does not compare it with the receiver's DTLS certificate.
 
 To update an input, change its pin and notice, raise the `build` suffix, and update `scripts/ffmpeg-release.json`.
 

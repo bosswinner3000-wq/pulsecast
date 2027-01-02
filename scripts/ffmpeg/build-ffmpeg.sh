@@ -75,9 +75,10 @@ cd "$work/src/opus"
 make -j "$jobs"
 make install
 
-# OpenSSL only provides SRT encryption. FFmpeg's own TLS uses Windows SChannel.
+# OpenSSL provides SRT encryption and DTLS for WHIP. TLS (RTMPS, HTTPS) stays on Windows SChannel.
+# no-autoload-config keeps OpenSSL from reading a config file under C:\ssl.
 cd "$work/src/openssl"
-./Configure mingw64 --cross-compile-prefix="$host-" no-shared no-tests no-apps no-docs no-legacy no-module \
+./Configure mingw64 --cross-compile-prefix="$host-" no-shared no-tests no-apps no-docs no-legacy no-module no-autoload-config \
   --prefix="$prefix" --libdir=lib --openssldir=/ssl
 make -j "$jobs" build_libs
 make install_dev
@@ -102,11 +103,27 @@ cp -r "$work/src/amf/AMF" "$prefix/include/AMF"
 
 # 3. FFmpeg. Only the codecs and inputs PulseCast uses are enabled.
 cd "$work/src/ffmpeg"
+# PulseCast modification, Jan 2, 2027: split the TLS backends. FFmpeg's SChannel DTLS backend
+# fails on STUN packets and never negotiates use_srtp, so WHIP cannot connect. Keep SChannel,
+# with its Windows trust store and revocation checks, for TLS and use OpenSSL for DTLS only.
+# The edits live in this script so the source archive carries them.
+edit() { # edit FILE PERL_SUBSTITUTION
+  perl -0pi -e "$2 or die qq(Patch did not apply to $1\n)" "$1"
+}
+edit configure 's/^schannel_conflict="openssl /schannel_conflict="/m'
+edit libavformat/tls_schannel.c 's/\b(ff_ssl_gen_key_cert|ff_ssl_read_key_cert|ff_tls_set_external_socket|ff_dtls_export_materials|ff_dtls_protocol)\b/${1}_unused/g'
+# The renamed functions lose their tls.h prototypes, and FFmpeg builds with -Werror=missing-prototypes.
+edit libavformat/tls_schannel.c 's/^(int ff_\w+_unused\(.*\))$/$1;\n$1/mg'
+edit libavformat/tls_openssl.c 's/\bff_tls_protocol\b/ff_tls_protocol_unused/g'
+# DTLS peers use self-signed certificates. Never read default CA files under C:\ssl.
+edit libavformat/tls_openssl.c 's/\} else \{\n(\s*if \(!SSL_CTX_set_default_verify_paths)/} else if (!s->is_dtls) {\n$1/'
+# Drop STUN and other non-DTLS datagrams that arrive during the handshake.
+edit libavformat/tls_openssl.c 's/(    int ret = ffurl_read\(s->is_dtls \? s->udp : s->tcp, buf, len\);\n)/$1    while (s->is_dtls && ret >= 0 && !ff_is_dtls_packet((const uint8_t *)buf, ret))\n        ret = ffurl_read(s->udp, buf, len);\n/'
 ./configure --prefix=/pulsecast --cross-prefix="$host-" --arch=x86_64 --target-os=mingw32 \
   --pkg-config=pkg-config --pkg-config-flags=--static --extra-cflags="-I$prefix/include" \
   --extra-ldflags=-static --extra-version="${build#*-}" \
   --disable-autodetect --disable-debug --disable-doc --disable-ffplay --disable-ffprobe \
-  --enable-version3 --enable-w32threads --enable-schannel --enable-mediafoundation --enable-d3d11va \
+  --enable-version3 --enable-w32threads --enable-schannel --enable-openssl --enable-mediafoundation --enable-d3d11va \
   --enable-libopus --enable-libsrt --enable-libvpl --enable-ffnvcodec --enable-nvenc --enable-amf \
   --disable-hwaccels --disable-devices --enable-indev=lavfi \
   --disable-encoders --enable-encoder=h264_mf,h264_nvenc,h264_qsv,h264_amf,aac,libopus,pcm_s16le,wrapped_avframe \
@@ -121,6 +138,8 @@ for c in H264_MF_ENCODER H264_NVENC_ENCODER H264_QSV_ENCODER H264_AMF_ENCODER AA
   grep -q "^#define CONFIG_$c 1$" config_components.h || { echo "Missing component $c" >&2; exit 1; }
 done
 grep -q '^#define CONFIG_GPL 0$' config.h
+grep -q '^#define CONFIG_SCHANNEL 1$' config.h
+grep -q '^#define CONFIG_OPENSSL 1$' config.h
 grep -q '^#define CONFIG_NONFREE 0$' config.h
 make -j "$jobs"
 
@@ -147,6 +166,7 @@ done > "$work/bin/toolchain-runtime.txt"
 cat > "$archive/README.txt" <<EOF
 Source code for the FFmpeg build $build used by PulseCast.
 inputs/ holds every pinned source archive. ffmpeg-components.json lists their origins and SHA-256 hashes.
+build-ffmpeg.sh modifies configure, libavformat/tls_schannel.c, and libavformat/tls_openssl.c in FFmpeg (Jan 2, 2027).
 To rebuild on Ubuntu with the toolchain in BUILDINFO.txt plus cmake, make, nasm, pkg-config, jq, and zip:
   bash build-ffmpeg.sh OUTPUT_DIR .
 EOF

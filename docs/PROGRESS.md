@@ -99,7 +99,8 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 - On busy synthetic content `h264_mf` produced more than a 500 kbps request. Real screen content: **NEEDS CONFIRMATION**.
 - Open for Colin: patent review.
 - CI results are recorded on PRs #43 and #54.
-- Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
+- WHIP failed with `9.0.2-pulsecast1` because FFmpeg's SChannel DTLS backend mishandles STUN packets and skips `use_srtp`. `9.0.2-pulsecast2` moves DTLS to OpenSSL and keeps TLS on SChannel. On a Windows Server 2022 VM, WHIP to local MediaMTX, aiortc, and werift receivers: **PASS**.
+- Real Windows N edition, live network output, and Dell hardware with `9.0.2-pulsecast2`: **NOT RUN**.
 
 ## WPF remote, replay, studio mode, and app upkeep
 
