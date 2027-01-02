@@ -196,7 +196,7 @@ public class QuietUpdateHostTests
         StreamKeyStore.ResetForTests();
         File.Delete(ConfigurationService.ConfigFilePath);
         var service = MockHardwareHarness.CreateIdleService(MockHardwareHarness.CreateStubFfmpeg(out var dir));
-        service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["libx264"]));
+        service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf"]));
         var source = new QuietUpdaterTests.FakeSource();
         var updater = new QuietUpdater(source, dir, () => false);
         await updater.CheckOnceAsync();

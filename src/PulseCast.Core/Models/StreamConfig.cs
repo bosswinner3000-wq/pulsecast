@@ -11,11 +11,11 @@ public sealed class StreamConfig
 {
     public string ServerUrl { get; set; } = "rtmp://localhost/live";
     public string StreamKey { get; set; } = string.Empty;
-    /// <summary>User request: Auto, NVENC, QSV, AMF, or x264. Fresh sessions default to Auto.</summary>
+    /// <summary>User request: Auto, NVENC, QSV, AMF, or Windows. Fresh sessions default to Auto.</summary>
     public string Encoder { get; set; } = "Auto";
 
     /// <summary>
-    /// Optional pre-resolved FFmpeg codec id (e.g. libx264). When set, Start skips the encoder probe
+    /// Optional pre-resolved FFmpeg codec id (e.g. h264_mf). When set, Start skips the encoder probe
     /// — used by unit tests and callers that already selected a concrete encoder.
     /// When null, <see cref="FfmpegCommandBuilder"/> maps <see cref="Encoder"/> labels directly.
     /// </summary>

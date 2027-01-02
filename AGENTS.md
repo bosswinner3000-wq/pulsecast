@@ -101,7 +101,7 @@ Read `docs/PROGRESS.md` and `docs/ARCHITECTURE.md` at session start, alongside t
 
 These behaviors are already fixed and verified; protect them with tests when touching nearby code:
 
-- **Encoder & overload:** Auto order NVENC → QSV → AMF → x264 with runtime probe and x264 fallback
+- **Encoder & overload:** Auto order NVENC → QSV → AMF → Windows (`h264_mf`) with runtime probe and `h264_mf` fallback
   (including hardware-fallback deadlock fix). Overload detection works at `drop_frames=0` with
   10-sample warm-up and a **500 kbps floor**. Quality never steps down without a user click.
 - **Pacing & pipeline:** wall-clock frame pacing repeats the latest frame to hold fps when screen

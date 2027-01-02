@@ -58,7 +58,7 @@ public class ConfigurationServiceTests : IDisposable
         {
             ServerUrl = "rtmp://localhost/live",
             StreamKey = "ephemeral-key",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 6000
         });
 
@@ -91,7 +91,7 @@ public class ConfigurationServiceTests : IDisposable
         ConfigurationService.Save(new StreamPreferences
         {
             ServerUrl = "rtmp://user:pass@localhost/live?token=super-secret#frag",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 6000
         });
 
@@ -110,7 +110,7 @@ public class ConfigurationServiceTests : IDisposable
         File.WriteAllText(configPath, """
             {
               "ServerUrl": "rtmp://live.twitch.tv/app",
-              "Encoder": "x264",
+              "Encoder": "Windows",
               "BitrateKbps": 4500
             }
             """);

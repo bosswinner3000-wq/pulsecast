@@ -141,7 +141,7 @@ public class DualOutputFfmpegAndSecurityTests
         ConfigurationService.Save(new StreamPreferences
         {
             ServerUrl = "rtmp://localhost/live",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 6000,
             Destination = OutputDestination.LocalTest,
             Platform = StreamingPlatform.LocalTest,
@@ -189,7 +189,7 @@ public class DualOutputFfmpegAndSecurityTests
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "primary-key",
         Destination = OutputDestination.LocalTest,
-        Encoder = "x264",
+        Encoder = "Windows",
         BitrateKbps = 2500
     };
 
@@ -201,7 +201,7 @@ public class DualOutputFfmpegAndSecurityTests
         AlsoSendTo = OutputDestination.CustomWhip,
         AlsoServerUrl = "https://also.example.com/whip",
         AlsoStreamKey = "also-whip-token",
-        Encoder = "x264",
+        Encoder = "Windows",
         BitrateKbps = 2500
     };
 

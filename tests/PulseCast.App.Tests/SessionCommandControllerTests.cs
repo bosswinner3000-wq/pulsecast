@@ -162,6 +162,48 @@ public class SessionCommandControllerTests : IAsyncLifetime
         Assert.Equal("Privacy stays off until the next Go live.", _view.ActivityText);
     }
 
+    [Theory(Timeout = 20000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemotePrivacy_DuringStartup_CancelsStart_EvenWithAnEarlierCover(bool coverWhileStarting)
+    {
+        var launches = 0;
+        var probe = new StreamSessionControllerTests.HeldProbe();
+        var service = new StreamService(_ =>
+        {
+            Interlocked.Increment(ref launches);
+            return MockHardwareHarness.CreateIdleProcess();
+        })
+        {
+            FfmpegPath = Path.Combine(_dir, "ffmpeg.exe"),
+            EncoderProbe = new FfmpegProbe(probe)
+        };
+        try
+        {
+            var session = new StreamSessionController(service, new PreferencesSession(), _view, () => true);
+            var commands = new SessionCommandController(service, session, _view);
+            commands.Surface.SetPrivacyOff(true);
+            var start = session.StartAsync(MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows), null, default);
+            await probe.Entered.Task;
+            Assert.False(service.Preview.IsPrivacyCoverVisible);
+            if (coverWhileStarting) service.Preview.ShowPrivacyCover();
+
+            commands.Surface.SetPrivacyOff(true);
+            probe.Release.TrySetResult();
+            await session.StopInFlight;
+            await start;
+
+            Assert.Equal(0, launches);
+            Assert.Equal(StreamStatus.Stopped, service.Status);
+            Assert.True(service.Preview.IsPrivacyCoverVisible);
+        }
+        finally
+        {
+            probe.Release.TrySetResult();
+            await MockHardwareHarness.DisposeQuietly(service);
+        }
+    }
+
     [Fact]
     public void RemoteHost_DispatchesThroughUiThread_AndCleansUp()
     {
@@ -251,7 +293,7 @@ public class SessionCommandControllerTests : IAsyncLifetime
 
     private sealed class FakeView : IStreamSessionView, ISessionCommandView
     {
-        public StreamConfig Config { get; } = MockHardwareHarness.SyntheticConfig(EncoderLabels.X264, "libx264");
+        public StreamConfig Config { get; } = MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows, "h264_mf");
         public Func<Task> Start { get; set; } = () => Task.CompletedTask;
         public Action SyncReplay { get; set; } = () => { };
         public Task LastStart { get; private set; } = Task.CompletedTask;

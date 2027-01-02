@@ -17,5 +17,8 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
+        // Built here so a failed start never touches settings or keys in the fallback folder.
+        MainWindow = new MainWindow();
+        MainWindow.Show();
     }
 }
