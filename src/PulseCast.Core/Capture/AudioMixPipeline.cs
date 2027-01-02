@@ -1,0 +1,207 @@
+namespace PulseCast.App.Capture;
+
+/// <summary>
+/// Mixes mic and desktop audio on one clock. Each source has its own buffer, and every
+/// elapsed 10 ms yields exactly one mixed quantum, silent when neither source has audio.
+/// </summary>
+internal sealed class AudioMixPipeline
+{
+    private readonly object _gate = new();
+    private readonly CaptureSession _session;
+    private readonly AudioMixClock _clock = new();
+    private readonly AudioSourceBuffer _microphone = new();
+    private readonly AudioSourceBuffer _desktop = new();
+    private int _generation;
+    private bool _running;
+    private object? _holdOwner;
+    private bool _restartPending;
+
+    public AudioMixPipeline(CaptureSession session)
+    {
+        _session = session;
+        session.Privacy.PrivacyOffRequested += Clear;
+    }
+
+    public void Start(int generation, long now)
+    {
+        lock (_gate)
+        {
+            ClearLocked();
+            _generation = generation;
+            _restartPending = false;
+            _clock.Restart(now);
+            _running = _session.Microphone is not null || _session.Loopback is not null;
+        }
+    }
+
+    public void Stop()
+    {
+        lock (_gate)
+        {
+            _running = false;
+            ClearLocked();
+        }
+    }
+
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            ClearLocked();
+            _restartPending = true;
+        }
+    }
+
+    /// <summary>Keeps mixing for the meters but discards output until <paramref name="owner"/> reads.</summary>
+    public void HoldOutput(object owner)
+    {
+        lock (_gate)
+        {
+            _holdOwner = owner;
+            _session.MixedAudioQueue.Flush();
+        }
+    }
+
+    /// <summary>Discards audio from before the reader arrived and starts the output timeline now.</summary>
+    public void BeginOutput(object owner, long now)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_holdOwner, owner))
+            {
+                return;
+            }
+
+            _holdOwner = null;
+            _microphone.Clear();
+            _desktop.Clear();
+            _session.MicrophoneQueue.Flush();
+            _session.LoopbackQueue.Flush();
+            _session.MixedAudioQueue.Flush();
+            _clock.Restart(now);
+        }
+    }
+
+    public void ReleaseHold(object owner)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_holdOwner, owner))
+            {
+                _holdOwner = null;
+            }
+        }
+    }
+
+    public void Step(int generation, long now)
+    {
+        lock (_gate)
+        {
+            if (!_running || generation != _generation)
+            {
+                return;
+            }
+
+            if (!_session.Privacy.TryAdmit())
+            {
+                ClearLocked();
+                _clock.Restart(now);
+                return;
+            }
+
+            var output = _session.MixedAudioQueue;
+            if (_restartPending)
+            {
+                _restartPending = false;
+                _clock.Restart(now);
+            }
+
+            Drain(_session.MicrophoneQueue, _microphone);
+            Drain(_session.LoopbackQueue, _desktop);
+
+            var due = _clock.Claim(now, output.Capacity, out var skipped);
+            if (due == 0)
+            {
+                return;
+            }
+
+            if (skipped > 0 && _holdOwner is null)
+            {
+                _session.Copies.AddDroppedAudio(skipped);
+            }
+
+            for (var i = 0; i < due; i++)
+            {
+                var quantum = MixOne();
+                if (_holdOwner is not null)
+                {
+                    continue;
+                }
+
+                var before = output.DroppedCount;
+                output.TryEnqueue(new AudioChunkSample(
+                    AudioFormatConverter.TargetSampleRate,
+                    AudioFormatConverter.TargetChannels,
+                    16,
+                    now,
+                    generation,
+                    quantum,
+                    quantum.Length));
+                if (output.DroppedCount > before)
+                {
+                    _session.Copies.AddDroppedAudio();
+                }
+            }
+
+            CountDropped(_microphone.TrimStanding(due));
+            CountDropped(_desktop.TrimStanding(due));
+        }
+    }
+
+    private byte[] MixOne()
+    {
+        var mixer = _session.Mixer;
+        var haveMic = _session.Microphone is not null;
+        var haveDesktop = _session.Loopback is not null;
+        if (haveMic && haveDesktop)
+        {
+            var mic = _microphone.Read();
+            var desktop = _desktop.Read();
+            mixer.ProcessAlignedPair(mic, desktop);
+            var mixed = AudioFormatConverter.MixS16Stereo(mic, desktop);
+            _session.Copies.AddCpuFormatConversion(mixed.Length);
+            return mixed;
+        }
+
+        var solo = haveMic ? _microphone.Read() : _desktop.Read();
+        mixer.ProcessAlignedSolo(haveMic ? AudioMixerChannelId.Microphone : AudioMixerChannelId.Desktop, solo);
+        return solo;
+    }
+
+    private void Drain(BoundedSampleQueue<AudioChunkSample> queue, AudioSourceBuffer buffer)
+    {
+        while (queue.TryDequeue(out var sample) && sample is not null)
+        {
+            using (sample)
+            {
+                CountDropped(buffer.Write(sample.Pcm));
+            }
+        }
+    }
+
+    private void CountDropped(int bytes)
+    {
+        if (bytes > 0 && _holdOwner is null)
+        {
+            _session.Copies.AddDroppedAudio((bytes + AudioSourceBuffer.QuantumBytes - 1) / AudioSourceBuffer.QuantumBytes);
+        }
+    }
+
+    private void ClearLocked()
+    {
+        _microphone.Clear();
+        _desktop.Clear();
+        _session.MixedAudioQueue.Flush();
+        _session.Mixer.ResetMeters();
+    }
+}

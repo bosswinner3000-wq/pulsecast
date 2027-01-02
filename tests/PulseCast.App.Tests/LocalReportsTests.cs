@@ -96,14 +96,15 @@ public sealed class LocalReportsTests : IDisposable
         recorder.Begin(Key, Url);
         recorder.OnStatus(StreamStatus.Starting, null, false);
         recorder.OnStatus(StreamStatus.Running, null, true);
-        recorder.Observe(MockHardwareHarness.Snap(30, Url, 5));
+        recorder.Observe(MockHardwareHarness.Snap(60, Url, 0) with { Frame = 30 });
+        recorder.Observe(MockHardwareHarness.Snap(30, Url, 5) with { Frame = 60 });
         recorder.ObserveLanes(StreamStatus.Reconnecting, StreamStatus.Stopped);
         recorder.OnStatus(StreamStatus.Reconnecting, null, true);
         recorder.KeepLatency(Latency(100));
         recorder.EncoderStarted();
         recorder.ObserveLanes(StreamStatus.Running, StreamStatus.Stopped);
         recorder.OnStatus(StreamStatus.Running, null, true);
-        recorder.Observe(MockHardwareHarness.Snap(20, Key, 8));
+        recorder.Observe(MockHardwareHarness.Snap(20, Key, 8) with { Frame = 60 });
         recorder.OnStatus(StreamStatus.Failed, "h264_nvenc", true);
         Assert.True(recorder.Flush(TimeSpan.FromSeconds(5)));
         Assert.False(Directory.Exists(_reports.Folder));
@@ -119,7 +120,7 @@ public sealed class LocalReportsTests : IDisposable
         Assert.Equal("failed", doc.RootElement.GetProperty("outcome").GetString());
         Assert.Equal(13, doc.RootElement.GetProperty("encoderDroppedFrames").GetInt64());
         Assert.Equal(100, doc.RootElement.GetProperty("p95LatencyMs").GetDouble());
-        Assert.Equal(25, doc.RootElement.GetProperty("averageFps").GetDouble());
+        Assert.Equal(24, doc.RootElement.GetProperty("averageFps").GetDouble()); // 120 frames over 5 seconds
         Assert.Equal(1, doc.RootElement.GetProperty("reconnects").GetInt32());
         Assert.Equal(0, doc.RootElement.GetProperty("captureDroppedFrames").GetInt64());
     }

@@ -507,7 +507,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                         // cannot publish after a disconnect and erase its user-facing issue.
                         if (!open.Closed && _running && _privacy.TryAdmit())
                         {
-                            open.Layer.SetSourceBgra(sample.Bgra, sample.Width, sample.Height);
+                            open.Layer.TakeSourceFrame(sample);
                         }
                     }
                 }

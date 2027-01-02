@@ -24,8 +24,10 @@ internal sealed class SessionReportRecorder
         public bool Failed;
         public bool LaneFailed;
         public int Reconnects;
-        public double FpsSum;
-        public int FpsCount;
+        public double FramesEarlier;
+        public double SecondsEarlier;
+        public double Frames;
+        public double Seconds;
         public long? Drops;
         public long DropsEarlier;
         public long DropsCurrent;
@@ -46,6 +48,9 @@ internal sealed class SessionReportRecorder
             if (_session is not { } s) return;
             s.DropsEarlier += s.DropsCurrent;
             s.DropsCurrent = 0;
+            s.FramesEarlier += s.Frames;
+            s.SecondsEarlier += s.Seconds;
+            s.Frames = s.Seconds = 0;
         }
     }
 
@@ -56,8 +61,9 @@ internal sealed class SessionReportRecorder
             if (_session is not { } s) return;
             if (snapshot.Fps is > 0 and var fps && double.IsFinite(fps))
             {
-                s.FpsSum += fps;
-                s.FpsCount++;
+                // FFmpeg's fps is already an average since that process started.
+                s.Frames = snapshot.Frame is > 0 and var frames ? frames : fps;
+                s.Seconds = s.Frames / fps;
             }
 
             if (snapshot.Raw.TryGetValue("drop_frames", out var raw)
@@ -123,7 +129,8 @@ internal sealed class SessionReportRecorder
                 if (!s.Ran) return;
                 var summary = new PerformanceSummary(
                     encoder, s.Failed, s.Clock.Elapsed.TotalSeconds,
-                    s.FpsCount > 0 ? s.FpsSum / s.FpsCount : null,
+                    s.SecondsEarlier + s.Seconds > 0
+                        ? (s.FramesEarlier + s.Frames) / (s.SecondsEarlier + s.Seconds) : null,
                     s.Drops, s.CaptureDrops, null, s.Reconnects, s.LaneFailed);
                 var latency = s.Latency;
                 _pendingWrite = _pendingWrite.ContinueWith(

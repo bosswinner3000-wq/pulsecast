@@ -34,6 +34,7 @@ public sealed class CaptureSession : IAsyncDisposable
         Privacy = new PrivacyGate();
         Copies = new CopyAccounting();
         Clock = new CaptureMonotonicClock();
+        AudioPipeline = new AudioMixPipeline(this);
 
         if (Video is not null)
         {
@@ -63,6 +64,7 @@ public sealed class CaptureSession : IAsyncDisposable
     public PrivacyGate Privacy { get; }
     public CopyAccounting Copies { get; }
     public CaptureMonotonicClock Clock { get; }
+    internal AudioMixPipeline AudioPipeline { get; }
     public int Generation => Volatile.Read(ref _generation);
     public bool HasFatalFault => Volatile.Read(ref _fatal) != 0;
 
@@ -103,12 +105,20 @@ public sealed class CaptureSession : IAsyncDisposable
         }
 
         _mixCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _mixTask = Task.Run(() => MixLoop(generation, _mixCts.Token), CancellationToken.None);
+        var mixToken = _mixCts.Token;
+        AudioPipeline.Start(generation, Clock.Timestamp100Ns());
+        // A dedicated thread keeps the mix clock moving when the thread pool is busy.
+        _mixTask = Task.Factory.StartNew(
+            () => MixLoop(generation, mixToken),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
     }
 
     public void PrivacyOff()
     {
         Privacy.PrivacyOff(VideoQueue, MicrophoneQueue, LoopbackQueue);
+        AudioPipeline.Clear();
         MixedAudioQueue.Flush();
         Mixer.ResetMeters();
     }
@@ -117,6 +127,7 @@ public sealed class CaptureSession : IAsyncDisposable
     {
         Interlocked.Increment(ref _generation);
         PrivacyOff();
+        AudioPipeline.Stop();
         try { _mixCts?.Cancel(); } catch { /* ignore */ }
 
         if (Video is not null) await Video.StopAsync().ConfigureAwait(false);
@@ -175,9 +186,6 @@ public sealed class CaptureSession : IAsyncDisposable
 
     private void MixLoop(int generation, CancellationToken token)
     {
-        var micCarry = Array.Empty<byte>();
-        var loopCarry = Array.Empty<byte>();
-
         while (!token.IsCancellationRequested && Volatile.Read(ref _generation) == generation)
         {
             if (HasFatalFault)
@@ -185,86 +193,8 @@ public sealed class CaptureSession : IAsyncDisposable
                 break;
             }
 
-            if (!Privacy.TryAdmit())
-            {
-                MixedAudioQueue.Flush();
-                micCarry = Array.Empty<byte>();
-                loopCarry = Array.Empty<byte>();
-                // PrivacyOff resets meters, but an in-flight mix quantum can republish a
-                // peak after that reset. Keep meters at zero for the rest of privacy-off.
-                Mixer.ResetMeters();
-                WaitForMixTick(token, 10);
-                continue;
-            }
-
-            micCarry = AppendDequeued(MicrophoneQueue, micCarry);
-            loopCarry = AppendDequeued(LoopbackQueue, loopCarry);
-
-            var haveMic = Microphone is not null;
-            var haveLoop = Loopback is not null;
-
-            while (true)
-            {
-                var micHasQuantum = haveMic && micCarry.Length >= MixQuantumBytes;
-                var loopHasQuantum = haveLoop && loopCarry.Length >= MixQuantumBytes;
-                // Emit when at least one present source has a quantum. A missing mic or
-                // desktop device must not count as ready, or TakeQuantum would pad empty
-                // carry into a silence flood. When both sources exist, TakeQuantum still
-                // pads a quiet peer so idle WASAPI loopback cannot stall mic audio.
-                if (!micHasQuantum && !loopHasQuantum)
-                {
-                    break;
-                }
-
-                byte[] quantum;
-                if (haveMic && haveLoop)
-                {
-                    var micSlice = TakeQuantum(ref micCarry);
-                    var loopSlice = TakeQuantum(ref loopCarry);
-                    Mixer.ProcessAlignedPair(micSlice, loopSlice);
-                    quantum = AudioFormatConverter.MixS16Stereo(micSlice, loopSlice);
-                    Copies.AddCpuFormatConversion(quantum.Length);
-                }
-                else if (haveMic)
-                {
-                    quantum = TakeQuantum(ref micCarry);
-                    Mixer.ProcessAlignedSolo(AudioMixerChannelId.Microphone, quantum);
-                }
-                else if (haveLoop)
-                {
-                    quantum = TakeQuantum(ref loopCarry);
-                    Mixer.ProcessAlignedSolo(AudioMixerChannelId.Desktop, quantum);
-                }
-                else
-                {
-                    break;
-                }
-
-                var chunk = new AudioChunkSample(
-                    AudioFormatConverter.TargetSampleRate,
-                    AudioFormatConverter.TargetChannels,
-                    16,
-                    Clock.Timestamp100Ns(),
-                    generation,
-                    quantum,
-                    quantum.Length);
-
-                if (Privacy.IsPrivacyOff)
-                {
-                    chunk.Dispose();
-                    Mixer.ResetMeters();
-                    break;
-                }
-
-                var before = MixedAudioQueue.DroppedCount;
-                MixedAudioQueue.TryEnqueue(chunk);
-                if (MixedAudioQueue.DroppedCount > before)
-                {
-                    Copies.AddDroppedAudio();
-                }
-            }
-
-            WaitForMixTick(token, 2);
+            AudioPipeline.Step(generation, Clock.Timestamp100Ns());
+            WaitForMixTick(token, 5);
         }
     }
 
@@ -278,44 +208,5 @@ public sealed class CaptureSession : IAsyncDisposable
         {
             // StopAsync may dispose the mix CTS after a bounded wait.
         }
-    }
-
-    private static byte[] AppendDequeued(BoundedSampleQueue<AudioChunkSample> queue, byte[] carry)
-    {
-        while (queue.TryDequeue(out var sample) && sample is not null)
-        {
-            try
-            {
-                var combined = new byte[carry.Length + sample.ByteLength];
-                Buffer.BlockCopy(carry, 0, combined, 0, carry.Length);
-                sample.Pcm.CopyTo(combined.AsSpan(carry.Length));
-                carry = combined;
-            }
-            finally
-            {
-                sample.Dispose();
-            }
-        }
-
-        return carry;
-    }
-
-    private static byte[] TakeQuantum(ref byte[] carry)
-    {
-        if (carry.Length >= MixQuantumBytes)
-        {
-            var slice = new byte[MixQuantumBytes];
-            Buffer.BlockCopy(carry, 0, slice, 0, MixQuantumBytes);
-            var rest = new byte[carry.Length - MixQuantumBytes];
-            Buffer.BlockCopy(carry, MixQuantumBytes, rest, 0, rest.Length);
-            carry = rest;
-            return slice;
-        }
-
-        // Pad short quantum with silence to keep timeline continuous.
-        var padded = new byte[MixQuantumBytes];
-        Buffer.BlockCopy(carry, 0, padded, 0, carry.Length);
-        carry = Array.Empty<byte>();
-        return padded;
     }
 }
