@@ -114,7 +114,9 @@ public class MainFormRemoteHttpTests : IDisposable
             Assert.True(desktopStatus.GetProperty("desktopMuted").GetBoolean());
             Assert.True(OnUi(form, () => Find<CheckBox>(form, "desktopMixerMuteCheckBox").Checked));
 
-            await Command("""{"action":"save-replay"}""");
+            var replayStatus = await Command("""{"action":"save-replay"}""");
+            Assert.Contains("Replay is off", replayStatus.GetProperty("commandError").GetString(), StringComparison.Ordinal);
+            Assert.Contains(statusChanges, change => change.Text.Contains("Replay buffer is off", StringComparison.Ordinal));
             Assert.Contains(statusChanges, change => change.Text == "Saving replay…");
             await WaitUntil(() => statusChanges.Any(change => change.Text.Contains("Replay buffer is off", StringComparison.Ordinal)));
 
@@ -136,7 +138,13 @@ public class MainFormRemoteHttpTests : IDisposable
                 return true;
             });
 
-            await Command("""{"action":"go-live"}""");
+            var goLiveStatus = await Command("""{"action":"go-live"}""");
+            if (!goLiveStatus.TryGetProperty("commandPending", out _))
+            {
+                Assert.Contains("could not go live", goLiveStatus.GetProperty("commandError").GetString(), StringComparison.Ordinal);
+                Assert.False(goLiveStatus.GetProperty("streaming").GetBoolean());
+            }
+
             Assert.Contains(statusChanges, change => change.Text == "Starting…");
             await WaitUntil(() => OnUi(form, () => form.SessionService.Status == StreamStatus.Failed
                 && Find<Button>(form, "stopStreamButton").Enabled));
@@ -253,6 +261,17 @@ public class MainFormRemoteHttpTests : IDisposable
                 return 42;
             });
             Assert.Equal(42, result);
+
+            using var hold = new ManualResetEventSlim(false);
+            try
+            {
+                var stuck = Assert.Throws<RemoteControlUnavailableException>(() => dispatcher.Invoke(() => hold.Wait(TimeSpan.FromSeconds(8))));
+                Assert.Equal(UiThreadDispatcher.StillWorkingMessage, stuck.Message);
+            }
+            finally
+            {
+                hold.Set();
+            }
         }
         finally
         {

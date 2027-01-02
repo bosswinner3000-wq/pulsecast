@@ -22,3 +22,5 @@ deadline and a concurrent connection cap. Trusted local HTTPS soak and real-phon
 Milestone 5.5 polishes first-run, session copy, and the Remote/phone pages. Stream keys stay out of
 `pulsecast.json`. Optional Save key for reuse (off by default) stores keys only as Windows DPAPI
 CurrentUser ciphertext beside the preferences file.
+Remote Go live, Stop, and Save replay start on the UI thread; the router then waits briefly off
+that thread and reports the outcome, or 202 while the command is still running.

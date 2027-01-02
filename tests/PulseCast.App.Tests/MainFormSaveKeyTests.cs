@@ -327,6 +327,57 @@ public class MainFormSaveKeyTests : IDisposable
             Assert.True(loaded.Found);
             Assert.Equal(secret, loaded.Key);
             Assert.DoesNotContain(secret, form.Controls.Find("activityLabel", true)[0].Text, StringComparison.Ordinal);
+            Assert.Contains("will come back next time", form.Controls.Find("activityLabel", true)[0].Text, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void FailedFirstSave_DoesNotPromiseAPreviousKey()
+    {
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            StreamKeyStore.Protector = new FailingProtectProtector();
+            form.Controls.Find("streamKeyTextBox", true)[0].Text = "first-save-dummy";
+            ((CheckBox)form.Controls.Find("saveStreamKeyCheckBox", true)[0]).Checked = true;
+            Application.DoEvents();
+
+            var text = form.Controls.Find("activityLabel", true)[0].Text;
+            Assert.Contains("not saved", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("will come back", text, StringComparison.Ordinal);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BothRestoreFailures_AreReportedTogether(bool unreadablePreferences)
+    {
+        ConfigurationService.Save(new PulseCast.App.Models.StreamPreferences
+        {
+            FirstRunCompleted = true,
+            SaveKeyForReuse = true,
+            SaveAlsoKeyForReuse = true,
+            AlsoSendTo = OutputDestination.YouTube
+        });
+        if (unreadablePreferences)
+        {
+            File.WriteAllText(ConfigurationService.ConfigFilePath, "{ not-json");
+        }
+
+        File.WriteAllBytes(StreamKeyStore.FilePath(StreamKeySlot.Primary), "corrupt"u8.ToArray());
+        File.WriteAllBytes(StreamKeyStore.FilePath(StreamKeySlot.Also), "corrupt"u8.ToArray());
+
+        RunSta(() =>
+        {
+            using var form = CreateForm();
+            var text = form.Controls.Find("activityLabel", true)[0].Text;
+            Assert.Contains("Saved stream key could not be restored", text, StringComparison.Ordinal);
+            Assert.Contains("Saved also-send-to key could not be restored", text, StringComparison.Ordinal);
+            if (unreadablePreferences)
+            {
+                Assert.Contains("Could not read preferences", text, StringComparison.Ordinal);
+            }
         });
     }
 

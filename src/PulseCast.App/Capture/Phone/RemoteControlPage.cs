@@ -120,6 +120,7 @@ public static class RemoteControlPage
                   <p id="syncStatus" class="muted">Sync: waiting for the PC.</p>
                   <p id="muteStatus" class="muted">Mutes: waiting for the PC.</p>
                   <p id="sessionStatus" class="muted">Privacy, replay, studio, and virtual camera status appear here.</p>
+                  <p id="commandNotice" role="status" hidden></p>
                   <p id="errorBox" role="alert" hidden></p>
                 </section>
                 <p id="liveRegion" aria-live="polite"></p>
@@ -160,6 +161,8 @@ public static class RemoteControlPage
                   let commandGeneration = 0;
                   let commandError = '';
                   let pollError = '';
+                  let noticePollsLeft = 0;
+                  let noticeStatus = '';
 
                   function setError(text) {
                     const box = document.getElementById('errorBox');
@@ -175,7 +178,16 @@ public static class RemoteControlPage
                   function setBusy(next) {
                     busy = next;
                     document.getElementById('statusBox').setAttribute('aria-busy', next ? 'true' : 'false');
-                    document.querySelectorAll('button').forEach(function (btn) { btn.disabled = next; });
+                    // Privacy off stays available while another command is running.
+                    document.querySelectorAll('button').forEach(function (btn) {
+                      if (btn.id !== 'privacyOff') btn.disabled = next;
+                    });
+                  }
+
+                  function setNotice(text) {
+                    const box = document.getElementById('commandNotice');
+                    box.hidden = !text;
+                    box.textContent = text || '';
                   }
 
                   async function api(path, options) {
@@ -189,6 +201,9 @@ public static class RemoteControlPage
                       if (res.status === 403) throw new Error('Pairing expired or the code is wrong. Start PulseCast Remote on the PC again.');
                       if (res.status === 429) throw new Error('Too many pairing attempts. Wait and try again.');
                       if (res.status === 503) {
+                        if (bodyText && bodyText.indexOf('still working') >= 0) {
+                          throw new Error('PulseCast is still working on that. Check the status before trying again.');
+                        }
                         if (bodyText && bodyText.toLowerCase().indexOf('busy') >= 0) {
                           throw new Error('PulseCast is busy. Try again.');
                         }
@@ -254,6 +269,10 @@ public static class RemoteControlPage
                       const status = await api('/api/remote/status');
                       if (busy || generationAtStart !== commandGeneration) return;
                       pollError = '';
+                      if (noticePollsLeft > 0 && (--noticePollsLeft === 0 || status.streamStatus !== noticeStatus)) {
+                        noticePollsLeft = 0;
+                        setNotice('');
+                      }
                       syncErrorBox();
                       paint(status);
                     } catch (e) {
@@ -266,13 +285,20 @@ public static class RemoteControlPage
                   }
 
                   async function run(body) {
-                    if (busy) return;
+                    if (busy && body.action !== 'set-privacy-off') return;
                     const generation = ++commandGeneration;
+                    noticePollsLeft = 0;
+                    setNotice('');
                     setBusy(true);
                     try {
                       const status = await command(body);
                       if (generation !== commandGeneration) return;
-                      commandError = '';
+                      commandError = status.commandError || '';
+                      if (status.commandPending) {
+                        noticePollsLeft = 5;
+                        noticeStatus = status.streamStatus;
+                        setNotice('PulseCast is still working on that. The status will update shortly.');
+                      }
                       pollError = '';
                       syncErrorBox();
                       paint(status);

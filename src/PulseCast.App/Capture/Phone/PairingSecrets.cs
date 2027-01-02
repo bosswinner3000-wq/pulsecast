@@ -45,11 +45,16 @@ public static class PairingSecrets
 public sealed class PairingAttemptLimiter
 {
     public const int MaxTrackedClients = 256;
+    public const int MaxKnownClients = 16;
 
     private readonly object _gate = new();
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly Dictionary<string, ClientFailures> _clients = new(StringComparer.OrdinalIgnoreCase);
     private readonly ClientFailures _overflow = new();
+
+    // Clients that already presented the right code. They keep their own counter when the
+    // table is full, so an attack that fills it cannot lock out an already paired phone.
+    private readonly Dictionary<string, ClientFailures> _known = new(StringComparer.OrdinalIgnoreCase);
 
     public PairingAttemptLimiter(Func<DateTimeOffset>? utcNow = null)
     {
@@ -62,7 +67,7 @@ public sealed class PairingAttemptLimiter
         {
             var key = NormalizeClient(clientIp);
             var now = _utcNow();
-            if (!_clients.TryGetValue(key, out var state))
+            if (!_clients.TryGetValue(key, out var state) && !_known.TryGetValue(key, out state))
             {
                 Prune(_overflow, now);
                 return now < _overflow.LockedUntil;
@@ -82,7 +87,11 @@ public sealed class PairingAttemptLimiter
             var key = NormalizeClient(clientIp);
             if (!_clients.TryGetValue(key, out var state))
             {
-                if (TryMakeRoom(now))
+                if (_known.TryGetValue(key, out var known))
+                {
+                    state = known;
+                }
+                else if (TryMakeRoom(now))
                 {
                     state = new ClientFailures();
                     _clients[key] = state;
@@ -99,6 +108,19 @@ public sealed class PairingAttemptLimiter
             if (state.Failures.Count >= PairingSecrets.MaxFailedAttempts)
             {
                 state.LockedUntil = now + PairingSecrets.LockoutDuration;
+            }
+        }
+    }
+
+    /// <summary>Remembers a client that paired successfully. Never clears failures.</summary>
+    public void RecordSuccess(string? clientIp)
+    {
+        lock (_gate)
+        {
+            var key = NormalizeClient(clientIp);
+            if (_known.Count < MaxKnownClients && !_known.ContainsKey(key))
+            {
+                _known[key] = new ClientFailures();
             }
         }
     }

@@ -8,8 +8,19 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | Milestone | Status |
 | --- | --- |
 | 1.1–5.5 | Merged on `main` (`ed89042b74816df664d22bb8d77317f91e1278d0`) |
-| **5.5 stabilization follow-up** | **In progress on `fix/m55-first-run-and-remote-ci`** |
+| 5.5 stabilization follow-up | Merged on `main` (`7b72347`, PR #20) |
+| **5.5 leftover saved-key and remote fixes** | **On `cursor/m55-leftover-fixes-c975`, based on `4aa9694`** |
 | Phase 6 | Not started |
+
+## Leftover saved-key and remote fixes
+
+- Saved keys: both restore notices (and an unreadable-preferences notice) are shown together. A failed re-save says the previously saved key will come back on the next launch, and that notice survives Go live. Key presence checks treat access errors as "may exist".
+- Remote Go live, Stop, and Save replay wait up to 3 seconds off the UI thread and report the outcome. Slower commands answer 202 with `commandPending`. Privacy off stays available while a command runs.
+- `UiThreadDispatcher` gives started work a 2-second grace period, then releases the caller.
+- Up to 16 already-paired clients keep their own lockout counter when the 256-client table is full. New clients still share the overflow counter.
+- Stopping the remote limits an in-flight response write to 1 more second. The 503 on stop is preserved. No automated test covers the shortened write.
+- Already fixed before this branch: failed startup delete reporting, failed restore versus cleared key, and delete results from `File.Delete`.
+- Not changed: native trackbar and meter styling.
 
 ## Stabilization follow-up
 
@@ -39,7 +50,7 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 - Removed unused `ProtectedData` package reference (NU1510); light accent and control borders meet AA / non-text contrast.
 
 ### Exact next step
-- None for these review fixes. Hardware / on-screen / DPI soak remains deferred to the post-5.5 hardware pass. Phase 6 not started.
+- Review the leftover fixes. Hardware / on-screen / DPI soak remains deferred to the post-5.5 hardware pass. Phase 6 not started.
 
 ### Deferred
 - Physical hardware / on-screen / DPI checks — post-5.5 hardware pass

@@ -33,6 +33,9 @@ public sealed class LocalLanControlRouter
     private readonly HashSet<string> _allowedHosts;
     private readonly Func<Func<LocalLanResponse>, LocalLanResponse>? _dispatch;
 
+    /// <summary>How long a command request waits for its outcome before answering 202.</summary>
+    public TimeSpan CommandWait { get; init; } = TimeSpan.FromSeconds(3);
+
     public LocalLanControlRouter(
         string pairingCode,
         ILocalControlSurface surface,
@@ -135,18 +138,49 @@ public sealed class LocalLanControlRouter
             return Text(413, "Request body is too large.");
         }
 
-        if (_dispatch is null)
-        {
-            return HandleAuthenticated(request, path);
-        }
+        _limiter.RecordSuccess(request.ClientIp);
 
         // One dispatch runs the command and its status snapshot together.
-        return _dispatch(() => _pairing.IsActive
-            ? HandleAuthenticated(request, path)
-            : Text(403, "Pairing expired or stopped. Start PulseCast Remote again."));
+        var pending = new PendingCommand();
+        var response = Dispatch(() => HandleAuthenticated(request, path, pending));
+        return pending.Outcome is { } outcome ? AwaitCommand(outcome, response) : response;
     }
 
-    private LocalLanResponse HandleAuthenticated(LocalLanRequest request, string path)
+    private LocalLanResponse Dispatch(Func<LocalLanResponse> work) =>
+        _dispatch is null
+            ? work()
+            : _dispatch(() => _pairing.IsActive
+                ? work()
+                : Text(403, "Pairing expired or stopped. Start PulseCast Remote again."));
+
+    /// <summary>Waits off the UI thread, then reports the outcome with a fresh snapshot.</summary>
+    private LocalLanResponse AwaitCommand(Task<string?> outcome, LocalLanResponse accepted)
+    {
+        try
+        {
+            if (!outcome.Wait(CommandWait))
+            {
+                _ = outcome.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                return accepted;
+            }
+        }
+        catch (AggregateException)
+        {
+            // Reported below without exception text.
+        }
+
+        var error = outcome.IsCompletedSuccessfully
+            ? outcome.Result
+            : "PulseCast could not finish that. Check the PC.";
+        return Dispatch(() => Json(200, SerializeStatus(_surface.SnapshotStatus(), error)));
+    }
+
+    private sealed class PendingCommand
+    {
+        public Task<string?>? Outcome { get; set; }
+    }
+
+    private LocalLanResponse HandleAuthenticated(LocalLanRequest request, string path, PendingCommand pending)
     {
         if (string.Equals(request.Method, "GET", StringComparison.OrdinalIgnoreCase))
         {
@@ -169,13 +203,13 @@ public sealed class LocalLanControlRouter
         if (string.Equals(request.Method, "POST", StringComparison.OrdinalIgnoreCase)
             && path == "/api/remote/command")
         {
-            return HandleCommand(request.Body);
+            return HandleCommand(request.Body, pending);
         }
 
         return Text(404, "Not found.");
     }
 
-    private LocalLanResponse HandleCommand(string? body)
+    private LocalLanResponse HandleCommand(string? body, PendingCommand pending)
     {
         if (string.IsNullOrWhiteSpace(body))
         {
@@ -203,6 +237,13 @@ public sealed class LocalLanControlRouter
             }
 
             var action = actionEl.GetString()?.Trim().ToLowerInvariant();
+            if (action is "go-live" or "stop" or "save-replay"
+                && _surface.TryBeginCommand(action) is { } outcome)
+            {
+                pending.Outcome = outcome;
+                return Json(202, SerializeStatus(_surface.SnapshotStatus(), commandPending: true));
+            }
+
             switch (action)
             {
                 case "go-live":
@@ -327,7 +368,10 @@ public sealed class LocalLanControlRouter
         return false;
     }
 
-    private static string SerializeStatus(RemoteSessionStatus status)
+    private static string SerializeStatus(
+        RemoteSessionStatus status,
+        string? commandError = null,
+        bool commandPending = false)
     {
         var payload = new Dictionary<string, object?>
         {
@@ -345,6 +389,16 @@ public sealed class LocalLanControlRouter
             ["virtualCameraEnabled"] = status.VirtualCameraEnabled,
             ["alsoSendTo"] = status.AlsoSendToPlain
         };
+        if (commandError is not null)
+        {
+            payload["commandError"] = commandError;
+        }
+
+        if (commandPending)
+        {
+            payload["commandPending"] = true;
+        }
+
         return JsonSerializer.Serialize(payload);
     }
 

@@ -2562,7 +2562,10 @@ public class MainForm : Form
             InferSaveKeyFlagsFromStoredBlobs(preferences);
             _activityLabel.Text =
                 "Could not read preferences; using defaults. Saved stream keys were kept.";
-            ApplyLoadedPreferencesToUi(preferences, restoreStreamKeys: true);
+            ApplyLoadedPreferencesToUi(
+                preferences,
+                restoreStreamKeys: true,
+                priorNotice: "Could not read preferences; using defaults.");
             return;
         }
 
@@ -2575,18 +2578,18 @@ public class MainForm : Form
     /// </summary>
     private static void InferSaveKeyFlagsFromStoredBlobs(StreamPreferences preferences)
     {
-        if (File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Primary)))
+        if (StreamKeyStore.MayExist(StreamKeySlot.Primary))
         {
             preferences.SaveKeyForReuse = true;
         }
 
-        if (File.Exists(StreamKeyStore.FilePath(StreamKeySlot.Also)))
+        if (StreamKeyStore.MayExist(StreamKeySlot.Also))
         {
             preferences.SaveAlsoKeyForReuse = true;
         }
     }
 
-    private void ApplyLoadedPreferencesToUi(StreamPreferences preferences, bool restoreStreamKeys)
+    private void ApplyLoadedPreferencesToUi(StreamPreferences preferences, bool restoreStreamKeys, string? priorNotice = null)
     {
         _urlBox.Text = string.IsNullOrWhiteSpace(preferences.ServerUrl)
             ? "rtmp://localhost/live"
@@ -2701,6 +2704,10 @@ public class MainForm : Form
         if (restoreStreamKeys)
         {
             var restoreNotice = RestoreSavedStreamKeys(preferences);
+            if (restoreNotice is not null)
+            {
+                restoreNotice = JoinNotices(priorNotice, restoreNotice);
+            }
 
             if (!string.IsNullOrEmpty(restoreNotice))
             {
@@ -2725,7 +2732,7 @@ public class MainForm : Form
 
             if (preferences.SaveKeyForReuse)
             {
-                restoreNotice = RestoreSavedStreamKey(StreamKeySlot.Primary, _keyBox) ?? restoreNotice;
+                restoreNotice = RestoreSavedStreamKey(StreamKeySlot.Primary, _keyBox);
             }
             else if (!StreamKeyStore.Delete(StreamKeySlot.Primary))
             {
@@ -2734,12 +2741,11 @@ public class MainForm : Form
 
             if (preferences.SaveAlsoKeyForReuse)
             {
-                var alsoNotice = RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox);
-                restoreNotice ??= alsoNotice;
+                restoreNotice = JoinNotices(restoreNotice, RestoreSavedStreamKey(StreamKeySlot.Also, _alsoKeyBox));
             }
             else if (!StreamKeyStore.Delete(StreamKeySlot.Also))
             {
-                restoreNotice ??= "Could not clear the saved also-send-to key.";
+                restoreNotice = JoinNotices(restoreNotice, "Could not clear the saved also-send-to key.");
             }
         }
         finally
@@ -2749,6 +2755,11 @@ public class MainForm : Form
 
         return restoreNotice;
     }
+
+    private static string? JoinNotices(string? first, string? second) =>
+        string.IsNullOrEmpty(first) ? second
+        : string.IsNullOrEmpty(second) ? first
+        : first + " " + second;
 
     private string? RestoreSavedStreamKey(StreamKeySlot slot, TextBox box)
     {
@@ -2763,7 +2774,7 @@ public class MainForm : Form
         if (loaded.Unreadable)
         {
             box.Text = string.Empty;
-            if (File.Exists(StreamKeyStore.FilePath(slot)))
+            if (StreamKeyStore.MayExist(slot))
             {
                 SetKeyRestoreUnresolved(slot, true);
                 return slot == StreamKeySlot.Also
@@ -2853,11 +2864,12 @@ public class MainForm : Form
         }
     }
 
-    private void PersistSavedStreamKey(StreamKeySlot slot)
+    /// <summary>Saves or clears one key. Returns the notice shown when that fails.</summary>
+    private string? PersistSavedStreamKey(StreamKeySlot slot)
     {
         if (_suppressStreamKeyPersist)
         {
-            return;
+            return null;
         }
 
         var enabled = slot == StreamKeySlot.Also
@@ -2867,7 +2879,7 @@ public class MainForm : Form
 
         if (enabled && string.IsNullOrEmpty(key) && IsKeyRestoreUnresolved(slot))
         {
-            return;
+            return null;
         }
 
         if (!enabled || string.IsNullOrEmpty(key))
@@ -2879,18 +2891,30 @@ public class MainForm : Form
                 _activityLabel.Text = also
                     ? "Could not clear the saved also-send-to key."
                     : "Could not clear the saved stream key.";
+                return _activityLabel.Text;
             }
 
-            return;
+            return null;
         }
 
         if (!StreamKeyStore.TrySave(slot, key, out var error))
         {
             // Keep the previously saved ciphertext; a failed re-save must not wipe it.
-            _activityLabel.Text = string.IsNullOrWhiteSpace(error)
+            var notice = string.IsNullOrWhiteSpace(error)
                 ? "Could not save the stream key encrypted. It stays in this session only."
                 : error;
+            if (StreamKeyStore.MayExist(slot))
+            {
+                notice += slot == StreamKeySlot.Also
+                    ? " The previously saved also-send-to key will come back next time you open PulseCast."
+                    : " The previously saved stream key will come back next time you open PulseCast.";
+            }
+
+            _activityLabel.Text = notice;
+            return notice;
         }
+
+        return null;
     }
 
     private void UpdateStreamKeyLabels()
@@ -3112,7 +3136,73 @@ public class MainForm : Form
             replayEnabled: () => _streamService.Replay.IsEnabled,
             studioEnabled: () => _streamService.Studio.IsEnabled,
             virtualCameraEnabled: () => _streamService.VirtualCamera.IsEnabled,
-            alsoSendToPlain: () => _alsoSendToBox?.SelectedItem?.ToString());
+            alsoSendToPlain: () => _alsoSendToBox?.SelectedItem?.ToString())
+        {
+            BeginCommand = BeginRemoteCommand
+        };
+    }
+
+    // Remote outcomes use fixed wording so paths and destination details stay on the PC.
+    private Task<string?>? BeginRemoteCommand(string action) => action switch
+    {
+        "go-live" => GoLiveFromRemoteAsync(),
+        "stop" => StopFromRemoteAsync(),
+        "save-replay" => SaveReplayFromRemoteAsync(),
+        _ => null
+    };
+
+    private bool IsStreamActive() =>
+        _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
+
+    private async Task<string?> GoLiveFromRemoteAsync()
+    {
+        if (_startRequested || IsStreamActive())
+        {
+            return "PulseCast is already starting or streaming.";
+        }
+
+        if (!_startButton.Enabled)
+        {
+            return "PulseCast is not ready to go live. Check the setup on the PC.";
+        }
+
+        var start = StartStreamAsync();
+        var generation = _uiGeneration;
+        await start.ConfigureAwait(true);
+        if (generation != _uiGeneration)
+        {
+            return "Going live was cancelled on the PC.";
+        }
+
+        return IsStreamActive() ? null : "PulseCast could not go live. Check the PC for details.";
+    }
+
+    private async Task<string?> StopFromRemoteAsync()
+    {
+        if (!_stopButton.Enabled)
+        {
+            return null;
+        }
+
+        await StopStreamAsync().ConfigureAwait(true);
+        return IsStreamActive() ? "PulseCast could not stop the stream. Check the PC." : null;
+    }
+
+    private async Task<string?> SaveReplayFromRemoteAsync()
+    {
+        if (_replaySaveInFlight)
+        {
+            return "A replay is already being saved.";
+        }
+
+        if (await SaveReplayAsync().ConfigureAwait(true))
+        {
+            return null;
+        }
+
+        return _streamService.Replay.IsEnabled
+            ? "Could not save the replay. Check the PC for details."
+            : "Replay is off. Turn it on in Advanced on the PC.";
     }
 
     private string? CurrentLoadWarningPlain()
@@ -3272,11 +3362,13 @@ public class MainForm : Form
         _localControl!.SwitchLayout();
     }
 
-    private async void ExecuteSaveReplay()
+    private void ExecuteSaveReplay() => _ = SaveReplayAsync();
+
+    private async Task<bool> SaveReplayAsync()
     {
         if (_replaySaveInFlight)
         {
-            return;
+            return false;
         }
 
         SyncReplayAndVirtualCameraServices();
@@ -3293,19 +3385,30 @@ public class MainForm : Form
 
             if (IsDisposed)
             {
-                return;
+                return result.ok;
             }
 
             if (result.ok)
             {
                 _activityLabel.Text = "Saved replay: " + result.savedPath;
                 _sessionStatus.Text = "Saved replay: " + result.savedPath;
-                return;
+                return true;
             }
 
             var message = string.IsNullOrWhiteSpace(result.saveError) ? "Could not save replay." : result.saveError;
             _activityLabel.Text = message;
             _sessionStatus.Text = message;
+            return false;
+        }
+        catch (Exception)
+        {
+            if (!IsDisposed)
+            {
+                _activityLabel.Text = "Could not save replay.";
+                _sessionStatus.Text = "Could not save replay.";
+            }
+
+            return false;
         }
         finally
         {
@@ -3467,6 +3570,7 @@ public class MainForm : Form
         _stopButton.Enabled = true;
         _sessionStatus.Text = "Starting…";
         _activityLabel.Text = "Launch requested (arguments redacted).";
+        string? keyNotice = null;
 
         try
         {
@@ -3478,8 +3582,12 @@ public class MainForm : Form
                 prefs.SaveKeyForReuse = _saveStreamKeyToggle.Checked;
                 prefs.SaveAlsoKeyForReuse = _saveAlsoStreamKeyToggle.Checked;
                 ConfigurationService.Save(prefs);
-                PersistSavedStreamKey(StreamKeySlot.Primary);
-                PersistSavedStreamKey(StreamKeySlot.Also);
+                var primaryNotice = PersistSavedStreamKey(StreamKeySlot.Primary);
+                keyNotice = JoinNotices(primaryNotice, PersistSavedStreamKey(StreamKeySlot.Also));
+                if (keyNotice is not null)
+                {
+                    _activityLabel.Text = keyNotice;
+                }
             }
             catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
             {
@@ -3525,6 +3633,11 @@ public class MainForm : Form
         }
 
         ApplyStatusToUi(_streamService.Status, config.StreamKey);
+        if (keyNotice is not null && _activityLabel.Text != keyNotice)
+        {
+            // Keep a failed key save visible ahead of the launch details.
+            _activityLabel.Text = JoinNotices(keyNotice, _activityLabel.Text);
+        }
     }
 
     private async Task StopStreamAsync()
