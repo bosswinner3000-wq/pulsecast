@@ -15,7 +15,7 @@ using Windows.Graphics.Capture;
 
 namespace PulseCast.App;
 
-public class MainForm : Form
+public class MainForm : Form, IStreamSessionView
 {
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
     private readonly StreamService _streamService;
@@ -82,7 +82,6 @@ public class MainForm : Form
     private LocalLanControlRouter? _lanRouter;
     private LocalLanHttpServer? _lanServer;
     private IUiThreadDispatcher? _remoteDispatcher;
-    private readonly LoadWarningHolder _loadWarning = new();
     private ComboBox _platformBox = null!;
     private Label _destinationHonestyLabel = null!;
     private Label _keyLabel = null!;
@@ -113,8 +112,7 @@ public class MainForm : Form
     private GraphicsCaptureItem? _selectedCaptureItem;
     private string? _selectedCaptureName;
     private bool _isLightTheme;
-    private bool _startRequested;
-    private int _uiGeneration;
+    private readonly StreamSessionController _session;
     private bool _suppressPlatformUrlWrite;
     private bool _suppressAlsoSendToUi;
 
@@ -131,6 +129,7 @@ public class MainForm : Form
     internal MainForm(StreamService streamService)
     {
         _streamService = streamService ?? throw new ArgumentNullException(nameof(streamService));
+        _session = new StreamSessionController(_streamService, _preferences, this);
         Text = "PulseCast";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(880, 640);
@@ -1185,11 +1184,7 @@ public class MainForm : Form
         };
         _privacyOffButton.Click += (_, _) =>
         {
-            _streamService.PrivacyOff();
-            _activityLabel.Text = "Privacy off — capture queues flushed; preview cleared."
-                + (string.IsNullOrWhiteSpace(_streamService.LastCaptureBridgeSummary)
-                    ? string.Empty
-                    : " " + _streamService.LastCaptureBridgeSummary);
+            _activityLabel.Text = _session.TurnPrivacyOff();
         };
         layout.Controls.Add(_privacyOffButton, 1, 24);
 
@@ -2002,7 +1997,7 @@ public class MainForm : Form
     internal UiThreadDispatcher? RemoteDispatcherForTests => (UiThreadDispatcher?)_remoteDispatcher;
 
     /// <summary>Test hook to set a plain-words 1.6-style load warning for remote status.</summary>
-    internal void SetLoadWarningForTests(string? plain) => _loadWarning.PlainText = plain;
+    internal void SetLoadWarningForTests(string? plain) => _session.LoadWarning.PlainText = plain;
 
     /// <summary>Test hook for the reusable local control surface.</summary>
     internal ILocalControlSurface? LocalControlForTests => _localControl;
@@ -2202,23 +2197,10 @@ public class MainForm : Form
 
     private void UpdateLaneStatusLabels()
     {
-        _primaryLaneStatusLabel.Text = _streamService.Lanes.Primary.StatusLine();
-        if (_streamService.Lanes.Also is { } also)
-        {
-            _alsoLaneStatusLabel.Text = also.StatusLine();
-            _alsoLaneStatusLabel.Visible = true;
-        }
-        else if (DualOutput.IsEnabled(_alsoSendToBox.SelectedItem?.ToString()))
-        {
-            var label = _alsoSendToBox.SelectedItem?.ToString() ?? DualOutput.AlsoSendToLabel;
-            _alsoLaneStatusLabel.Text = $"{label} (Vertical): Stopped";
-            _alsoLaneStatusLabel.Visible = true;
-        }
-        else
-        {
-            _alsoLaneStatusLabel.Text = "Also send to (Vertical): Off";
-            _alsoLaneStatusLabel.Visible = false;
-        }
+        var lanes = _session.DescribeLanes(_alsoSendToBox.SelectedItem?.ToString());
+        _primaryLaneStatusLabel.Text = lanes.PrimaryText;
+        _alsoLaneStatusLabel.Text = lanes.AlsoText;
+        _alsoLaneStatusLabel.Visible = lanes.AlsoVisible;
     }
 
     private void ApplyAdvancedVisibility()
@@ -2934,12 +2916,11 @@ public class MainForm : Form
         _ => null
     };
 
-    private bool IsStreamActive() =>
-        _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
+    private bool IsStreamActive() => _session.IsActive;
 
     private async Task<string?> GoLiveFromRemoteAsync()
     {
-        if (_startRequested || IsStreamActive())
+        if (_session.StartRequested || IsStreamActive())
         {
             return "PulseCast is already starting or streaming.";
         }
@@ -2950,9 +2931,9 @@ public class MainForm : Form
         }
 
         var start = StartStreamAsync();
-        var generation = _uiGeneration;
+        var generation = _session.Generation;
         await start.ConfigureAwait(true);
-        if (generation != _uiGeneration)
+        if (generation != _session.Generation)
         {
             return "Going live was cancelled on the PC.";
         }
@@ -2962,12 +2943,12 @@ public class MainForm : Form
 
     private async Task<string?> StopFromRemoteAsync()
     {
-        if (!_stopButton.Enabled && _stopInFlight.IsCompleted)
+        if (!_stopButton.Enabled && _session.StopInFlight.IsCompleted)
         {
             return null;
         }
 
-        await (_stopButton.Enabled ? StopStreamAsync() : _stopInFlight).ConfigureAwait(true);
+        await (_stopButton.Enabled ? StopStreamAsync() : _session.StopInFlight).ConfigureAwait(true);
         return IsStreamActive() ? "PulseCast could not stop the stream. Check the PC." : null;
     }
 
@@ -2988,16 +2969,7 @@ public class MainForm : Form
             : "Replay is off. Turn it on in Advanced on the PC.";
     }
 
-    private string? CurrentLoadWarningPlain()
-    {
-        if (!string.IsNullOrWhiteSpace(_loadWarning.PlainText))
-        {
-            return _loadWarning.PlainText;
-        }
-
-        var warning = _streamService.HealthMonitor.ActiveWarning;
-        return warning is null ? null : warning.PlainStatus + " Next: " + warning.SuggestedAction + ".";
-    }
+    private string? CurrentLoadWarningPlain() => _session.CurrentLoadWarning();
 
     private void SetPrivacyOffFromRemote(bool privacyOff)
     {
@@ -3119,7 +3091,7 @@ public class MainForm : Form
 
     private void ExecuteGoLiveFromHotkey()
     {
-        if (_startButton.Enabled && !_startRequested)
+        if (_startButton.Enabled && !_session.StartRequested)
         {
             _ = StartStreamAsync();
         }
@@ -3256,176 +3228,22 @@ public class MainForm : Form
 
     private void RefreshValidation()
     {
-        if (_startRequested
-            || _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting
-            || _streamService.Lanes.AnyBusy)
+        if (_session.IsBusy)
         {
             return;
         }
 
-        var config = ReadConfigFromUi();
-        if (!StreamConfigValidator.TryValidate(config, out var problem))
-        {
-            _startButton.Enabled = false;
-            _sessionStatus.Text = problem!;
-            return;
-        }
-
-        if (config.InputKind == CaptureInputKind.WindowsCapture)
-        {
-            if (!WgcCapability.IsSupported())
-            {
-                _startButton.Enabled = false;
-                _sessionStatus.Text = WgcCapability.Describe();
-                return;
-            }
-
-            if (_selectedCaptureItem is null)
-            {
-                _startButton.Enabled = false;
-                _sessionStatus.Text = "Pick a display or window before starting Windows Capture.";
-                return;
-            }
-        }
-
-        _startButton.Enabled = true;
-        if (_streamService.Status == StreamStatus.Failed && !string.IsNullOrWhiteSpace(_streamService.LastFailure))
-        {
-            _sessionStatus.Text = DiagnosticRedactor.Redact(
-                _streamService.LastFailure,
-                config.StreamKey,
-                config.AlsoStreamKey);
-        }
-        else
-        {
-            _sessionStatus.Text = "Ready";
-        }
+        var readiness = _session.CheckReadiness(ReadConfigFromUi(), _selectedCaptureItem is not null);
+        _startButton.Enabled = readiness.CanStart;
+        _sessionStatus.Text = readiness.StatusText;
     }
 
-    private async Task StartStreamAsync()
-    {
-        var config = ReadConfigFromUi();
-        if (!StreamConfigValidator.TryValidate(config, out var problem))
-        {
-            _sessionStatus.Text = problem!;
-            _startButton.Enabled = false;
-            return;
-        }
+    private Task StartStreamAsync() => _session.StartAsync(
+        ReadConfigFromUi(),
+        _selectedCaptureItem is null ? null : CaptureSourceChoice.FromItem(_selectedCaptureItem),
+        new StartSaveOptions(_advancedToggle.Checked, _saveStreamKeyToggle.Checked, _saveAlsoStreamKeyToggle.Checked));
 
-        if (_startRequested
-            || _streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting
-            || _streamService.Lanes.AnyBusy)
-        {
-            _sessionStatus.Text = "Stream is already starting or running.";
-            return;
-        }
-
-        CaptureSession? captureSession = null;
-        if (config.InputKind == CaptureInputKind.WindowsCapture)
-        {
-            if (_selectedCaptureItem is null)
-            {
-                _sessionStatus.Text = "Pick a display or window before starting Windows Capture.";
-                return;
-            }
-
-            try
-            {
-                captureSession = CaptureSessionFactory.Create(
-                    _selectedCaptureItem,
-                    config.MicrophoneDeviceId,
-                    config.LoopbackDeviceId,
-                    mixer: _streamService.Mixer);
-                config.CaptureWidth = Math.Max(1, _selectedCaptureItem.Size.Width);
-                config.CaptureHeight = Math.Max(1, _selectedCaptureItem.Size.Height);
-            }
-            catch (Exception ex)
-            {
-                _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, config.StreamKey, config.AlsoStreamKey);
-                return;
-            }
-        }
-
-        _startRequested = true;
-        var generation = ++_uiGeneration;
-        SetEditingEnabled(false);
-        _startButton.Enabled = false;
-        _stopButton.Enabled = true;
-        _sessionStatus.Text = "Starting…";
-        _activityLabel.Text = "Launch requested (arguments redacted).";
-        string? keyNotice = null;
-
-        try
-        {
-            var saved = _preferences.SaveForStart(
-                config, _advancedToggle.Checked, _saveStreamKeyToggle.Checked, _saveAlsoStreamKeyToggle.Checked);
-            keyNotice = saved.KeyNotice;
-            ShowPreferencesNotice(saved.ActivityNotice);
-
-            await _streamService.StartAsync(config, CancellationToken.None, captureSession, ownsCaptureSession: true)
-                .ConfigureAwait(true);
-            // Ownership transfers only while Starting/Running/Reconnecting; otherwise dispose locally.
-            if (_streamService.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting)
-            {
-                captureSession = null;
-            }
-        }
-        catch (Exception ex)
-        {
-            if (generation != _uiGeneration) return;
-            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, config.StreamKey, config.AlsoStreamKey);
-            _activityLabel.Text = "Start failed.";
-            SetEditingEnabled(true);
-            _stopButton.Enabled = false;
-            RefreshValidation();
-        }
-        finally
-        {
-            if (captureSession is not null)
-            {
-                try { await captureSession.DisposeAsync().ConfigureAwait(true); } catch { /* ignore */ }
-            }
-
-            _startRequested = false;
-        }
-
-        if (generation != _uiGeneration) return;
-
-        if (!string.IsNullOrWhiteSpace(_streamService.LaunchArgumentsRedacted))
-        {
-            var encoderNote = string.IsNullOrWhiteSpace(_streamService.LastEncoderSelectionExplanation)
-                ? string.Empty
-                : " · " + _streamService.LastEncoderSelectionExplanation;
-            _activityLabel.Text = "Launch args: " + _streamService.LaunchArgumentsRedacted + encoderNote;
-        }
-
-        ApplyStatusToUi(_streamService.Status, config.StreamKey);
-        _activityLabel.Text = PreferencesSession.KeepKeyNoticeVisible(keyNotice, _activityLabel.Text);
-    }
-
-    private Task _stopInFlight = Task.CompletedTask;
-
-    private Task StopStreamAsync() => _stopInFlight = StopStreamCoreAsync();
-
-    private async Task StopStreamCoreAsync()
-    {
-        var generation = ++_uiGeneration;
-        _stopButton.Enabled = false;
-        _sessionStatus.Text = "Stopping…";
-
-        try
-        {
-            await _streamService.StopAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            if (generation != _uiGeneration) return;
-            _sessionStatus.Text = DiagnosticRedactor.RedactException(ex, _keyBox.Text, _alsoKeyBox.Text);
-        }
-
-        if (generation != _uiGeneration) return;
-        ApplyStatusToUi(StreamStatus.Stopped, _keyBox.Text);
-    }
+    private Task StopStreamAsync() => _session.StopAsync();
 
     private void OnStreamStatusChanged(StreamStatus status)
     {
@@ -3436,7 +3254,7 @@ public class MainForm : Form
             return;
         }
 
-        ApplyStatusToUi(status, _keyBox.Text);
+        ApplyStatusToUi(_session.DescribeStatus(status, _keyBox.Text));
     }
 
     private void OnHealthChanged(StreamHealthWarning? warning)
@@ -3448,94 +3266,67 @@ public class MainForm : Form
             return;
         }
 
-        if (warning is null)
+        ApplyHealthToUi(_session.DescribeHealth(warning));
+        if (warning is not null)
         {
-            _healthStatus.Text = string.Empty;
-            _stepDownButton.Visible = false;
-            _stepDownButton.Enabled = false;
-            return;
+            _activityLabel.Text = warning.PlainStatus;
         }
+    }
 
-        _healthStatus.Text = warning.PlainStatus + " Next: " + warning.SuggestedAction + ".";
-        _stepDownButton.Visible = true;
-        _stepDownButton.Enabled = _streamService.Status == StreamStatus.Running;
-        _activityLabel.Text = warning.PlainStatus;
+    private void ApplyHealthToUi(HealthView health)
+    {
+        _healthStatus.Text = health.Text;
+        _stepDownButton.Visible = health.StepDownVisible;
+        _stepDownButton.Enabled = health.StepDownEnabled;
     }
 
     private void ApplyStepDownFromUi()
     {
-        var current = (int)_bitrateBox.Value;
-        var result = _streamService.ApplyVideoQualityStepDown(current);
-        _bitrateBox.Value = Math.Clamp(
-            result.NewBitrateKbps,
-            StreamConfigValidator.MinBitrateKbps,
-            StreamConfigValidator.MaxBitrateKbps);
-        _healthStatus.Text = result.Explanation;
+        var result = _session.ApplyStepDown((int)_bitrateBox.Value);
+        _bitrateBox.Value = result.BitrateKbps;
         _activityLabel.Text = result.Explanation;
         _footerLabel.Text = result.FooterText;
-        _stepDownButton.Enabled = false;
-        if (!result.Decreased)
-        {
-            _stepDownButton.Visible = false;
-        }
+        ApplyHealthToUi(result.Health);
     }
 
-    private void ApplyStatusToUi(StreamStatus status, string? streamKey)
+    private void ApplyStatusToUi(SessionStatusView view)
     {
-        var failure = DiagnosticRedactor.Redact(
-            _streamService.LastFailure,
-            streamKey,
-            _alsoKeyBox?.Text);
-        _sessionStatus.Text = status switch
-        {
-            StreamStatus.Starting => "Starting…",
-            StreamStatus.Running => "Running"
-                + (string.IsNullOrWhiteSpace(_streamService.LastCaptureBridgeSummary)
-                    ? string.Empty
-                    : " · " + _streamService.LastCaptureBridgeSummary) + ".",
-            StreamStatus.Failed => string.IsNullOrWhiteSpace(failure) ? "Failed" : $"Failed: {failure}",
-            StreamStatus.Reconnecting => "Reconnecting…",
-            _ => "Stopped"
-        };
-        ApplyLiveBadge(status);
+        _sessionStatus.Text = view.StatusText;
+        ApplyLiveBadge(view);
 
-        var busy = status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting
-                   || _streamService.Lanes.AnyBusy;
-        SetEditingEnabled(!busy);
-        _stopButton.Enabled = busy || status == StreamStatus.Failed
-                              || _streamService.Lanes.Primary.Status == StreamStatus.Failed
-                              || _streamService.Lanes.Also?.Status == StreamStatus.Failed;
+        SetEditingEnabled(view.EditingEnabled);
+        _stopButton.Enabled = view.StopEnabled;
         UpdateLaneStatusLabels();
-        if (status is StreamStatus.Stopped or StreamStatus.Failed or StreamStatus.Starting)
+        if (view.Activity is not null)
         {
-            if (status is StreamStatus.Stopped or StreamStatus.Failed)
-            {
-                var summary = _streamService.LastPostStreamSummary;
-                if (!string.IsNullOrWhiteSpace(summary) &&
-                    !summary.StartsWith("No overload", StringComparison.OrdinalIgnoreCase))
-                {
-                    _activityLabel.Text = summary;
-                }
-            }
-
-            // Stopped and Failed must drop the live overload line. Leaving it up made a
-            // finished session look still overloaded. Starting clears the previous session too.
-            _healthStatus.Text = string.Empty;
-            _stepDownButton.Visible = false;
-            _stepDownButton.Enabled = false;
-        }
-        else if (status == StreamStatus.Running && _streamService.LastHealthWarning is { } warning)
-        {
-            _healthStatus.Text = warning.PlainStatus + " Next: " + warning.SuggestedAction + ".";
-            _stepDownButton.Visible = true;
-            _stepDownButton.Enabled = true;
+            _activityLabel.Text = view.Activity;
         }
 
-        if (!busy)
+        if (view.Health is not null)
+        {
+            ApplyHealthToUi(view.Health);
+        }
+
+        if (view.EditingEnabled)
         {
             RefreshValidation();
         }
     }
+
+    string IStreamSessionView.ActivityText
+    {
+        get => _activityLabel.Text;
+        set => _activityLabel.Text = value;
+    }
+
+    string IStreamSessionView.CurrentStreamKey => _keyBox.Text;
+    string IStreamSessionView.CurrentAlsoStreamKey => _alsoKeyBox?.Text ?? string.Empty;
+    void IStreamSessionView.ShowStatusText(string text) => _sessionStatus.Text = text;
+    void IStreamSessionView.SetStartEnabled(bool enabled) => _startButton.Enabled = enabled;
+    void IStreamSessionView.SetStopEnabled(bool enabled) => _stopButton.Enabled = enabled;
+    void IStreamSessionView.SetEditingEnabled(bool enabled) => SetEditingEnabled(enabled);
+    void IStreamSessionView.ShowStatus(SessionStatusView view) => ApplyStatusToUi(view);
+    void IStreamSessionView.RefreshReadiness() => RefreshValidation();
 
     private void SetEditingEnabled(bool enabled)
     {
@@ -3587,18 +3378,10 @@ public class MainForm : Form
         }
     }
 
-    private void ApplyLiveBadge(StreamStatus status)
+    private void ApplyLiveBadge(SessionStatusView view)
     {
-        _sessionBadge.Text = status switch
-        {
-            StreamStatus.Starting => "Starting",
-            StreamStatus.Running => "Live",
-            StreamStatus.Failed => "Failed",
-            StreamStatus.Reconnecting => "Reconnecting",
-            StreamStatus.Stopped => "Ready",
-            _ => "Ready"
-        };
-        _sessionBadge.Tag = status == StreamStatus.Running ? "live" : "accent";
+        _sessionBadge.Text = view.BadgeText;
+        _sessionBadge.Tag = view.Status == StreamStatus.Running ? "live" : "accent";
         if (_sessionBadge.Parent is not null)
         {
             ApplyThemeToControl(_sessionBadge, AppTheme.Current(_isLightTheme));

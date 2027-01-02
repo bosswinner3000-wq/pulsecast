@@ -6,6 +6,7 @@ Capture -> Queue -> GPU Compositor -> Hardware Encoder -> Output (RTMP / RTMPS, 
 (namespaces stay `PulseCast.App.*`). `src/PulseCast.App` holds the WinForms window and references it.
 Hotkeys use the `HotkeyKey` enum, and the WinForms `UiThreadDispatcher` implements `IUiThreadDispatcher` for remote work.
 `PreferencesSession` in Core owns preferences loading, saved-key handling, and first-run completion.
+`StreamSessionController` owns start/stop, status, and health behavior and drives the window through `IStreamSessionView`.
 
 Milestone 5.1 wires SRT, WHIP, and Save a copy / Record to this PC in the publisher path.
 WHIP uses https:// endpoints, `-authorization` for an optional Bearer token, and `-bf 0`.
@@ -32,7 +33,7 @@ installed builds use `%LOCALAPPDATA%\PulseCast\data`, created once with a copy o
 The Velopack installer (`scripts/Build-Installer.ps1`) ships that marker and installs to `%LOCALAPPDATA%\PulseCastApp`.
 Remote Go live, Stop, and Save replay start on the UI thread; the router then waits briefly off
 that thread and reports the outcome, or 202 while the command is still running.
-Live camera capture (PR #22) opens Windows Media Foundation BGRA frames through an
+Live camera capture (PR #22, in progress) opens Windows Media Foundation BGRA frames through an
 asynchronous source reader. Device listing uses only MF symbolic links; mode probing is
 cached on a background worker and skips cameras that are already capturing. Privacy off releases the
 camera. CI keeps `PULSECAST_CAMERA_BACKEND=sim`.

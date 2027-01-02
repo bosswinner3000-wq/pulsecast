@@ -50,11 +50,12 @@ public class CameraModeProbeCacheTests
         Assert.Equal(1, probes);
     }
 
-    [Fact(Timeout = 15000)]
-    public async Task Acquire_WaitsForAnInFlightProbeOfTheSameCamera()
+    [Fact]
+    public void Acquire_WaitsForAnInFlightProbeOfTheSameCamera()
     {
-        using var entered = new ManualResetEventSlim(false);
-        using var release = new ManualResetEventSlim(false);
+        // Not disposed: if Join times out, the probe thread may still use them.
+        var entered = new ManualResetEventSlim(false);
+        var release = new ManualResetEventSlim(false);
         var cache = new CameraModeProbeCache(_ =>
         {
             entered.Set();
@@ -62,15 +63,30 @@ public class CameraModeProbeCacheTests
             return Found;
         });
 
-        var probing = Task.Run(() => cache.TryGetOrProbe("mf-cam", out _));
-        Assert.True(entered.Wait(TimeSpan.FromSeconds(3)));
-        var claim = cache.Acquire("mf-cam");
-        Assert.False(claim.IsCompleted);
-        Assert.True(cache.Acquire("other-cam").IsCompleted);
+        // A dedicated thread keeps this test independent of the shared thread pool,
+        // which other tests can starve for seconds at the start of a run.
+        var probed = false;
+        var probing = new Thread(() => probed = cache.TryGetOrProbe("mf-cam", out _)) { IsBackground = true };
+        probing.Start();
+        Task claim;
+        bool joined;
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(3)));
+            claim = cache.Acquire("mf-cam");
+            Assert.False(claim.IsCompleted);
+            Assert.True(cache.Acquire("other-cam").IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+            joined = probing.Join(TimeSpan.FromSeconds(3));
+        }
 
-        release.Set();
-        await claim.WaitAsync(TimeSpan.FromSeconds(3));
-        await probing.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.True(joined);
+        Assert.True(probed);
+        // TryGetOrProbe completes the claim before it returns.
+        Assert.True(claim.IsCompletedSuccessfully);
     }
 
     [Fact]
