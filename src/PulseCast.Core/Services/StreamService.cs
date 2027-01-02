@@ -341,6 +341,7 @@ public sealed partial class StreamService : IAsyncDisposable
             _sessionStreamKey = config.StreamKey;
             _alsoStreamKey = config.HasAlsoSendTo ? config.AlsoStreamKey : null;
             _activeConfig = CloneConfig(config);
+            _recordingPaths = [];
             ApplyReplayStudioOutputs(config);
             AttachPreviewOutputs();
             _alsoConfig = null;
@@ -1328,7 +1329,7 @@ public sealed partial class StreamService : IAsyncDisposable
         return ex is InvalidOperationException or TimeoutException or IOException;
     }
 
-    private async Task<(Process process, Task<int> exited)> LaunchPublisherAsync(
+    private async Task<(Process process, Task<int> exited)> LaunchPublisherCoreAsync(
         StreamConfig config,
         string resolvedFfmpeg,
         CancellationToken sessionToken)

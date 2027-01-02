@@ -205,6 +205,10 @@ internal sealed class OutputSettings
         config.AlsoSendTo = AlsoSendTo;
         config.AlsoServerUrl = AlsoServerUrl.Trim();
         config.AlsoStreamKey = AlsoStreamKey;
+        config.SrtEncryptionRequired = SrtEncryption.StillRequired(
+            _loaded.SrtEncryptionRequired, _loaded.ServerUrl, config.ServerUrl);
+        config.AlsoSrtEncryptionRequired = SrtEncryption.StillRequired(
+            _loaded.AlsoSrtEncryptionRequired, _loaded.AlsoServerUrl, config.AlsoServerUrl);
         return config;
     }
 }

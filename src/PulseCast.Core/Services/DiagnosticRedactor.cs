@@ -51,6 +51,12 @@ public static class DiagnosticRedactor
                 {
                     result = ReplaceAllOrdinal(result, escaped, Mask);
                 }
+
+                if (secret.Contains("://", StringComparison.Ordinal)) continue;
+                foreach (var part in StreamKeyQuery.SecretParts(secret))
+                {
+                    result = ReplaceAllOrdinal(result, part, Mask);
+                }
             }
 
             result = BearerPattern.Replace(result, "$1" + Mask);

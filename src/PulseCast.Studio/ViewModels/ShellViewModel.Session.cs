@@ -336,7 +336,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             var parts = new List<string>();
             if (OutputSettingsRules.RecordsLocally(Destination, SaveCopy))
             {
-                parts.Add($"Recording file: {System.IO.Path.GetFileName(RecordingPath)}");
+                parts.Add(RecordingSummary());
             }
 
             if (HasAlso) parts.Add(NeedsAlsoDetails ? $"Also sending a vertical version to {AlsoSendTo}." : "Also recording a vertical version to this PC.");
@@ -697,6 +697,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         else text = WithLanes(text);
         if (_notice is not null) text = $"{PlainMessages.Notice(_notice)} {text}";
         Status = DiagnosticRedactor.Redact(text, StreamKey, AlsoStreamKey);
+        RefreshRecordingSummary();
     }
 
     private string Plain(string text)

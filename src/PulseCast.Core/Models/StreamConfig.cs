@@ -100,6 +100,12 @@ public sealed class StreamConfig
     public string HotkeySaveReplay { get; set; } = "F11";
     public string HotkeyTake { get; set; } = "F6";
 
+    /// <summary>Refuse to start without an SRT passphrase in <see cref="ServerUrl"/>.</summary>
+    public bool SrtEncryptionRequired { get; set; }
+
+    /// <summary>Refuse to start without an SRT passphrase in <see cref="AlsoServerUrl"/>.</summary>
+    public bool AlsoSrtEncryptionRequired { get; set; }
+
     public bool HasAlsoSendTo => DualOutput.IsEnabled(AlsoSendTo);
 
     /// <summary>Plain platform label for Basic settings (Twitch, YouTube, Custom, …).</summary>
@@ -122,6 +128,8 @@ public sealed class StreamConfig
         AlsoServerUrl = AlsoServerUrl,
         TlsVerify = TlsVerify,
         TlsCaFilePath = TlsCaFilePath,
+        SrtEncryptionRequired = SrtEncryptionRequired,
+        AlsoSrtEncryptionRequired = AlsoSrtEncryptionRequired,
         ReplayBufferEnabled = ReplayBufferEnabled,
         ReplayBufferSeconds = ReplayBuffer.ClampSeconds(ReplayBufferSeconds),
         VirtualCameraEnabled = VirtualCameraEnabled,
@@ -154,6 +162,8 @@ public sealed class StreamConfig
         AlsoServerUrl = preferences.AlsoServerUrl ?? string.Empty,
         TlsVerify = preferences.TlsVerify,
         TlsCaFilePath = preferences.TlsCaFilePath,
+        SrtEncryptionRequired = preferences.SrtEncryptionRequired,
+        AlsoSrtEncryptionRequired = preferences.AlsoSrtEncryptionRequired,
         StreamKey = string.Empty,
         AlsoStreamKey = string.Empty,
         ReplayBufferEnabled = preferences.ReplayBufferEnabled,

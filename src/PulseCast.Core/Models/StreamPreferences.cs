@@ -26,6 +26,9 @@ public sealed class StreamPreferences
     public string AlsoServerUrl { get; set; } = string.Empty;
     public bool TlsVerify { get; set; } = true;
     public string? TlsCaFilePath { get; set; }
+    /// <summary>The SRT server used a passphrase. The passphrase itself is never stored here.</summary>
+    public bool SrtEncryptionRequired { get; set; }
+    public bool AlsoSrtEncryptionRequired { get; set; }
 
     /// <summary>Milestone 5.3 — off until enabled.</summary>
     public bool ReplayBufferEnabled { get; set; }

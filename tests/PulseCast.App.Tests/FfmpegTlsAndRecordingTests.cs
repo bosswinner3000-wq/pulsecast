@@ -69,7 +69,7 @@ public class FfmpegTlsAndRecordingTests
     }
 
     [Fact]
-    public void BuildArgumentList_LocalRecording_EncodesOnceViaTee_AndOverwritesWithoutPrompt()
+    public void BuildArgumentList_LocalRecording_EncodesOnceViaTee_AndNeverPrompts()
     {
         var config = BaseConfig();
         config.RecordLocally = true;

@@ -24,7 +24,7 @@ Hide the operator form behind a short first-run and a Basic / Advanced settings 
 
 ## Honesty
 - Local recording shares one FFmpeg process with publish (`onfail=abort` on both tee slaves). A recording failure stops publish, and the reverse. Independent record-during-outage is later.
-- `-y` overwrites the chosen MP4. It does not invent a new timestamped file.
+- Changed since 1.5: every launch, reconnects included, writes a new file. See `LocalRecordingPaths.NewFilePath`.
 - `+faststart` rewrites the MP4 when FFmpeg exits cleanly. A killed process can leave an unplayable file.
 - Hardware encode and Dell soak matrices remain PulseCast Dev / evidence owners — build-only pass.
 - The hardware probe timeout is still 12 seconds per encoder. Stop can run during that probe because `_gate` is not held. A successful probe is reused until the process exits, so a GPU that appears later is not seen until restart.

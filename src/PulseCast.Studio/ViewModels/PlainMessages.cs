@@ -84,6 +84,8 @@ internal static class PlainMessages
     {
         switch (text)
         {
+            case SrtEncryption.RequiredMessage:
+                return SrtEncryption.RequiredMessage;
             case "Stream Key must not include leading or trailing whitespace.":
                 return "Remove the spaces at the start or end of your stream key.";
             case "WHIP token must not include leading or trailing whitespace.":

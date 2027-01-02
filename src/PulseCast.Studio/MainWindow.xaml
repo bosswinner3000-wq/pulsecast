@@ -251,7 +251,8 @@
 <ComboBox ItemsSource="{Binding Inputs}" SelectedItem="{Binding Input}" Margin="0,0,0,8" AutomationProperties.Name="Video source" />
 </StackPanel>
 <TextBlock Text="Recording file" Style="{StaticResource FieldLabel}" />
-<TextBox Text="{Binding RecordingPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Recording file" />
+<TextBlock Text="{Binding RecordingHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" />
+<TextBox Text="{Binding RecordingPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Recording file" AutomationProperties.HelpText="{Binding RecordingHint}" />
 <TextBlock Text="Sound devices" Style="{StaticResource SubHeading}" />
 <TextBlock Text="Microphone" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone}" Margin="0,0,0,8" AutomationProperties.Name="Microphone" />

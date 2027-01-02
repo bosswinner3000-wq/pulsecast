@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace PulseCast.App.Services;
 
 /// <summary>
@@ -27,6 +29,36 @@ public static class LocalRecordingPaths
 
         Directory.CreateDirectory(directory);
     }
+
+    /// <summary>
+    /// The file one launch writes. The default name always gets the date and time. A custom
+    /// name is used as is while it is free; after that it gets the date and time too.
+    /// </summary>
+    public static string NewFilePath(string chosen, DateTime now)
+    {
+        if (!IsDefault(chosen) && !IsTaken(chosen))
+        {
+            return chosen;
+        }
+
+        var folder = Path.GetDirectoryName(chosen) ?? string.Empty;
+        var extension = Path.GetExtension(chosen);
+        var stem = Path.GetFileNameWithoutExtension(chosen) + "-"
+                   + now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var candidate = Path.Combine(folder, stem + extension);
+        for (var n = 2; IsTaken(candidate); n++)
+        {
+            candidate = Path.Combine(folder, $"{stem}-{n}{extension}");
+        }
+
+        return candidate;
+    }
+
+    /// <summary>The default path is only a base name; each recording adds the date and time.</summary>
+    public static bool IsDefault(string? path) =>
+        string.Equals(path?.Trim(), DefaultRecordingPath(), StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsTaken(string path) => File.Exists(path) || Directory.Exists(path);
 
     public static string DefaultRecordingPath() =>
         Path.Combine(
