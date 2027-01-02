@@ -522,7 +522,7 @@ internal sealed class PhoneCameraServer : IDisposable
                 _perClient.Remove(clientIp);
             }
 
-            Release(clientIp);
+            _slots.Release();
         }
     }
 

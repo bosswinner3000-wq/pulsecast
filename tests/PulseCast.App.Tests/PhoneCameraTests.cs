@@ -311,6 +311,28 @@ public sealed class PhoneCameraTests : IDisposable
     }
 
     [Fact]
+    public async Task Server_FreesSlotsWhenConnectionsClose()
+    {
+        var cert = new LocalHttpsCertificate(_dir).LoadOrCreate(IPAddress.Loopback);
+        var thumbprint = cert.Thumbprint;
+        using var server = new PhoneCameraServer(IPAddress.Loopback, 0, cert, _ => _router, maxConnections: 2);
+        using var handler = new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = (_, c, _, _) => c?.Thumbprint == thumbprint
+        };
+        using var http = new HttpClient(handler);
+        for (var i = 0; i < PhoneCameraServer.MaxConnectionsPerClient + 4; i++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://127.0.0.1:{server.Port}/");
+            request.Headers.Host = Authority;
+            using var response = await http.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.ConnectionClose);
+            await Task.Delay(20);
+        }
+    }
+
+    [Fact]
     public async Task Server_DropsStalledAndExcessConnections()
     {
         var cert = new LocalHttpsCertificate(_dir).LoadOrCreate(IPAddress.Loopback);
