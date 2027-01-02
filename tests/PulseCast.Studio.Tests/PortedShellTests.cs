@@ -153,6 +153,7 @@ public class PortedShellTests
             Assert.False(c.IsMonitored || c.ReduceNoise || c.ClearerVoice || c.EvenOutVolume);
             Assert.Equal(0, c.Meter);
             Assert.Equal("Sync: Not measured yet", c.SyncStatus);
+            Assert.False(c.HasSyncStatus);
             Assert.Contains("headphones", c.MonitorHelp, StringComparison.OrdinalIgnoreCase);
         });
         Assert.False(vm.Sound.AreFiltersOpen);

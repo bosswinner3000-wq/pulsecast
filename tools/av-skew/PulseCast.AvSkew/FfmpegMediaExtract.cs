@@ -34,10 +34,11 @@ public static class FfmpegMediaExtract
             width,
             height,
             token);
-        // 1 kHz band energy relative to surrounding windows (not absolute broadband RMS).
-        var energyTask = StreamPcmToneRelativeAsync(
+        // Raw 1 kHz band magnitude. first_pts=0 pads audio that starts after the video,
+        // as the rawvideo output does for video, so both series share one origin.
+        var energyTask = StreamPcmToneAsync(
             ffmpegPath,
-            $"-hide_banner -loglevel error -i \"{mediaPath}\" -vn -ac 1 -ar {sampleRate} -f s16le -",
+            $"-hide_banner -loglevel error -i \"{mediaPath}\" -vn -af aresample=async=1:first_pts=0 -ac 1 -ar {sampleRate} -f s16le -",
             sampleRate,
             windowSec,
             token);
@@ -83,7 +84,7 @@ public static class FfmpegMediaExtract
         CancellationToken ct = default)
     {
         var (luma, fps, energy, windowSec) = await ExtractSeriesAsync(ffmpegPath, mediaPath, ct: ct).ConfigureAwait(false);
-        return RecordingAnalyzer.AnalyzeSeries(luma, fps, energy, windowSec, targets, mode: mode);
+        return RecordingAnalyzer.AnalyzeRecording(luma, fps, energy, windowSec, targets, mode: mode);
     }
 
     private static async Task<double[]> StreamGrayMeansAsync(
@@ -141,7 +142,7 @@ public static class FfmpegMediaExtract
         }
     }
 
-    private static async Task<double[]> StreamPcmToneRelativeAsync(
+    private static async Task<double[]> StreamPcmToneAsync(
         string ffmpegPath,
         string args,
         int sampleRate,
@@ -189,7 +190,7 @@ public static class FfmpegMediaExtract
             }
 
             await EnsureFfmpegOkAsync(proc, stderrTask, ct).ConfigureAwait(false);
-            return NormalizeToneAgainstSurround(rawTone, surroundRadius: 8);
+            return rawTone.ToArray();
         }
         finally
         {
@@ -221,34 +222,6 @@ public static class FfmpegMediaExtract
         var real = sPrev - sPrev2 * Math.Cos(omega);
         var imag = sPrev2 * Math.Sin(omega);
         return Math.Sqrt(real * real + imag * imag) / sampleCount;
-    }
-
-    private static double[] NormalizeToneAgainstSurround(IReadOnlyList<double> raw, int surroundRadius)
-    {
-        var relative = new double[raw.Count];
-        surroundRadius = Math.Max(1, surroundRadius);
-        for (var w = 0; w < raw.Count; w++)
-        {
-            var lo = Math.Max(0, w - surroundRadius);
-            var hi = Math.Min(raw.Count - 1, w + surroundRadius);
-            var neighbors = new List<double>(hi - lo);
-            for (var i = lo; i <= hi; i++)
-            {
-                if (i == w)
-                {
-                    continue;
-                }
-
-                neighbors.Add(raw[i]);
-            }
-
-            var baseline = neighbors.Count == 0
-                ? 0.0
-                : neighbors.OrderBy(static v => v).ElementAt(neighbors.Count / 2);
-            relative[w] = baseline <= 1e-9 ? raw[w] : Math.Max(0.0, (raw[w] - baseline) / (baseline + 1e-9));
-        }
-
-        return relative;
     }
 
     private static Process StartFfmpeg(string ffmpegPath, string args)
