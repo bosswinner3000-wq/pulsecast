@@ -427,9 +427,7 @@ internal sealed class SavedLayouts : IDisposable
             if (saved.Kind == PreviewLayerKind.Image && saved.ImagePath is { } imagePath)
             {
                 // A bad picture only affects its own layer.
-                graph.RestoreImage(layer, imagePath.Length == 0
-                    ? new LayerImage(imagePath, null, LayerImage.NotSavedIssue)
-                    : LayerImage.Load(imagePath, graph.ImageBudget(layer)));
+                graph.RestoreImage(layer, imagePath);
             }
 
             if (saved.HiddenByScreenLayout) hidden.Add(layer.Id);

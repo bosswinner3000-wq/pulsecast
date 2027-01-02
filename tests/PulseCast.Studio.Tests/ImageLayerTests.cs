@@ -34,6 +34,13 @@ public class ImageLayerTests
     {
         s.PickImage = () => path;
         s.AddChoices.Single(c => c.Label == "Image").Add.Execute(null);
+        Settle(s);
+    }
+
+    private static void Settle(SourcesViewModel s)
+    {
+        foreach (var l in s.Graph.Layers) Rig.Wait(l.ImageLoad);
+        Rig.Pump();
     }
 
     private static void Layout(FrameworkElement e, double w, double h)
@@ -98,12 +105,14 @@ public class ImageLayerTests
         Rig.Wait(vm.ShutdownAsync());
 
         vm = rig.Open(app: true);
+        Settle(vm.SourcePanel);
         Assert.True(rig.Service.Layers.Layers.Single().HasImage);
         Assert.Equal(0.25f, rig.Service.Layers.Layers[0].X, 2);
         Rig.Wait(vm.ShutdownAsync());
 
         File.Delete(path);
         vm = rig.Open(app: true);
+        Settle(vm.SourcePanel);
         var s = vm.SourcePanel;
         s.Selected = s.Layers[0];
         Assert.Contains("can't show", s.Layers[0].Label);
@@ -115,6 +124,7 @@ public class ImageLayerTests
 
         s.PickImage = () => Png("other.png");
         s.ChooseImage.Execute(null);
+        Settle(s);
         Assert.Equal("other.png", s.Layers[0].Label);
         Assert.False(s.HasLayerNote);
         Assert.Equal(0.25f, rig.Service.Layers.Layers[0].X, 2);
@@ -142,7 +152,10 @@ public class ImageLayerTests
         vm.HideEverything.Execute(null);
         Assert.False(w.Preview.HasFrame);
         idle.UpdateLayout();
+        Assert.Equal(1, idle.IdlePictureCount);
         Assert.DoesNotContain(Render(idle, 160, 90), b => b != 0);
+        s.Remove.Execute(null);
+        Assert.Equal(0, idle.IdlePictureCount);
         w.Close();
     });
 }

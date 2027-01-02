@@ -25,9 +25,10 @@ public sealed class LayerOverlay : FrameworkElement
         ClipToBounds = true;
         DataContextChanged += (_, _) =>
         {
-            if (_sources is not null) _sources.Refreshed -= InvalidateVisual;
+            if (_sources is not null) _sources.Refreshed -= OnRefreshed;
+            _idlePictures.Clear();
             _sources = DataContext as SourcesViewModel;
-            if (_sources is not null) _sources.Refreshed += InvalidateVisual;
+            if (_sources is not null) _sources.Refreshed += OnRefreshed;
             InvalidateVisual();
         };
         Loaded += (_, _) =>
@@ -170,7 +171,21 @@ public sealed class LayerOverlay : FrameworkElement
         }
     }
 
-    private readonly Dictionary<string, (object Key, ImageSource Image)> _idlePictures = [];
+    private readonly Dictionary<string, (LayerPicture Picture, object Key, ImageSource Image)> _idlePictures = [];
+
+    internal int IdlePictureCount => _idlePictures.Count;
+
+    private void OnRefreshed()
+    {
+        if (_idlePictures.Count > 0)
+        {
+            var live = _sources!.Graph.Layers;
+            foreach (var (id, entry) in _idlePictures.ToArray())
+                if (!live.Any(l => l.Id == id && ReferenceEquals(l.Image?.Picture, entry.Picture))) _idlePictures.Remove(id);
+        }
+
+        InvalidateVisual();
+    }
 
     /// <summary>Before any video arrives, a chosen picture is shown in its box. Never used while covered.</summary>
     private ImageSource? IdlePicture(PreviewLayer layer, Rect r)
@@ -182,8 +197,8 @@ public sealed class LayerOverlay : FrameworkElement
         }
 
         int w = (int)Math.Ceiling(r.Width), h = (int)Math.Ceiling(r.Height);
-        var key = (picture, w, h, layer.CropLeft, layer.CropTop, layer.CropRight, layer.CropBottom);
-        if (_idlePictures.TryGetValue(layer.Id, out var cached) && cached.Key.Equals(key)) return cached.Image;
+        var key = (w, h, layer.CropLeft, layer.CropTop, layer.CropRight, layer.CropBottom);
+        if (_idlePictures.TryGetValue(layer.Id, out var cached) && ReferenceEquals(cached.Picture, picture) && cached.Key.Equals(key)) return cached.Image;
 
         var cache = new LayerPictureCache();
         var pixels = cache.GetScaled(picture, w, h, layer.CropLeft, layer.CropTop, layer.CropRight, layer.CropBottom);
@@ -193,8 +208,7 @@ public sealed class LayerOverlay : FrameworkElement
             Buffer.BlockCopy(pixels, y * cache.Width * 4, box, ((top + y) * w + left) * 4, cache.Width * 4);
         var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, box, w * 4);
         bitmap.Freeze();
-        if (_idlePictures.Count > 32) _idlePictures.Clear();
-        _idlePictures[layer.Id] = (key, bitmap);
+        _idlePictures[layer.Id] = (picture, key, bitmap);
         return bitmap;
     }
 

@@ -78,9 +78,8 @@ public sealed class PreviewLayerGraph
     public PreviewLayer AddImage(string path)
     {
         var layer = PreviewLayer.CreateDefault(PreviewLayerKind.Image);
-        var image = LayerImage.Load(path, ImageBudget(null));
-        layer.SetImage(image);
-        FitToImage(layer);
+        var pending = LayerImage.Pending(path);
+        layer.SetImage(pending);
         lock (_gate)
         {
             _layers.Add(layer);
@@ -88,6 +87,7 @@ public sealed class PreviewLayerGraph
         }
 
         RaiseChanged();
+        LoadImage(layer, pending, fit: true);
         return layer;
     }
 
@@ -95,25 +95,53 @@ public sealed class PreviewLayerGraph
     public void SetImage(string id, string path)
     {
         if (!TryGet(id, out var layer) || layer!.Kind != PreviewLayerKind.Image) return;
-        var image = LayerImage.Load(path, ImageBudget(layer));
         var hadImage = layer.Image is not null;
+        var pending = LayerImage.Pending(path);
         layer.ClearSource();
-        layer.SetImage(image);
-        lock (_gate)
-        {
-            if (!hadImage) FitToImage(layer);
-        }
-
+        lock (_gate) layer.SetImage(pending);
+        layer.DropImageCaches();
         RaiseChanged();
+        LoadImage(layer, pending, fit: !hadImage);
     }
 
-    internal void RestoreImage(PreviewLayer layer, LayerImage image)
+    internal void RestoreImage(PreviewLayer layer, string path)
     {
         layer.ClearSource();
-        layer.SetImage(image);
+        if (path.Length == 0)
+        {
+            layer.SetImage(new LayerImage(path, null, LayerImage.NotSavedIssue));
+            return;
+        }
+
+        var pending = LayerImage.Pending(path);
+        layer.SetImage(pending);
+        LoadImage(layer, pending, fit: false);
     }
 
-    internal long ImageBudget(PreviewLayer? except)
+    internal Func<string, long, LayerImage> ImageLoader { get; set; } = LayerImage.Load;
+
+    /// <summary>Files are read off the caller's thread, so a slow drive cannot hold up the window.</summary>
+    private void LoadImage(PreviewLayer layer, LayerImage pending, bool fit)
+    {
+        var start = (layer.Width, layer.Height);
+        var load = ImageLoader;
+        layer.ImageLoad = Task.Run(() =>
+        {
+            var image = load(pending.Path, ImageBudget(layer));
+            lock (_gate)
+            {
+                if (!_layers.Contains(layer) || !ReferenceEquals(layer.Image, pending)) return;
+                if (image.Picture is { } picture && picture.Pixels > ImageBudget(layer))
+                    image = new LayerImage(image.Path, null, LayerImage.LimitIssue);
+                if (fit && start == (layer.Width, layer.Height)) FitToImage(layer, image);
+                layer.SetImage(image);
+            }
+
+            RaiseChanged();
+        });
+    }
+
+    private long ImageBudget(PreviewLayer except)
     {
         lock (_gate)
         {
@@ -121,9 +149,9 @@ public sealed class PreviewLayerGraph
         }
     }
 
-    private static void FitToImage(PreviewLayer layer)
+    private static void FitToImage(PreviewLayer layer, LayerImage image)
     {
-        if (layer.Image?.Picture is not { } picture) return;
+        if (image.Picture is not { } picture) return;
         // Shape on a 16:9 canvas, inside a box a third of the canvas tall or 40% wide.
         var aspect = (double)picture.Width / picture.Height / (16d / 9d);
         var height = Math.Min(1d / 3, 0.4 / aspect);

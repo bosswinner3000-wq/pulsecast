@@ -70,6 +70,11 @@ public sealed class PreviewLayer
 
     public bool HasImage => _image?.Picture is not null;
 
+    public bool IsImageLoading => _image?.IsLoading == true;
+
+    /// <summary>Completes when the latest background load has been applied or dropped.</summary>
+    internal Task ImageLoad { get; set; } = Task.CompletedTask;
+
     internal LayerPictureCache LandscapePicture { get; } = new();
 
     internal LayerPictureCache VerticalPicture { get; } = new();
@@ -79,6 +84,10 @@ public sealed class PreviewLayer
         ImagePath = image.Path;
         DisplayName = LayerImage.NameFor(image.Path);
         _image = image;
+    }
+
+    internal void DropImageCaches()
+    {
         LandscapePicture.Drop();
         VerticalPicture.Drop();
     }

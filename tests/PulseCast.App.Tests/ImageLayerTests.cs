@@ -42,9 +42,38 @@ public class ImageLayerTests : IAsyncLifetime
         return path;
     }
 
+    private static PreviewLayer Loaded(PreviewLayer layer)
+    {
+        Assert.True(layer.ImageLoad.Wait(TimeSpan.FromSeconds(10)));
+        return layer;
+    }
+
+    [Fact]
+    public async Task SlowFile_DoesNotBlock_AndALateResultIsDropped()
+    {
+        using var gate = new ManualResetEventSlim();
+        var slow = Png("slow.png");
+        var fast = Png("fast.png");
+        var g = new PreviewLayerGraph
+        {
+            ImageLoader = (path, budget) => { if (path == slow) gate.Wait(TimeSpan.FromSeconds(10)); return LayerImage.Load(path, budget); }
+        };
+        var layer = g.AddImage(slow);
+        Assert.True(layer.IsImageLoading);
+        Assert.Equal(slow, layer.ImagePath);
+        var late = layer.ImageLoad;
+
+        g.SetImage(layer.Id, fast);
+        Loaded(layer);
+        gate.Set();
+        await late.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(fast, layer.ImagePath);
+        Assert.True(layer.HasImage);
+    }
+
     private static PreviewLayer Fill(PreviewLayerGraph g, string path)
     {
-        var layer = g.AddImage(path);
+        var layer = Loaded(g.AddImage(path));
         g.SetGeometry(layer.Id, 0, 0, 1, 1);
         return layer;
     }
@@ -106,7 +135,7 @@ public class ImageLayerTests : IAsyncLifetime
     public void Image_MovesResizesAndKeepsItsShape()
     {
         var g = new PreviewLayerGraph();
-        var layer = g.AddImage(Solid("sq.png", ImageFormat.Png, 64, 64));
+        var layer = Loaded(g.AddImage(Solid("sq.png", ImageFormat.Png, 64, 64)));
         Assert.Equal(16f / 9f, layer.Height / layer.Width, 2);
 
         g.SetGeometry(layer.Id, 0.5f, 0.5f, 0.25f, 0.25f);
@@ -170,7 +199,7 @@ public class ImageLayerTests : IAsyncLifetime
         Assert.Equal(expected, canvas);
 
         var last = g.Layers[^1];
-        g.SetImage(last.Id, Png());
+        g.SetImage(last.Id, Png()); Loaded(last);
         Assert.True(last.HasImage);
         Assert.Null(last.ImageIssue);
     }
@@ -181,7 +210,9 @@ public class ImageLayerTests : IAsyncLifetime
         _services.Add(service);
         var store = new SavedLayouts(service, new CameraLayoutController(service), Path.Combine(_dir, "layouts.json"),
             () => secrets, TimeSpan.FromMinutes(5));
-        return (service, store, store.Load());
+        var notice = store.Load();
+        foreach (var l in service.Layers.Layers) Loaded(l);
+        return (service, store, notice);
     }
 
     [Fact]

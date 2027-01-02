@@ -5,8 +5,10 @@ using System.Runtime.InteropServices;
 namespace PulseCast.App.Capture;
 
 /// <summary>A picture file chosen for an image layer. <see cref="Picture"/> is null when it could not be loaded.</summary>
-internal sealed record LayerImage(string Path, LayerPicture? Picture, string? Issue)
+internal sealed record LayerImage(string Path, LayerPicture? Picture, string? Issue, bool IsLoading = false)
 {
+    internal static LayerImage Pending(string path) => new(path, null, null, IsLoading: true);
+
     internal const string MissingIssue = "PulseCast can't find this image. It may have been moved or deleted. Choose the image again.";
     internal const string UnreadableIssue = "PulseCast can't open this file as an image. Choose a PNG, JPEG, BMP, GIF, or TIFF file.";
     internal const string TooLargeIssue = "This image is too large. Choose a smaller image.";

@@ -30,6 +30,7 @@ public sealed partial class SourcesViewModel
 
     private static string DescribeImage(PreviewLayer layer) =>
         layer.Image is null ? "This source shows a plain color block. Choose an image to replace it."
+        : layer.IsImageLoading ? "Loading image…"
         : layer.ImageIssue is { } issue ? issue + " Viewers won't see this source until then."
         : string.Empty;
 }
