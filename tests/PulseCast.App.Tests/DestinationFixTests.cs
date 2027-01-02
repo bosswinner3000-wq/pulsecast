@@ -140,6 +140,37 @@ public sealed class DestinationFixTests : IDisposable
     }
 
     [Fact]
+    public void Redact_MasksKeyPartsWhenTheQueryHoldsAnAddress()
+    {
+        Assert.Equal(
+            "name ***",
+            DiagnosticRedactor.Redact("name dummykey", "dummykey?next=https://example.com/x"));
+    }
+
+    [Theory]
+    [InlineData("srt://127.0.0.1:9000/")]
+    [InlineData("srt://127.0.0.1:9000/live")]
+    [InlineData("SRT://127.0.0.1:9000?latency=1")]
+    public void SrtEncryption_FollowsTheServerAcrossPathsAndOutputs(string same)
+    {
+        var settings = new OutputSettings(new StreamPreferences
+        {
+            Destination = OutputDestination.CustomSrt,
+            ServerUrl = Srt,
+            SrtEncryptionRequired = true,
+            AlsoSendTo = OutputDestination.CustomSrt,
+            AlsoServerUrl = same
+        }) { ServerUrl = same };
+
+        Assert.True(settings.BuildConfig().SrtEncryptionRequired);
+        Assert.True(settings.BuildConfig().AlsoSrtEncryptionRequired);
+
+        settings.StopRequiringSrtEncryption(also: true);
+        Assert.False(settings.BuildConfig().SrtEncryptionRequired);
+        Assert.False(settings.BuildConfig().AlsoSrtEncryptionRequired);
+    }
+
+    [Fact]
     public void DiagnosticSummary_MasksAWhipTokenWithAnEscapedApostrophe()
     {
         var config = new StreamConfig

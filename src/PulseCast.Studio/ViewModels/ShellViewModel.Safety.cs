@@ -62,7 +62,7 @@ public sealed partial class ShellViewModel
         if (ShowPreviewAgain is null) return;
         if (_askingToClose && !SessionNeedsAsking) CancelConfirmation();
         if (!Maintenance.CanRollBack && Confirmation.IsOpen && !_askingToClose) CancelConfirmation();
-        RaiseAll(nameof(HideLabel), nameof(CanOfferPreview), nameof(ShowCollapsedStop));
+        RaiseAll(nameof(ShowsAlsoSrtUndoShortcut), nameof(HideLabel), nameof(CanOfferPreview), nameof(ShowCollapsedStop));
         ShowPreviewAgain.RaiseCanExecuteChanged();
     }
 

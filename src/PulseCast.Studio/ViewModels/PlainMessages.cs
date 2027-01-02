@@ -31,7 +31,7 @@ internal static partial class PlainMessages
         {
             var inner = text[AlsoPrefix.Length..];
             var plain = inner == SrtEncryption.RequiredMessage
-                ? "This server used encryption before. Enter its passphrase in Settings under Advanced."
+                ? "This server used encryption before. Enter its passphrase in Settings under Advanced, or choose Stop requiring encryption."
                 : Known(inner);
             return plain is null ? text : "Second destination: " + plain;
         }

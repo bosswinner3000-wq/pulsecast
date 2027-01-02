@@ -350,7 +350,6 @@ public sealed partial class StreamService : IAsyncDisposable
             _resolvedFfmpegPath = resolvedFfmpeg;
             _rtmpRetryCount = 0;
             _alsoRtmpRetryCount = 0;
-            _firstRecordingPath = null;
             ContinuedRecordingPath = null;
             PrepareLanes(config);
             ReportRecorder?.Begin(config.StreamKey, config.AlsoStreamKey, config.ServerUrl, config.AlsoServerUrl);
@@ -1117,12 +1116,8 @@ public sealed partial class StreamService : IAsyncDisposable
                 }
             }
 
-            if (!immediate)
-            {
-                KeepEarlierRecording(config);
-            }
-
-            relaunch = await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+            relaunch = await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken, reconnect: !immediate)
+                .ConfigureAwait(false);
 
             await _gate.WaitAsync().ConfigureAwait(false);
             try

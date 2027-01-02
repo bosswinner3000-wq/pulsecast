@@ -31,6 +31,10 @@ public sealed partial class ShellViewModel
     public bool CanUndoSrtDrop => !NeedsSrtPassphrase && ShowsSrtPassphrase && _settings.CanRequireSrtEncryptionAgain(false);
     public bool CanUndoAlsoSrtDrop => !AlsoNeedsSrtPassphrase && ShowsAlsoSrtPassphrase && _settings.CanRequireSrtEncryptionAgain(true);
 
+    // One Undo on the main panel is enough when both outputs use the same server.
+    public bool ShowsAlsoSrtUndoShortcut => !IsRunning && CanUndoAlsoSrtDrop
+        && !(CanUndoSrtDrop && OutputSettings.SameSrtServer(ServerUrl, AlsoServerUrl));
+
     public RelayCommand UndoSrtDrop => _undoDrop ??= new RelayCommand(() => RestoreSrtEncryption(also: false));
     public RelayCommand UndoAlsoSrtDrop => _undoAlsoDrop ??= new RelayCommand(() => RestoreSrtEncryption(also: true));
     public RelayCommand OpenAlsoPassphrase => _openAlsoPassphrase ??= new RelayCommand(() =>
@@ -110,7 +114,7 @@ public sealed partial class ShellViewModel
 
     private void RaiseSrtFields() => RaiseAll(nameof(ShownServerUrl), nameof(ShownAlsoServerUrl),
         nameof(SrtPassphrase), nameof(AlsoSrtPassphrase), nameof(ShowsSrtPassphrase), nameof(ShowsAlsoSrtPassphrase),
-        nameof(CanEnterSrtPassphrase), nameof(CanEnterAlsoSrtPassphrase), nameof(CanUndoSrtDrop), nameof(CanUndoAlsoSrtDrop));
+        nameof(CanEnterSrtPassphrase), nameof(CanEnterAlsoSrtPassphrase), nameof(CanUndoSrtDrop), nameof(CanUndoAlsoSrtDrop), nameof(ShowsAlsoSrtUndoShortcut));
 
     private string _srtAddresses = string.Empty;
 

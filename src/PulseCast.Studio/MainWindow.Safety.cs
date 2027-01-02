@@ -81,9 +81,11 @@ public partial class MainWindow
 
     private void OnSrtDropClicked(object sender, RoutedEventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Input,
-            () => (sender == SendWithoutEncryptionButton ? UndoSrtDropButton : UndoAlsoSrtDropButton).Focus());
+            () => (sender == SendWithoutEncryptionButton ? UndoSrtDropButton
+                : sender == SendAlsoWithoutEncryptionShortcut ? UndoAlsoSrtDropShortcut : UndoAlsoSrtDropButton).Focus());
 
     private void OnSrtUndoClicked(object sender, RoutedEventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Input,
-            () => (sender == UndoSrtDropButton ? PassphraseBox : AlsoPassphraseBox).Focus());
+            () => (sender == UndoSrtDropButton ? (UIElement)PassphraseBox
+                : sender == UndoAlsoSrtDropShortcut ? OpenAlsoPassphraseButton : AlsoPassphraseBox).Focus());
 }

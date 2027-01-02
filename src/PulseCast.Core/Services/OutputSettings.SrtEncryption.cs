@@ -4,42 +4,48 @@ namespace PulseCast.App.Services;
 
 internal sealed partial class OutputSettings
 {
-    // Servers that need an SRT passphrase in this window. Only the user's choice removes one,
-    // so saving another address, whether or not that save works, cannot drop it.
+    // Servers that need an SRT passphrase on either output in this window. Only the user's
+    // choice removes one, so saving another address, whether or not that save works, cannot drop it.
     private HashSet<string>? _srtEncrypted;
-    private HashSet<string> _alsoSrtEncrypted = new(StringComparer.OrdinalIgnoreCase);
 
-    private static string Server(string? url) => ConfigurationService.SanitizePersistedServerUrl(url);
+    /// <summary>SRT ignores the path, so scheme, host, and port identify the server.</summary>
+    private static string Server(string? url) =>
+        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri)
+            ? $"{uri.Scheme}://{uri.Host}:{uri.Port}"
+            : url?.Trim() ?? string.Empty;
 
-    private HashSet<string> EncryptedServers(bool also)
+    private HashSet<string> EncryptedServers
     {
-        if (_srtEncrypted is null)
+        get
         {
-            _srtEncrypted = new(StringComparer.OrdinalIgnoreCase);
-            if (_loaded.SrtEncryptionRequired) _srtEncrypted.Add(Server(_loaded.ServerUrl));
-            if (_loaded.AlsoSrtEncryptionRequired) _alsoSrtEncrypted.Add(Server(_loaded.AlsoServerUrl));
-        }
+            if (_srtEncrypted is null)
+            {
+                _srtEncrypted = new(StringComparer.OrdinalIgnoreCase);
+                if (_loaded.SrtEncryptionRequired) _srtEncrypted.Add(Server(_loaded.ServerUrl));
+                if (_loaded.AlsoSrtEncryptionRequired) _srtEncrypted.Add(Server(_loaded.AlsoServerUrl));
+            }
 
-        return also ? _alsoSrtEncrypted : _srtEncrypted;
+            return _srtEncrypted;
+        }
     }
 
-    private bool RequiresSrtEncryption(bool also, string? url) =>
-        SrtEncryption.Remember(url, true) && EncryptedServers(also).Contains(Server(url));
+    private bool RequiresSrtEncryption(string? url) =>
+        SrtEncryption.Remember(url, true) && EncryptedServers.Contains(Server(url));
 
     private void ApplySrtEncryption(StreamConfig config)
     {
-        config.SrtEncryptionRequired = RequiresSrtEncryption(false, config.ServerUrl);
-        config.AlsoSrtEncryptionRequired = RequiresSrtEncryption(true, config.AlsoServerUrl);
+        config.SrtEncryptionRequired = RequiresSrtEncryption(config.ServerUrl);
+        config.AlsoSrtEncryptionRequired = RequiresSrtEncryption(config.AlsoServerUrl);
     }
 
     /// <summary>Call when these settings are saved, so this window keeps requiring a passphrase used here.</summary>
     public void RememberSrtEncryption()
     {
-        if (SrtEncryption.HasPassphrase(ServerUrl)) EncryptedServers(false).Add(Server(ServerUrl));
-        if (SrtEncryption.HasPassphrase(AlsoServerUrl)) EncryptedServers(true).Add(Server(AlsoServerUrl));
+        if (SrtEncryption.HasPassphrase(ServerUrl)) EncryptedServers.Add(Server(ServerUrl));
+        if (SrtEncryption.HasPassphrase(AlsoServerUrl)) EncryptedServers.Add(Server(AlsoServerUrl));
     }
 
     /// <summary>The user chose to send to this SRT server without encryption.</summary>
     public void StopRequiringSrtEncryption(bool also) =>
-        EncryptedServers(also).Remove(Server(also ? AlsoServerUrl : ServerUrl));
+        EncryptedServers.Remove(Server(also ? AlsoServerUrl : ServerUrl));
 }

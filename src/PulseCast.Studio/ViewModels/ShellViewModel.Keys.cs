@@ -17,6 +17,7 @@ public sealed partial class ShellViewModel
             _settings.AlsoServerUrl = string.Empty;
         }
 
+        _preferences.SrtEncryptionFor = _settings.SrtEncryptionToSave;
         _preferences.BindKeysToServers(KeyTarget(StreamKeySlot.Primary), KeyTarget(StreamKeySlot.Also));
     }
 

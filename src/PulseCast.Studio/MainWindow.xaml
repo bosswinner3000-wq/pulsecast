@@ -193,8 +193,13 @@
                         </DockPanel>
                         <DockPanel x:Name="DestinationBody" Visibility="{Binding IsDestinationOpen, Converter={StaticResource Show}}">
                             <StackPanel DockPanel.Dock="Bottom">
-                                <Button AutomationProperties.Name="Enter second passphrase" Command="{Binding OpenAlsoPassphrase}" Margin="4,8,4,0" Padding="4"
+                                <Button x:Name="OpenAlsoPassphraseButton" AutomationProperties.Name="Enter second passphrase" Command="{Binding OpenAlsoPassphrase}" Margin="4,8,4,0" Padding="4"
                                         Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}"><TextBlock Text="Enter second passphrase" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+                                <Button x:Name="SendAlsoWithoutEncryptionShortcut" Command="{Binding SendAlsoWithoutEncryption}" Click="OnSrtDropClicked" Margin="4,6,4,0" Padding="4" AutomationProperties.Name="Stop requiring encryption for the second destination" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}"><TextBlock Text="Stop requiring encryption (second destination)" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+                                <DockPanel Margin="4,8,4,0" Visibility="{Binding ShowsAlsoSrtUndoShortcut, Converter={StaticResource Show}}">
+                                    <Button x:Name="UndoAlsoSrtDropShortcut" DockPanel.Dock="Right" Content="Undo" Command="{Binding UndoAlsoSrtDrop}" Click="OnSrtUndoClicked" Margin="6,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Undo and require encryption again for the second destination" />
+                                    <TextBlock Text="Second destination: encryption is no longer required." Style="{StaticResource MutedText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                </DockPanel>
                                 <Button x:Name="GoLiveButton" Content="{Binding GoLiveLabel}" Command="{Binding GoLiveButton}" Margin="4,8,4,4">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource GoLiveButton}">
@@ -248,6 +253,7 @@
                                     <ComboBox x:Name="QualityBox" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" Margin="0,0,0,6" AutomationProperties.Name="Video quality" />
                                     <CheckBox Content="Save a copy on this PC" IsChecked="{Binding SaveCopy}" HorizontalAlignment="Left"
                                               Visibility="{Binding IsStreaming, Converter={StaticResource Show}}" />
+
                                 </StackPanel>
                             </ScrollViewer>
                         </DockPanel>

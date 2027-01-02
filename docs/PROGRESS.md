@@ -62,6 +62,8 @@ Automated tests with simulated capture cover these. Real UI and Dell checks: **N
 - Invalid characters in a recording path are rejected, and a recording folder that can't be created gets a plain message.
 - A Remote hide cancels a "Show preview again" that is still waiting.
 - PulseCast remembers which microphones the mute shortcut muted, so after a restart one muted by hand stays muted.
+- Both destinations share one list of SRT servers that need encryption, and Undo covers that list. The main panel offers "Stop requiring encryption (second destination)" and its Undo beside "Enter second passphrase".
+- Saving a stream key writes the encryption requirement of the server saved with it.
 
 ## Frame processing (PR #30)
 
@@ -195,7 +197,7 @@ The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press 
 
 These address three failures from the Dell pass on `bc987a8`.
 
-- While recovering from a dropped stream, a refused connection (FFmpeg exit code -138) is retried. Up to 12 attempts wait 2, 4, 6, 8, then 10 seconds each, 100 seconds in total. A stream that stays up for 60 seconds gets a fresh set. A server that never accepted the first connection still fails at once. No other timeout changed. With Save a copy on, a reconnect keeps the earlier file and continues in a numbered one beside it, which the status line names.
+- While recovering from a dropped stream, a refused connection (FFmpeg exit code -138) is retried. Up to 12 attempts wait 2, 4, 6, 8, then 10 seconds each, 100 seconds in total. A stream that stays up for 60 seconds gets a fresh set. A server that never accepted the first connection still fails at once. No other timeout changed. With Save a copy on, a reconnect keeps the earlier file and continues in a new timestamped one beside it, which the status line names.
 - A reconnecting second destination gets new vertical pipes. If both destinations drop, each keeps retrying on the shared capture bridge.
 - When a graphics encoder cannot open after the pipes connect, that output relaunches once with `h264_mf`, and the window says so. Network and certificate failures do not trigger this.
 - Local run on a Windows Server 2022 VM: 16 of 16 new engine tests **PASS**, with the 10 and 60 second outages simulated by counting the waits. RTMP tests with the bundled FFmpeg: 8 of 8 **PASS**. A real 60 second outage and the Dell retest: **NOT RUN**.

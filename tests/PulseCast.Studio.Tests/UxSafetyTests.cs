@@ -458,7 +458,7 @@ public class UxSafetyTests
         Click(Buttons(w, "Undo").Single(b => AutomationProperties.GetName(b) == "Undo and require encryption again"));
         Assert.True(vm.NeedsSrtPassphrase);
         Assert.True(ConfigurationService.Load().SrtEncryptionRequired);
-        Click(w.SendWithoutEncryptionButton);
+        vm.ServerUrl = Srt + "?passphrase=" + Passphrase;
         Assert.Contains("Second destination: ", vm.Status);
         Assert.Contains("Settings", vm.Status);
         Close(vm, w);

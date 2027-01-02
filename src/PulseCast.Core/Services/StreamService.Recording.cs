@@ -11,15 +11,15 @@ public sealed partial class StreamService
     public IReadOnlyList<string> RecordingPaths => _recordingPaths;
 
     private async Task<(Process process, Task<int> exited)> LaunchPublisherAsync(
-        StreamConfig config, string resolvedFfmpeg, CancellationToken sessionToken)
-        => await LaunchPublisherCoreAsync(WithNewRecordingFile(config), resolvedFfmpeg, sessionToken)
+        StreamConfig config, string resolvedFfmpeg, CancellationToken sessionToken, bool reconnect = false)
+        => await LaunchPublisherCoreAsync(WithNewRecordingFile(config, reconnect), resolvedFfmpeg, sessionToken)
             .ConfigureAwait(false);
 
     /// <summary>
     /// Every launch, reconnects included, gets a file that does not exist yet. The caller's
     /// config keeps the chosen path, so the saved setting stays the same.
     /// </summary>
-    private StreamConfig WithNewRecordingFile(StreamConfig config)
+    private StreamConfig WithNewRecordingFile(StreamConfig config, bool reconnect)
     {
         if (!(config.RecordLocally || config.IsRecordOnly) || string.IsNullOrWhiteSpace(config.LocalRecordingPath))
         {
@@ -29,10 +29,15 @@ public sealed partial class StreamService
         LocalRecordingPaths.EnsureParentDirectory(config.LocalRecordingPath);
         var launch = CloneConfig(config);
         launch.LocalRecordingPath = LocalRecordingPaths.NewFilePath(config.LocalRecordingPath, DateTime.Now, LastVerticalRecordingPath);
-        if (!_recordingPaths.Contains(launch.LocalRecordingPath, StringComparer.OrdinalIgnoreCase))
+        if (reconnect && _recordingPaths.Any(p =>
+                !string.Equals(p, launch.LocalRecordingPath, StringComparison.OrdinalIgnoreCase)
+                && VerticalRecording.HasContent(p)))
         {
-            _recordingPaths = [.. _recordingPaths, launch.LocalRecordingPath];
+            ContinuedRecordingPath = launch.LocalRecordingPath;
         }
+
+        // A launch that wrote nothing leaves no part behind.
+        _recordingPaths = [.. _recordingPaths.Where(File.Exists), launch.LocalRecordingPath];
 
         return launch;
     }
