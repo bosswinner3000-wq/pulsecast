@@ -21,6 +21,12 @@ internal sealed class SessionHost
     public AdvancedHost Advanced { get; init; } = new();
     public bool SaveLayouts { get; init; }
     public bool OpenGuideOnFirstRun { get; init; }
+
+    /// <summary>Shows the local test destination, test pattern, and certificate switch.</summary>
+    public bool DeveloperOptions { get; init; }
+
+    internal static bool DeveloperOptionsRequested =>
+        Environment.GetEnvironmentVariable("PULSECAST_DEV_OPTIONS") == "1";
 }
 
 public sealed record QualityChoice(int Kbps, string Label)
@@ -78,6 +84,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _settings = new OutputSettings(loaded.Preferences);
         // The bundled FFmpeg ignores a certificate file and no field edits it, so a saved one is dropped.
         _settings.TlsCaFilePath = string.Empty;
+        if (!host.DeveloperOptions) HideDeveloperOptions(loaded.Preferences);
         _bitrateText = _settings.BitrateKbps.ToString(CultureInfo.InvariantCulture);
         _isAdvancedOpen = loaded.Preferences.AdvancedSettingsVisible;
         _rememberKey = loaded.Preferences.SaveKeyForReuse;
@@ -109,8 +116,41 @@ public sealed partial class ShellViewModel : IStreamSessionView
     internal PreviewFrameSlot Preview => IsVerticalPreview ? _service.VerticalPreview : _service.Preview;
     internal Task StopInFlight => _session.StopInFlight;
 
-    public IReadOnlyList<string> Destinations => OutputDestination.All;
-    public IReadOnlyList<string> AlsoDestinations => DualOutput.AlsoSendToChoices;
+    private static readonly string[] UserDestinations = [.. OutputDestination.All.Where(d => d != OutputDestination.LocalTest)];
+    private static readonly string[] UserAlsoDestinations = [.. DualOutput.AlsoSendToChoices.Where(d => d != OutputDestination.LocalTest)];
+
+    public bool ShowDeveloperOptions => _host.DeveloperOptions;
+    public IReadOnlyList<string> Destinations => ShowDeveloperOptions ? OutputDestination.All : UserDestinations;
+    public IReadOnlyList<string> AlsoDestinations => ShowDeveloperOptions ? DualOutput.AlsoSendToChoices : UserAlsoDestinations;
+
+    /// <summary>
+    /// Moves a saved local test destination to a listed one. A custom address or a saved key keeps
+    /// its server under Other platform, so a saved key never goes to a different server.
+    /// </summary>
+    private void HideDeveloperOptions(StreamPreferences loaded)
+    {
+        _settings.TlsVerify = true;
+        if (_settings.Destination == OutputDestination.LocalTest)
+        {
+            var url = _settings.ServerUrl;
+            if (url == OutputDestination.SuggestedServerUrl(OutputDestination.LocalTest) && !loaded.SaveKeyForReuse)
+            {
+                _settings.ChangeDestination(OutputDestination.Twitch);
+            }
+            else
+            {
+                _settings.ChangeDestination(OutputDestination.CustomRtmp);
+                _settings.ServerUrl = url;
+            }
+        }
+
+        if (_settings.AlsoSendTo == OutputDestination.LocalTest)
+        {
+            var url = _settings.AlsoServerUrl;
+            _settings.ChangeAlsoSendTo(OutputDestination.CustomRtmp);
+            _settings.AlsoServerUrl = url;
+        }
+    }
     public IReadOnlyList<string> Inputs { get; } = [ScreenInput, TestInput];
     public IReadOnlyList<string> Encoders { get; private set; } = EncoderLabels.AllSelectable;
     public ObservableCollection<QualityChoice> Qualities { get; } =
@@ -284,8 +324,10 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public bool HasServerUrlHint => OutputSettingsRules.ShowsServerUrlHint(Destination);
     public bool HasAlsoServerUrlHint => OutputSettingsRules.ShowsServerUrlHint(AlsoSendTo);
     public bool HasProtocolNote => OutputSettingsRules.ShowsProtocolNote(Destination);
-    public string ProtocolNote => OutputDestination.NonRtmpReceiverHonesty;
-    public string AlsoNote => VerticalRecording.DescribeChoice(AlsoSendTo, RecordingPath);
+    public string ProtocolNote => PlainMessages.ProtocolNote;
+    public string AlsoNote => VerticalRecording.IsSelected(AlsoSendTo)
+        ? $"Records the vertical version to a new file each time in {VerticalRecording.FolderFor(RecordingPath)}. The file is finished when you stop."
+        : PlainMessages.AlsoNote;
 
     public string Summary
     {
@@ -364,7 +406,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
                 RaiseAll(nameof(SourceLabel), nameof(PreviewMessage));
             }
 
-            _notice = _source is not null || picked.Selection.Outcome == CaptureSelectionOutcome.Canceled ? null : result.Notice;
+            _notice = _source is not null || picked.Selection.Outcome == CaptureSelectionOutcome.Canceled ? null
+                : result.Notice.StartsWith("WGC unsupported", StringComparison.Ordinal) ? "Screen capture is not available on this PC."
+                : result.Notice;
             RefreshReadiness();
         }
         finally
@@ -606,8 +650,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private void RefreshLanes()
     {
         var lanes = _session.DescribeLanes(AlsoSendTo);
-        _primaryLaneStatus = DiagnosticRedactor.Redact(lanes.PrimaryText, StreamKey, AlsoStreamKey);
-        _laneStatus = DiagnosticRedactor.Redact(lanes.AlsoText, StreamKey, AlsoStreamKey);
+        _primaryLaneStatus = DiagnosticRedactor.Redact(PlainMessages.Lane(lanes.PrimaryText), StreamKey, AlsoStreamKey);
+        _laneStatus = DiagnosticRedactor.Redact(PlainMessages.Lane(lanes.AlsoText), StreamKey, AlsoStreamKey);
         RaiseAll(nameof(PrimaryLaneStatus), nameof(LaneStatus));
         if (IsRunning || _service.Lanes.Also?.RecordingNote is not null) UpdateStatus();
     }
@@ -649,9 +693,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private void UpdateStatus()
     {
         var text = Plain(_statusCore);
-        if (_health.Text.Length > 0) text = _health.Text;
+        if (_health.Text.Length > 0) text = PlainMessages.Health(_health.Text);
         else text = WithLanes(text);
-        if (_notice is not null) text = $"{_notice} {text}";
+        if (_notice is not null) text = $"{PlainMessages.Notice(_notice)} {text}";
         Status = DiagnosticRedactor.Redact(text, StreamKey, AlsoStreamKey);
     }
 
@@ -672,7 +716,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         if (_service.Status == StreamStatus.Failed && !text.StartsWith("Failed", StringComparison.Ordinal)
             && _canStart && _editing)
         {
-            return "Could not continue: " + text;
+            return "Could not continue: " + PlainMessages.Describe(text);
         }
 
         return text switch
@@ -682,10 +726,12 @@ public sealed partial class ShellViewModel : IStreamSessionView
             "Also send to: RTMP / RTMPS URL is required." => "Enter the second server address in Settings under Advanced.",
             "Stream Key is required." => "Enter your stream key to go live.",
             "Also send to: Stream Key is required." => "Enter the second stream key in Settings under Advanced.",
+            "Failed" => "Something went wrong. Try again.",
+            _ when text.StartsWith("Failed: ", StringComparison.Ordinal) => "Could not continue: " + PlainMessages.Describe(text[8..]),
             "Stopped" => IsRecordOnly ? "Recording ended." : "Stream ended.",
             // Match the text only: probing capture support on every status update can stall the UI.
             _ when text.StartsWith("WGC unsupported", StringComparison.Ordinal) => "Screen capture is not available on this PC.",
-            _ => text
+            _ => PlainMessages.Describe(text)
         };
     }
 
