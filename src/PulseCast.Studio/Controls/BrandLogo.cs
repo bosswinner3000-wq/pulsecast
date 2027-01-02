@@ -95,5 +95,5 @@ public static class AboutInfo
     public static string CopyrightText { get; } =
         "Copyright © 2026-2027 Colin Letourneau. All rights reserved. " +
         "This covers Colin Letourneau's own PulseCast code. Unauthorized copying is prohibited. " +
-        "Open-source components such as FFmpeg keep their own licenses.";
+        "Third-party components such as FFmpeg keep their own licenses.";
 }

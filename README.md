@@ -45,4 +45,4 @@ The former GitLab project and older GitHub mirrors are historical; do not treat 
 Copyright (c) 2026-2027 Colin Letourneau. All rights reserved.
 
 This covers Colin Letourneau's own PulseCast code. Unauthorized copying is prohibited. See [`LICENSE`](LICENSE).
-Open-source components such as FFmpeg keep their own licenses.
+Third-party components such as FFmpeg keep their own licenses.
