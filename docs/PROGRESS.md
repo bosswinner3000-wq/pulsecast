@@ -43,13 +43,9 @@ Next WPF slice: preview.
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
 
-## Hide everything ends the stream
+## Background replay encoding
 
-Choosing Hide everything (still labeled "Privacy off" in the WinForms window and on Remote) hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
-
-**Default decision:** ending the stream was chosen as the default on Jan 1, 2027, when Colin skipped the question. Colin can change it. Setting `StreamSessionController.EndStreamOnPrivacyOff` to `false` restores the earlier behavior, where the stream keeps running while hidden.
-
-Automated tests with a stub encoder cover hiding first, ending the stream, graceful encoder quit while recording, and hiding during startup. CI results are recorded on the PR. Real recording and Dell hardware check: **NOT RUN**.
+Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## Milestone 6.3
 
@@ -87,6 +83,14 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 - Camera in the app UI and capture-card frames on the Dell — **NOT RUN**
 - Hardware / on-screen / DPI soak — deferred to the batched hardware pass
 - Payments, pricing
+
+## Hide everything ends the stream
+
+Choosing Hide everything (still labeled "Privacy off" in the WinForms window and on Remote) hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
+
+**Default decision:** ending the stream was chosen as the default on Jan 1, 2027, when Colin skipped the question. Colin can change it. Setting `StreamSessionController.EndStreamOnPrivacyOff` to `false` restores the earlier behavior, where the stream keeps running while hidden.
+
+Automated tests with a stub encoder cover hiding first, ending the stream, graceful encoder quit while recording, and hiding during startup. CI results are recorded on the PR. Real recording and Dell hardware check: **NOT RUN**.
 
 ## Leftover saved-key and remote fixes
 
