@@ -390,18 +390,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 // Fill missed slots with what was on screen then, so the frame
                 // composed below lands at its real time and stays in sync with audio.
-                var repeats = _pacer.CatchUpFrames;
-                while (repeats > 0 && IsCurrent(epoch))
+                var burstStart = clock.Elapsed;
+                for (var i = 0; IsCurrent(epoch) && _pacer.ContinueCatchUp(i, clock.Elapsed - burstStart); i++)
                 {
-                    for (var i = 0; i < repeats && IsCurrent(epoch); i++)
+                    if (!await WriteVideoAsync(pipe, latest, epoch, repeated: true, token).ConfigureAwait(false))
                     {
-                        if (!await WriteVideoAsync(pipe, latest, epoch, repeated: true, token).ConfigureAwait(false))
-                        {
-                            return;
-                        }
+                        return;
                     }
-
-                    repeats = _pacer.ExtendCatchUp(clock.Elapsed);
                 }
 
                 if (!IsCurrent(epoch))
@@ -481,10 +476,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 continue;
             }
 
+            var writeStart = clock.Elapsed;
             if (!await WriteVideoAsync(pipe, latest!, epoch, repeated: false, token).ConfigureAwait(false))
             {
                 break;
             }
+
+            _pacer.RecordFreshWrite(clock.Elapsed - writeStart);
 
 
         }
@@ -500,6 +498,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         bool repeated,
         CancellationToken token)
     {
+        var delivered = false;
         try
         {
             ValueTask write;
@@ -515,6 +514,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             }
 
             await write.ConfigureAwait(false);
+            delivered = true;
             _session.Copies.AddPipeWrite(frame.Length);
             _session.Copies.AddPublishedVideo();
             // Publish clock (monotonic), not capture timestamp — static/sparse sources
@@ -543,16 +543,15 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             return false;
         }
 
-        if (repeated)
+        delivered |= await TryWriteVerticalVideoAsync(epoch, token).ConfigureAwait(false);
+        if (delivered && repeated)
         {
             _compositor.Telemetry.RecordRepeatedFrame();
         }
-        else
+        else if (delivered)
         {
             _compositor.Telemetry.RecordFreshFrame();
         }
-
-        await TryWriteVerticalVideoAsync(epoch, token).ConfigureAwait(false);
 
         return true;
     }
@@ -626,13 +625,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
     }
 
-    private async Task TryWriteVerticalVideoAsync(long epoch, CancellationToken token)
+    private async Task<bool> TryWriteVerticalVideoAsync(long epoch, CancellationToken token)
     {
         var verticalPipe = _verticalVideoPipe;
         var portrait = _latestPortrait;
         if (!_publishVertical || verticalPipe is not { IsConnected: true } || portrait is null)
         {
-            return;
+            return false;
         }
 
         try
@@ -642,7 +641,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 if (!IsCurrent(epoch))
                 {
-                    return;
+                    return false;
                 }
 
                 write = verticalPipe.WriteAsync(portrait.AsMemory(), token);
@@ -650,6 +649,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
             await write.ConfigureAwait(false);
             _session.Copies.AddPipeWrite(portrait.Length);
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -658,6 +658,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         catch (IOException)
         {
             // Vertical FFmpeg disconnected — landscape may still be publishing.
+            return false;
         }
     }
 

@@ -17,6 +17,9 @@ public sealed class CaptureFramePacer
     private readonly TimeSpan _period;
     private TimeSpan _next;
     private bool _started;
+    private bool _congested;
+
+    private const double CongestedWriteRatio = 0.75;
 
     public CaptureFramePacer(double framesPerSecond)
         : this(framesPerSecond, DefaultMaxCatchUp)
@@ -82,26 +85,46 @@ public sealed class CaptureFramePacer
     }
 
     /// <summary>
-    /// Moves the claimed slot forward over slots missed while catching up, within what
-    /// is left of the cap, so the next new frame still lands at its real time.
+    /// Decides whether to write the next catch-up frame. Repeats only help while the
+    /// reader takes them faster than real time. When writes themselves are the
+    /// bottleneck, the remaining repeats are given up so new frames keep flowing.
     /// </summary>
-    internal int ExtendCatchUp(TimeSpan now)
+    /// <param name="written">Repeats already written in this burst.</param>
+    /// <param name="spent">Time those repeats took to write.</param>
+    internal bool ContinueCatchUp(int written, TimeSpan spent)
     {
-        var room = MaxCatchUpFrames - CatchUpFrames;
-        if (!_started || room <= 0 || now < _next)
+        if (written >= CatchUpFrames)
         {
-            return 0;
+            return false;
         }
 
-        var extra = (int)Math.Min(room, (now - _next).Ticks / _period.Ticks + 1);
-        CatchUpFrames += extra;
-        _next += TimeSpan.FromTicks(extra * _period.Ticks);
-        return extra;
+        var blocked = written == 0
+            ? _congested
+            : written >= 2 && spent.Ticks >= _period.Ticks * written * CongestedWriteRatio;
+        if (!blocked)
+        {
+            return true;
+        }
+
+        _congested = true;
+        SkippedFrames += CatchUpFrames - written;
+        CatchUpFrames = written;
+        return false;
+    }
+
+    /// <summary>Records how long the write of a new frame took.</summary>
+    internal void RecordFreshWrite(TimeSpan spent)
+    {
+        if (spent.Ticks < _period.Ticks * CongestedWriteRatio)
+        {
+            _congested = false;
+        }
     }
 
     public void Reset()
     {
         _started = false;
+        _congested = false;
         CatchUpFrames = 0;
         SkippedFrames = 0;
     }

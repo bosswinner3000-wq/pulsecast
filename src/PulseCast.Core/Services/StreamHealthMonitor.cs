@@ -80,7 +80,6 @@ public sealed class StreamHealthMonitor
     private readonly object _sync = new();
     private readonly List<WindowSample> _window = new();
     private Func<PacedFrameCounts?>? _pacedFrames;
-    private Action<string>? _diagnostics;
     private readonly double _targetFps;
     private readonly int _warmupSamples;
     private readonly List<StreamHealthEvent> _events = new();
@@ -140,14 +139,6 @@ public sealed class StreamHealthMonitor
         }
     }
 
-    /// <summary>Receives the trigger details of each warning raised.</summary>
-    internal void UseDiagnostics(Action<string> sink)
-    {
-        lock (_sync)
-        {
-            _diagnostics = sink;
-        }
-    }
 
     public StreamHealthObservation Observe(FfmpegProgressSnapshot snapshot)
         => Observe(snapshot, System.Diagnostics.Stopwatch.GetElapsedTime(0));
@@ -362,9 +353,7 @@ public sealed class StreamHealthMonitor
 
         warning = new StreamHealthWarning(kind, plain, action);
         _activeWarning = warning;
-        var at = DateTimeOffset.UtcNow;
-        _events.Add(new StreamHealthEvent(kind, at, plain, action, detail));
-        _diagnostics?.Invoke($"{at:O} {DescribeKind(kind)} {detail}");
+        _events.Add(new StreamHealthEvent(kind, DateTimeOffset.UtcNow, plain, action, detail));
         return true;
     }
 

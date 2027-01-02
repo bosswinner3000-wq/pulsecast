@@ -17,13 +17,13 @@ public class EngineTimingTests
     public async Task Stall_IsFilledWithPreviousFrame_SoNewFrameKeepsItsTime()
     {
         await using var session = new CaptureSession(null, null, null);
-        await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 20);
+        await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 10);
         bridge.BeginAccept();
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         session.VideoQueue.TryEnqueue(Sample(10));
         Assert.Equal(10, await ReadAsync(client));
 
-        await Task.Delay(400); // Eight 50 ms slots.
+        await Task.Delay(800); // Eight 100 ms slots.
         session.VideoQueue.TryEnqueue(Sample(20));
         var repeats = 0;
         while (await ReadAsync(client) == 10)
@@ -34,6 +34,27 @@ public class EngineTimingTests
         Assert.True(repeats >= 6, $"Only {repeats} repeated frames.");
         Assert.True(bridge.Compositor.Telemetry.RepeatedFrames >= 5);
         Assert.True(bridge.Compositor.Telemetry.FreshFrames >= 1);
+    }
+
+    [Fact]
+    public async Task SlowReader_StillGetsMostlyNewFrames()
+    {
+        await using var session = new CaptureSession(null, null, null);
+        await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 50);
+        bridge.BeginAccept();
+        using var client = PipeTestIo.Connect(bridge.VideoPipePath);
+        session.VideoQueue.TryEnqueue(Sample(10));
+
+        var telemetry = bridge.Compositor.Telemetry;
+        for (var i = 0; i < 60; i++)
+        {
+            await ReadAsync(client);
+            await Task.Delay(i == 5 ? 300 : 30); // One stall, then slower than the 20 ms period.
+        }
+
+        Assert.True(
+            telemetry.FreshFrames > telemetry.RepeatedFrames,
+            $"fresh={telemetry.FreshFrames} repeated={telemetry.RepeatedFrames}");
     }
 
     [Fact]
@@ -192,7 +213,6 @@ public class EngineTimingTests
         var telemetry = new PipelineTelemetry();
         var feed = new Feed(new StreamHealthMonitor());
         feed.Monitor.UsePacedFrames(() => feed.Paced);
-        feed.Monitor.UseDiagnostics(telemetry.RecordHealthEvent);
 
         feed.Run(20, fps: 30);
         Assert.Empty(feed.Monitor.Events);
@@ -206,6 +226,7 @@ public class EngineTimingTests
         Assert.Contains("repeated=25", raised.Detail);
         Assert.Contains("window=3s", raised.Detail);
 
+        telemetry.RecordHealthEvent(raised.Detail);
         telemetry.RecordCompose(TimeSpan.FromMilliseconds(1), 1);
         telemetry.RecordRepeatedFrame();
         telemetry.RecordHealthEvent("rtmp://example.test/live/dummy");

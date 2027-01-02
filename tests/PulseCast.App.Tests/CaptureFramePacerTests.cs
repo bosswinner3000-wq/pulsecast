@@ -71,16 +71,52 @@ public class CaptureFramePacerTests
         Assert.Equal(0, pacer.CatchUpFrames);
     }
 
-    [Fact]
-    public void ExtendCatchUp_CoversSlotsMissedDuringCatchUp_WithinCap()
+    [Theory]
+    [InlineData(34)]
+    [InlineData(42)]
+    [InlineData(80)]
+    public void SustainedSlowWrites_KeepMostFramesNew(int writeMs)
     {
-        var pacer = new CaptureFramePacer(10);
-        pacer.DelayUntilEmit(TimeSpan.Zero);
-        pacer.DelayUntilEmit(TimeSpan.FromMilliseconds(400)); // Three missed, slot 400 claimed.
-        Assert.Equal(0, pacer.ExtendCatchUp(TimeSpan.FromMilliseconds(450)));
-        Assert.Equal(2, pacer.ExtendCatchUp(TimeSpan.FromMilliseconds(610)));
-        Assert.Equal(5, pacer.ExtendCatchUp(TimeSpan.FromSeconds(9)));
-        Assert.Equal(0, pacer.ExtendCatchUp(TimeSpan.FromSeconds(9)));
+        var (fresh, repeated) = Simulate(composeMs: 2, writeMs);
+        Assert.True(fresh > repeated * 4, $"fresh={fresh} repeated={repeated}");
+    }
+
+    [Fact]
+    public void SlowCompose_WithFastWrites_KeepsWallClock()
+    {
+        var (fresh, repeated) = Simulate(composeMs: 80, writeMs: 2);
+        Assert.True(repeated > fresh);
+        Assert.InRange(fresh + repeated, 890, 905);
+    }
+
+    private static (int Fresh, int Repeated) Simulate(int composeMs, int writeMs)
+    {
+        var pacer = new CaptureFramePacer(30);
+        var write = TimeSpan.FromMilliseconds(writeMs);
+        var now = TimeSpan.Zero;
+        int fresh = 0, repeated = 0;
+        while (now < TimeSpan.FromSeconds(30))
+        {
+            var wait = pacer.DelayUntilEmit(now);
+            if (wait > TimeSpan.Zero)
+            {
+                now += wait;
+                continue;
+            }
+
+            var start = now;
+            for (var i = 0; pacer.ContinueCatchUp(i, now - start); i++)
+            {
+                now += write;
+                repeated++;
+            }
+
+            now += TimeSpan.FromMilliseconds(composeMs) + write;
+            pacer.RecordFreshWrite(write);
+            fresh++;
+        }
+
+        return (fresh, repeated);
     }
 
     [Fact]
