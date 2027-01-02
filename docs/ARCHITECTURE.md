@@ -41,6 +41,5 @@ Screen capture holds the newest frame (`DeferredFrameReadback`); the pipe bridge
 at most one frame per output slot. The pipeline bridge to FFmpeg remains CPU named
 pipes.
 
-Installed builds carry a pinned LGPL FFmpeg in `ffmpeg\` beside the app. Auto selects NVENC, QSV,
-AMF, then the Windows Media Foundation encoder (`h264_mf`), which also encodes replays. See
-`docs/FFMPEG.md`.
+Auto selects NVENC, QSV, AMF, then the Windows Media Foundation encoder (`h264_mf`), which also
+encodes replays. See `docs/FFMPEG.md`.

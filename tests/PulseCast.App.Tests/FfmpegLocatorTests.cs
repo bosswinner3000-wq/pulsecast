@@ -5,47 +5,6 @@ namespace PulseCast.App.Tests;
 
 public class FfmpegLocatorTests
 {
-    [Theory]
-    [InlineData("valid", true)]
-    [InlineData("tampered", false)]
-    [InlineData("gpl", false)]
-    [InlineData("no-manifest", false)]
-    [InlineData("bad-json", false)]
-    [InlineData("extra-dll", false)]
-    [InlineData("traversal", false)]
-    public void TryResolve_BundleIsVerifiedAndFailsClosed(string variant, bool expected)
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "pulsecast-ffmpeg-" + Guid.NewGuid().ToString("N"));
-        var bundle = Directory.CreateDirectory(Path.Combine(dir, FfmpegLocator.BundleDirectoryName)).FullName;
-        try
-        {
-            // A loose copy must never be used when a bundle is present.
-            File.WriteAllText(Path.Combine(dir, "ffmpeg.exe"), "loose");
-            var exe = Path.Combine(bundle, "ffmpeg.exe");
-            File.WriteAllText(exe, "bundled");
-            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(exe)));
-            var manifest = Path.Combine(bundle, FfmpegLocator.BundleManifestFileName);
-            var license = variant == "gpl" ? "GPL" : "LGPL";
-            var name = variant == "traversal" ? "../ffmpeg.exe" : "ffmpeg.exe";
-            File.WriteAllText(manifest, "{\"license\":\"" + license + "\",\"files\":{\"" + name + "\":\"" + hash + "\"}}");
-            switch (variant)
-            {
-                case "tampered": File.WriteAllText(exe, "changed"); break;
-                case "no-manifest": File.Delete(manifest); break;
-                case "bad-json": File.WriteAllText(manifest, "[]"); break;
-                case "extra-dll": File.WriteAllText(Path.Combine(bundle, "extra.dll"), "x"); break;
-            }
-
-            Assert.Equal(expected, FfmpegLocator.TryResolve("ffmpeg", out var resolved, appBaseDirectory: dir));
-            Assert.Equal(expected ? Path.GetFullPath(exe) : string.Empty, resolved);
-            Assert.Contains("Reinstall PulseCast", FfmpegLocator.DescribeMissing(dir));
-        }
-        finally
-        {
-            try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
-        }
-    }
-
     [Fact]
     public void TryResolve_PrefersConfiguredExistingPath()
     {

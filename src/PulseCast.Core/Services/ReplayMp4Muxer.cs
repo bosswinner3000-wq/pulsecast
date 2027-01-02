@@ -32,9 +32,9 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
             "-f", "image2",
             "-framerate", fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
             "-i", framesPattern,
-            // h264_mf needs even dimensions of at least about 64 pixels.
-            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,pad=max(iw\\,64):max(ih\\,64)",
+            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2" + FfmpegCommandBuilder.MediaFoundationPad,
             "-c:v", EncoderLabels.FallbackFfmpegId,
+            "-profile:v", FfmpegCommandBuilder.MediaFoundationHighProfile,
             // Without an explicit rate h264_mf falls back to a low default.
             "-b:v", "4000k",
             "-pix_fmt", "yuv420p",

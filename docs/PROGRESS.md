@@ -33,12 +33,12 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 ## 6.1 phase 4: LGPL FFmpeg and the Windows encoder
 
-Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. `scripts/Build-Installer.ps1` bundles a pinned, hash-verified BtbN LGPL build with license notices, and the app verifies it at lookup. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
+Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. FFmpeg is not bundled yet. A minimal LGPL build made in CI follows separately. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
 
 - Windows N and KN editions need the Media Feature Pack for `h264_mf`. Without it there is no fallback encoder and replay saving fails.
 - On busy synthetic content `h264_mf` produced more than a 500 kbps request. Real screen content: **NEEDS CONFIRMATION**.
-- Open for Colin: confirming the binary source, providing corresponding source, dependency notices, and patent review.
-- Encoder, FFmpeg, replay, and stream tests on a Windows Server 2022 cloud VM: 261 passed, 1 failed (the known `CON.mp4` case). Install, bundle check, launch, and uninstall: **PASS**.
+- Open for Colin: storage for the custom build and its sources, and patent review.
+- CI results are recorded on PR #43.
 - Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
 
 ## Camera mode probe fix
@@ -47,12 +47,12 @@ The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was foun
 
 ## Milestone 6.1
 
-Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. Phase 4 adds FFmpeg (see above).
+Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg is not included yet.
 
 Phase 3 adds quiet updates from GitHub Releases. They download in the background and apply when the app closes while idle, or on the next launch if it was closed during a session. `scripts/Test-Installer.ps1 -UpdateFeed` passed on a Windows Server 2022 cloud VM (0.6.1 to 0.6.2 from a local feed; settings and a dummy saved key survived). Updating from a real GitHub release: **NOT RUN** (no release is published). Dell check: **NOT RUN**.
 
 ### Exact next step
-- 6.1 phase 5 (local crash and performance reports). For phase 4, Colin confirms the open FFmpeg decisions in `docs/FFMPEG.md`.
+- 6.1 phase 5 (local crash and performance reports). Phase 4 continues with a minimal LGPL FFmpeg build.
 
 ## Live camera capture (PR #22)
 

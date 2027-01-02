@@ -31,7 +31,7 @@ public static class FfmpegCommandBuilder
 
         if (config.InputKind == CaptureInputKind.WindowsCapture)
         {
-            AppendCaptureInputs(args, config);
+            AppendCaptureInputs(args, config, IsMediaFoundation(encoder));
         }
         else
         {
@@ -53,6 +53,13 @@ public static class FfmpegCommandBuilder
         args.Add("1:a:0");
         args.Add("-c:v");
         args.Add(encoder);
+
+        if (IsMediaFoundation(encoder) && protocol != OutputProtocol.Whip)
+        {
+            // h264_mf defaults to Baseline. WHIP keeps that default for WebRTC compatibility.
+            args.Add("-profile:v");
+            args.Add(MediaFoundationHighProfile);
+        }
 
         if (protocol == OutputProtocol.Whip)
         {
@@ -176,6 +183,15 @@ public static class FfmpegCommandBuilder
     /// <summary>RTMP/RTMPS tee helper used by existing 1.5 tests.</summary>
     internal static string BuildRecordingTeeSpec(StreamConfig config, string destination)
         => BuildRecordingTeeSpec(config, destination, OutputProtocol.Rtmp);
+
+    // h264_mf accepts only the numeric profile id.
+    internal const string MediaFoundationHighProfile = "100";
+
+    // h264_mf rejects very small frames.
+    internal const string MediaFoundationPad = @",pad=max(iw\,64):max(ih\,64)";
+
+    private static bool IsMediaFoundation(string encoder)
+        => encoder.Equals(EncoderLabels.FallbackFfmpegId, StringComparison.OrdinalIgnoreCase);
 
     internal static string ResolveEncoder(StreamConfig config)
     {
@@ -393,7 +409,7 @@ public static class FfmpegCommandBuilder
         return builder.ToString();
     }
 
-    private static void AppendCaptureInputs(List<string> args, StreamConfig config)
+    private static void AppendCaptureInputs(List<string> args, StreamConfig config, bool mediaFoundation)
     {
         if (string.IsNullOrWhiteSpace(config.CaptureVideoPipePath) ||
             string.IsNullOrWhiteSpace(config.CaptureAudioPipePath))
@@ -439,7 +455,9 @@ public static class FfmpegCommandBuilder
 
         // Ensure even yuv420p geometry and light async resample for drift.
         args.Add("-vf");
-        args.Add("scale=trunc(iw/2)*2:trunc(ih/2)*2");
+        args.Add(mediaFoundation && (width < 64 || height < 64)
+            ? "scale=trunc(iw/2)*2:trunc(ih/2)*2" + MediaFoundationPad
+            : "scale=trunc(iw/2)*2:trunc(ih/2)*2");
         args.Add("-af");
         args.Add("aresample=async=1:first_pts=0");
     }

@@ -1,7 +1,6 @@
 name: PulseCast Installer
 
 # Builds and smoke-tests an unsigned installer. It never creates a GitHub release.
-
 on:
   workflow_dispatch:
     inputs:
@@ -16,8 +15,6 @@ on:
       - .github/workflows/windows-installer.yml
       - scripts/Build-Installer.ps1
       - scripts/Test-Installer.ps1
-      - scripts/Add-FfmpegBundle.ps1
-      - scripts/ffmpeg-bundle.json
       - src/PulseCast.App/Program.cs
       - src/PulseCast.App/PulseCast.App.csproj
       - src/PulseCast.Core/PulseCast.Core.csproj
@@ -47,10 +44,8 @@ jobs:
       - name: Test install, launch, update, and uninstall
         shell: pwsh
         run: ./scripts/Test-Installer.ps1 -Setup artifacts/installer/releases/PulseCastApp-win-Setup.exe -UpdateFeed artifacts/installer-next/releases
-      # The installer contains FFmpeg and may only be distributed with its source archives,
-      # so this test workflow uploads checksums only.
       - uses: actions/upload-artifact@v4
         with:
-          name: PulseCast-installer-checksums
-          path: artifacts/installer/releases/SHA256SUMS.txt
+          name: PulseCast-installer-win-x64
+          path: artifacts/installer/releases
           if-no-files-found: error

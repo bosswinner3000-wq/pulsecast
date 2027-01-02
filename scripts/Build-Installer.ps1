@@ -40,9 +40,6 @@ try {
     dotnet publish $project -c Release -r win-x64 --self-contained true "-p:Version=$Version" -o $publish
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
-    # Pinned LGPL FFmpeg inside the package, so updates replace it with the app.
-    & (Join-Path $PSScriptRoot 'Add-FfmpegBundle.ps1') -OutputDirectory (Join-Path $publish 'ffmpeg')
-
     # Tells AppDataPaths to keep settings outside the install folder.
     Set-Content -Path (Join-Path $publish 'pulsecast.installed') -Value $Version -Encoding ascii
 

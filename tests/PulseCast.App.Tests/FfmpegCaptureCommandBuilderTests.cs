@@ -40,6 +40,13 @@ public class FfmpegCaptureCommandBuilderTests
         Assert.DoesNotContain(args, a => a.Contains("testsrc2", StringComparison.Ordinal));
         Assert.DoesNotContain("-shortest", args);
         Assert.Contains("48000", args);
+
+        config.CaptureHeight = 30;
+        Assert.Contains(@"scale=trunc(iw/2)*2:trunc(ih/2)*2,pad=max(iw\,64):max(ih\,64)", FfmpegCommandBuilder.BuildArgumentList(config));
+        config.Encoder = "NVENC";
+        var hardware = FfmpegCommandBuilder.BuildArgumentList(config);
+        Assert.Contains("scale=trunc(iw/2)*2:trunc(ih/2)*2", hardware);
+        Assert.DoesNotContain("-profile:v", hardware);
     }
 
     [Fact]
