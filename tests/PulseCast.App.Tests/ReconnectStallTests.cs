@@ -131,9 +131,14 @@ public sealed class ReconnectStallTests : IDisposable
         Drain(healthy.Audio!, _ => { });
 
         await WaitFor(() => _launches.Count(l => l.Vertical == stallVertical) == 2, () => $"{service.Lanes.Primary.Status} {service.Lanes.Primary.LastFailure} / {service.Lanes.Also!.Status} {service.Lanes.Also.LastFailure} / {string.Join(",", _launches.Select(l => l.Vertical))} / {Interlocked.Read(ref received)}");
-        var again = _launches.Last();
-        if (again.Video is not null) Drain(again.Video, _ => { });
-        if (again.Audio is not null) Drain(again.Audio, _ => { });
+        var again = _launches.Where(l => l.Vertical == stallVertical).ElementAt(1);
+        Assert.NotNull(again.Video);
+        Assert.NotNull(again.Audio);
+        long recovered = 0;
+        Drain(again.Video, n => Interlocked.Add(ref recovered, n));
+        Drain(again.Audio, _ => { });
+        var frameBytes = (stallVertical ? service.Vertical.Width * service.Vertical.Height : W * H) * 4;
+        await WaitFor(() => Interlocked.Read(ref recovered) >= frameBytes, () => "The replacement output got no video frame.");
 
         var seen = Interlocked.Read(ref received);
         await WaitFor(() => Interlocked.Read(ref received) > seen);
@@ -157,16 +162,9 @@ public sealed class ReconnectStallTests : IDisposable
         var args = info.ArgumentList.ToList();
         var pipes = args.Where(a => a.StartsWith(@"\\.\pipe\", StringComparison.Ordinal)).ToArray();
         var vertical = pipes[0].Contains("pulsecast-vv-");
-        Stream? video = null, audio = null;
-        try
-        {
-            video = PipeTestIo.Connect(pipes[0], 1000);
-            if (!(fallback && _launches.IsEmpty)) audio = PipeTestIo.Connect(pipes[1], 1000);
-        }
-        catch (TimeoutException) when (vertical && !_launches.IsEmpty)
-        {
-            // Reconnecting the second output on new pipes arrives with #79.
-        }
+        var video = PipeTestIo.Connect(pipes[0], 2000);
+        // Only the simulated encoder failure leaves audio unopened.
+        var audio = fallback && _launches.IsEmpty ? null : PipeTestIo.Connect(pipes[1], 2000);
 
         info.ArgumentList.Clear();
         info.FileName = "ping.exe";
@@ -175,7 +173,7 @@ public sealed class ReconnectStallTests : IDisposable
         var launch = new Launch(process, video, audio, vertical);
         process.Exited += (_, _) =>
         {
-            if (video is not null) PipeTestIo.Close(video);
+            PipeTestIo.Close(video);
             if (audio is not null) PipeTestIo.Close(audio);
         };
         _launches.Enqueue(launch);
