@@ -504,7 +504,7 @@ public class StreamSessionControllerTests : IAsyncLifetime
 
     internal sealed class HeldProbe : IProcessOutputRunner
     {
-        private readonly FakeFfmpegProbeRunner _inner = new(["libx264"]);
+        private readonly FakeFfmpegProbeRunner _inner = new(["h264_mf"]);
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
