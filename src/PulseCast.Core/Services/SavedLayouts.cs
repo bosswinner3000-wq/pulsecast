@@ -460,10 +460,18 @@ internal sealed class SavedLayouts : IDisposable
             if (string.IsNullOrWhiteSpace(preferred)) preferred = null;
         }
 
+        // Keep the layer's mode so it survives an unplug and replug.
+        if (preferred is not null && !modes.ContainsKey(preferred)
+            && file.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub && l.DeviceId == preferred)?.Mode is { } layerMode
+            && !string.IsNullOrWhiteSpace(layerMode))
+        {
+            modes[preferred] = layerMode;
+        }
+
         _service.Layouts.ImportState(new LayoutSession.State(file.Layout, preferred, file.CameraOff, modes, placements, hidden));
         foreach (var layer in graph.Layers.Where(l => l.IsBoundToDevice)) _missing.Remove(layer.Id);
-        if (file.CameraOff) file.CameraId = null;
-        _cameras.RestoreCameraChoice(string.IsNullOrWhiteSpace(file.CameraId) ? null : file.CameraId, file.PhoneOff);
+        var chosen = file.CameraOff ? null : string.IsNullOrWhiteSpace(file.CameraId) ? preferred : file.CameraId;
+        _cameras.RestoreCameraChoice(chosen, file.PhoneOff);
         graph.NotifyMutated();
     }
 

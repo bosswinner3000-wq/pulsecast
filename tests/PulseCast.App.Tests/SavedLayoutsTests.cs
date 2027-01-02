@@ -155,6 +155,73 @@ public class SavedLayoutsTests : IAsyncLifetime
         Assert.Equal("cam-b", Picked(third, none));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void RestoredCamera_UnpluggedMidSession_IsNotReplaced(bool explicitPick, bool presentAtStart)
+    {
+        var first = Launch(Only(Device("cam-b")));
+        first.Service.Layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        if (explicitPick) first.Cameras.ApplyCamera("cam-b", null);
+        first.Store.Dispose();
+
+        var devices = Only(Device("cam-a"));
+        if (presentAtStart) devices.Add(Device("cam-b"));
+        var second = Launch(devices);
+        var layer = second.Service.Layers.Layers[0];
+        CameraDeviceItem? shown = null;
+        string? Refresh()
+        {
+            second.Hub.Refresh();
+            var list = second.Cameras.ListDevices(shown);
+            shown = list.Items[list.SelectedIndex];
+            return shown.Id;
+        }
+
+        Refresh();
+        devices.Add(Device("cam-b"));
+        Assert.Equal("cam-b", Refresh());
+        Assert.Equal("cam-b", layer.BoundDeviceId);
+
+        devices.Remove("cam-b");
+        Assert.Null(Refresh());
+        Assert.False(layer.IsBoundToDevice);
+        second.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        Assert.False(layer.IsBoundToDevice);
+
+        devices.Add(Device("cam-b"));
+        Assert.Equal("cam-b", Refresh());
+        Assert.Equal("cam-b", layer.BoundDeviceId);
+
+        devices.Remove("cam-b");
+        Refresh();
+        second.Store.Dispose();
+
+        var third = Launch(Only(Device("cam-a"), Device("cam-b")));
+        Assert.Equal("cam-b", third.Service.Layers.Layers[0].BoundDeviceId);
+        Assert.Equal("cam-b", Picked(third));
+
+        third.Cameras.ApplyCamera("cam-a", null);
+        third.Hub.Refresh();
+        Assert.Equal("cam-a", third.Service.Layers.Layers[0].BoundDeviceId);
+        Assert.Equal("cam-a", Picked(third));
+    }
+
+    [Fact]
+    public void PickingPhone_KeepsRestoredWebcam()
+    {
+        var first = Launch(Only(Device("cam-b")));
+        first.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        first.Store.Dispose();
+
+        var second = Launch(Only(Device("cam-a"), Device("cam-b"), Device("phone", CameraDeviceKind.Phone)));
+        second.Cameras.ApplyCamera("phone", null);
+        Assert.Equal("cam-b", second.Service.Layers.Layers[0].BoundDeviceId);
+        Assert.Equal("phone", Picked(second));
+    }
+
     [Fact]
     public void MissingPhone_IsNotReplaced_UntilUserChooses()
     {
