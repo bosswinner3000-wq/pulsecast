@@ -18,6 +18,9 @@ Open real webcam / capture-card frames through an asynchronous Media Foundation 
 - Each `MFEnumDeviceSources` activate pointer is released, including unprocessed slots after a mid-enumeration failure
 - Exact mode identity (`IdentityKey`) so 30000/1001 and 30/1 stay distinct
 - Probe failures surface mapped Windows privacy / in-use messages; an empty mode list on refresh does not close a live source
+- Lazy/cached mode probing on a worker; active cameras are never reopened just to list modes
+- Privacy off releases the live camera so its indicator light turns off
+- DeviceInformation fallback IDs stay non-MF; only MF symbolic links are opened or probed
 
 ## Honesty / deferrals
 - Live Dell webcam / capture-card test — **NOT RUN** (needs Colin's confirmation)

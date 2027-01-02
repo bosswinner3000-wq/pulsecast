@@ -208,8 +208,51 @@ public class MediaFoundationCameraTests
     [InlineData(unchecked((int)0x80070002), "not found")]
     [InlineData(unchecked((int)0x80070490), "not found")]
     [InlineData(unchecked((int)0xC00D36E6), "not found")]
+    [InlineData(unchecked((int)0xC00D3704), "not found")]
+    [InlineData(unchecked((int)0xC00D3EA2), "not found")]
+    [InlineData(unchecked((int)0xC00D3EA3), "not found")]
     public void CaptureError_MapsCommonHResultsToPlainNextSteps(int hresult, string expected)
     {
         Assert.Contains(expected, CameraCaptureError.UserMessage(hresult), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Bgra32Copy_UsesASingleBlockCopyWhenStrideMatchesRowBytes()
+    {
+        var source = new byte[]
+        {
+            1, 2, 3, 0, 4, 5, 6, 0,
+            7, 8, 9, 0, 10, 11, 12, 0
+        };
+        var pin = GCHandle.Alloc(source, GCHandleType.Pinned);
+        try
+        {
+            var frame = MediaFoundationFrameConverter.CopyBgra32(
+                pin.AddrOfPinnedObject(), source.Length, stride: 8, width: 2, height: 2);
+
+            Assert.Equal(new byte[]
+            {
+                1, 2, 3, 255, 4, 5, 6, 255,
+                7, 8, 9, 255, 10, 11, 12, 255
+            }, frame);
+        }
+        finally
+        {
+            pin.Free();
+        }
+    }
+
+    [Fact]
+    public void MediaFoundationRuntime_PairsStartupWithShutdown()
+    {
+        var refCount = typeof(MediaFoundationRuntime).GetField(
+            "_refCount",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var before = (int)refCount.GetValue(null)!;
+
+        MediaFoundationRuntime.AddRef();
+        Assert.Equal(before + 1, (int)refCount.GetValue(null)!);
+        MediaFoundationRuntime.Release();
+        Assert.Equal(before, (int)refCount.GetValue(null)!);
     }
 }

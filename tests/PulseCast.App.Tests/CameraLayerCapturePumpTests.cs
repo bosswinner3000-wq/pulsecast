@@ -106,13 +106,12 @@ public class CameraLayerCapturePumpTests
         Assert.True(await WaitUntilAsync(() => camera.TryCopySource(out _, out _, out _)));
 
         privacy.PrivacyOff();
-        camera.ClearSource();
-        var deadline = DateTime.UtcNow.AddMilliseconds(250);
-        while (DateTime.UtcNow < deadline)
-        {
-            Assert.False(camera.TryCopySource(out _, out _, out _));
-            await Task.Delay(20);
-        }
+        var source = factory.Opened.Single();
+        Assert.True(await WaitUntilAsync(() => !camera.HasLiveCapture && source.IsClosed));
+        Assert.DoesNotContain("disconnected", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        await Task.Delay(150);
+        Assert.False(camera.HasLiveCapture);
+        Assert.True(source.IsClosed);
     }
 
     [Fact(Timeout = 15000)]
@@ -684,7 +683,11 @@ public class CameraLayerCapturePumpTests
             return Task.CompletedTask;
         }
 
-        public void HoldFailureHResult() => _failureGate.Reset();
+        public void HoldFailureHResult()
+        {
+            _failureRead.Reset();
+            _failureGate.Reset();
+        }
 
         public bool WaitForFailureHResultRead(TimeSpan timeout) => _failureRead.Wait(timeout);
 

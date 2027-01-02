@@ -155,6 +155,12 @@ public sealed class WindowsCameraCaptureSourceFactory : ICameraCaptureSourceFact
             return null;
         }
 
+        if (!device.IsMediaFoundationSymbolicLink)
+        {
+            throw new InvalidOperationException(
+                "This camera was listed without a Media Foundation symbolic link. Refresh the camera list after Media Foundation is available, then choose it again.");
+        }
+
         try
         {
             return new WindowsMediaFoundationCameraSource(device, mode);

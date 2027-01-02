@@ -23,5 +23,7 @@ Milestone 5.5 polishes first-run, session copy, and the Remote/phone pages. Stre
 `pulsecast.json`. Optional Save key for reuse (off by default) stores keys only as Windows DPAPI
 CurrentUser ciphertext beside the preferences file.
 Live camera capture (PR #22, in progress) opens Windows Media Foundation BGRA frames through an
-asynchronous source reader. CI keeps `PULSECAST_CAMERA_BACKEND=sim`. The pipeline bridge to FFmpeg
-remains CPU named pipes.
+asynchronous source reader. Device listing stays on the MF symbolic-link path; mode probing is
+lazy/cached on a worker and skips cameras that are already capturing. Privacy off releases the
+camera. CI keeps `PULSECAST_CAMERA_BACKEND=sim`. The pipeline bridge to FFmpeg remains CPU named
+pipes.

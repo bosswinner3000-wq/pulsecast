@@ -52,6 +52,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _running = true;
         _retryFailed = true;
+        _privacy.PrivacyOffRequested += OnPrivacyOffRequested;
         _layers.Changed += OnGraphChanged;
         _hub.Changed += OnHubChanged;
         await SyncAsync().ConfigureAwait(false);
@@ -71,6 +72,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                 }
 
                 _running = false;
+                _privacy.PrivacyOffRequested -= OnPrivacyOffRequested;
                 _layers.Changed -= OnGraphChanged;
                 _hub.Changed -= OnHubChanged;
                 closing = _open.Values.ToList();
@@ -137,6 +139,17 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         _ = SyncAsync();
     }
 
+    private void OnPrivacyOffRequested()
+    {
+        if (!_running)
+        {
+            return;
+        }
+
+        // Privacy off must release the camera so its indicator light turns off.
+        _ = SyncAsync();
+    }
+
     private async Task SyncAsync()
     {
         await _sync.WaitAsync().ConfigureAwait(false);
@@ -168,9 +181,19 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
         var wanted = new Dictionary<string, (PreviewLayer Layer, CameraDeviceInfo Device, CameraCaptureMode Mode)>(
             StringComparer.Ordinal);
+        // Privacy off keeps the layer bound but releases every live camera source.
+        if (_privacy.IsPrivacyOff)
+        {
+            foreach (var open in openSnapshot.Values)
+            {
+                open.Layer.ClearSource();
+            }
+        }
+
         foreach (var layer in _layers.SnapshotVisible())
         {
-            if (CameraLayerBinder.KindForLayer(layer.Kind) is null
+            if (_privacy.IsPrivacyOff
+                || CameraLayerBinder.KindForLayer(layer.Kind) is null
                 || string.IsNullOrWhiteSpace(layer.BoundDeviceId))
             {
                 continue;
@@ -360,7 +383,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         Task? existingTeardown = null;
         lock (_gate)
         {
-            if (_running && !open.Closed && !source.IsClosed)
+            if (_running && !open.Closed && !source.IsClosed && !_privacy.IsPrivacyOff)
             {
                 if (_open.TryGetValue(layer.Id, out var existing) && !ReferenceEquals(existing, open))
                 {
@@ -369,6 +392,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                 }
 
                 _open[layer.Id] = open;
+                _hub.SetCaptureDeviceActive(open.DeviceId, true);
                 keep = true;
             }
             else if (open.TeardownTask is not null)
@@ -547,6 +571,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         try { await open.Source.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         open.Queue.Dispose();
         try { open.Cts.Dispose(); } catch { /* ignore */ }
+        _hub.SetCaptureDeviceActive(open.DeviceId, false);
         if (!open.PreserveCaptureIssue)
         {
             open.Layer.ClearSource();

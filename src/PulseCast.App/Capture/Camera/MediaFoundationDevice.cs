@@ -12,22 +12,30 @@ internal static class MediaFoundationDevice
             throw new ArgumentException("A Media Foundation camera symbolic link is required.", nameof(symbolicLink));
         }
 
-        MediaFoundationRuntime.EnsureStarted();
-        MediaFoundationInterop.Check(MediaFoundationInterop.MFCreateAttributes(out var attributes, 2));
+        MediaFoundationRuntime.AddRef();
         try
         {
-            MediaFoundationInterop.Check(attributes.SetGUID(
-                MediaFoundationInterop.SourceType,
-                MediaFoundationInterop.SourceTypeVideoCapture));
-            MediaFoundationInterop.Check(attributes.SetString(
-                MediaFoundationInterop.VideoCaptureSymbolicLink,
-                symbolicLink));
-            MediaFoundationInterop.Check(MediaFoundationInterop.MFCreateDeviceSource(attributes, out var source));
-            return source;
+            MediaFoundationInterop.Check(MediaFoundationInterop.MFCreateAttributes(out var attributes, 2));
+            try
+            {
+                MediaFoundationInterop.Check(attributes.SetGUID(
+                    MediaFoundationInterop.SourceType,
+                    MediaFoundationInterop.SourceTypeVideoCapture));
+                MediaFoundationInterop.Check(attributes.SetString(
+                    MediaFoundationInterop.VideoCaptureSymbolicLink,
+                    symbolicLink));
+                MediaFoundationInterop.Check(MediaFoundationInterop.MFCreateDeviceSource(attributes, out var source));
+                return source;
+            }
+            finally
+            {
+                MediaFoundationInterop.Release(ref attributes);
+            }
         }
-        finally
+        catch
         {
-            MediaFoundationInterop.Release(ref attributes);
+            MediaFoundationRuntime.Release();
+            throw;
         }
     }
 
@@ -93,12 +101,14 @@ internal static class MediaFoundationDevice
 
     public static void Shutdown(ref IMFMediaSource? source)
     {
-        if (source is not null)
+        if (source is null)
         {
-            try { source.Shutdown(); } catch { /* Device teardown is best-effort after disconnect. */ }
+            return;
         }
 
+        try { source.Shutdown(); } catch { /* Device teardown is best-effort after disconnect. */ }
         MediaFoundationInterop.Release(ref source);
+        MediaFoundationRuntime.Release();
     }
 
     internal static bool TryMatchMode(IMFMediaType type, CameraCaptureMode mode) =>

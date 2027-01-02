@@ -7,8 +7,8 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
     private readonly object _callbackGate = new();
     private readonly SemaphoreSlim _stopGate = new(1, 1);
     private readonly CaptureMonotonicClock _clock = new();
-    private readonly TaskCompletionSource _flushed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly SourceReaderCallback _callback;
+    private TaskCompletionSource _flushed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IMFMediaSource? _mediaSource;
     private IMFSourceReader? _reader;
     private BoundedSampleQueue<VideoFrameSample>? _sink;
@@ -22,6 +22,7 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
     private int _stopping;
     private int _started;
     private int _failureHResult;
+    private int _callbacksInFlight;
     private bool _disposed;
 
     public WindowsMediaFoundationCameraSource(CameraDeviceInfo device, CameraCaptureMode mode)
@@ -125,16 +126,25 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
             var reader = _reader;
             if (reader is not null)
             {
+                var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref _flushed, flushed);
                 try
                 {
                     if (reader.Flush(MediaFoundationInterop.FirstVideoStream) >= 0)
                     {
-                        await Task.WhenAny(_flushed.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+                        await Task.WhenAny(flushed.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
                     }
                 }
                 catch
                 {
                     // A disconnected device can reject Flush; Shutdown is still required.
+                }
+
+                // Do not release the reader while an OnReadSample callback still holds it.
+                var drainDeadline = DateTime.UtcNow.AddSeconds(2);
+                while (Volatile.Read(ref _callbacksInFlight) > 0 && DateTime.UtcNow < drainDeadline)
+                {
+                    await Task.Delay(5).ConfigureAwait(false);
                 }
             }
 
@@ -263,68 +273,76 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
 
     private void OnReadSample(int status, uint streamFlags, long timestamp, IntPtr samplePointer)
     {
-        var failed = false;
-        int? failureHResult = null;
-        lock (_callbackGate)
+        Interlocked.Increment(ref _callbacksInFlight);
+        try
         {
-            if (Volatile.Read(ref _stopping) != 0)
+            var failed = false;
+            int? failureHResult = null;
+            lock (_callbackGate)
             {
+                if (Volatile.Read(ref _stopping) != 0)
+                {
+                    return;
+                }
+
+                if (status < 0)
+                {
+                    failed = true;
+                    failureHResult = status;
+                }
+                else
+                {
+                    try
+                    {
+                        if ((streamFlags & MediaFoundationInterop.CurrentMediaTypeChanged) != 0)
+                        {
+                            RefreshOutputFormat();
+                        }
+
+                        if (samplePointer != IntPtr.Zero && _privacy?.TryAdmit() == true)
+                        {
+                            PublishSample(samplePointer);
+                        }
+
+                        if ((streamFlags & MediaFoundationInterop.EndOfStream) != 0)
+                        {
+                            failed = true;
+                        }
+                    }
+                    catch (COMException ex)
+                    {
+                        failed = true;
+                        failureHResult = ex.HResult;
+                    }
+                    catch (Exception) when (samplePointer != IntPtr.Zero)
+                    {
+                        _copies?.AddDroppedVideo();
+                    }
+                }
+            }
+
+            if (failed)
+            {
+                FailUnexpectedly(failureHResult);
                 return;
             }
 
-            if (status < 0)
+            try
             {
-                failed = true;
-                failureHResult = status;
+                RequestNextSample();
             }
-            else
+            catch (COMException ex)
             {
-                try
-                {
-                    if ((streamFlags & MediaFoundationInterop.CurrentMediaTypeChanged) != 0)
-                    {
-                        RefreshOutputFormat();
-                    }
-
-                    if (samplePointer != IntPtr.Zero && _privacy?.TryAdmit() == true)
-                    {
-                        PublishSample(samplePointer);
-                    }
-
-                    if ((streamFlags & MediaFoundationInterop.EndOfStream) != 0)
-                    {
-                        failed = true;
-                    }
-                }
-                catch (COMException ex)
-                {
-                    failed = true;
-                    failureHResult = ex.HResult;
-                }
-                catch (Exception) when (samplePointer != IntPtr.Zero)
-                {
-                    _copies?.AddDroppedVideo();
-                }
+                FailUnexpectedly(ex.HResult);
+            }
+            catch
+            {
+                FailUnexpectedly();
             }
         }
-
-        if (failed)
+        finally
         {
-            FailUnexpectedly(failureHResult);
-            return;
-        }
-
-        try
-        {
-            RequestNextSample();
-        }
-        catch (COMException ex)
-        {
-            FailUnexpectedly(ex.HResult);
-        }
-        catch
-        {
-            FailUnexpectedly();
+            Interlocked.Decrement(ref _callbacksInFlight);
         }
     }
 
@@ -411,7 +429,7 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
         _ = Task.Run(StopAsync);
     }
 
-    private void OnFlush() => _flushed.TrySetResult();
+    private void OnFlush() => Volatile.Read(ref _flushed).TrySetResult();
 
     private void ShutdownResources()
     {

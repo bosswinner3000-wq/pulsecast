@@ -30,17 +30,22 @@ internal static class MediaFoundationFrameConverter
         }
 
         var output = new byte[checked(rowBytes * height)];
-        var row = new byte[rowBytes];
-        for (var y = 0; y < height; y++)
+        if (stride == rowBytes)
         {
-            var sourceRow = stride >= 0 ? y * absoluteStride : (height - 1 - y) * absoluteStride;
-            Marshal.Copy(source + (nint)sourceRow, row, 0, rowBytes);
-            for (var x = 3; x < row.Length; x += 4)
+            Marshal.Copy(source, output, 0, output.Length);
+        }
+        else
+        {
+            for (var y = 0; y < height; y++)
             {
-                row[x] = 255;
+                var sourceRow = stride >= 0 ? y * absoluteStride : (height - 1 - y) * absoluteStride;
+                Marshal.Copy(source + (nint)sourceRow, output, y * rowBytes, rowBytes);
             }
+        }
 
-            Buffer.BlockCopy(row, 0, output, y * rowBytes, rowBytes);
+        for (var x = 3; x < output.Length; x += 4)
+        {
+            output[x] = 255;
         }
 
         return output;

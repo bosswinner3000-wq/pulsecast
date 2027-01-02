@@ -16,12 +16,18 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
     private static readonly Guid MfDevsourceAttributeFriendlyName = new("60D0E559-52F8-4FA2-BBCE-ACDB34A8EC01");
     private static readonly Guid MfDevsourceAttributeSourceTypeVidcapSymbolicLink = new("58F0AAD8-22BF-4F8A-BB3D-D2C4978C6E2F");
 
+    private readonly CameraModeProbeCache? _modeCache;
     private string _backend = "Media Foundation / Windows.Media.Capture (not probed yet).";
 
     public string BackendDescription => _backend;
 
     private static readonly object EnumerateGate = new();
     private static int _mfStuck;
+
+    public WindowsCameraDeviceEnumerator(CameraModeProbeCache? modeCache = null)
+    {
+        _modeCache = modeCache;
+    }
 
     public IReadOnlyList<CameraDeviceInfo> Enumerate()
     {
@@ -34,6 +40,7 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
         // MFStartup/MFEnumDeviceSources are not safe to overlap across parallel
         // StreamService constructions on Windows CI. Enumeration itself runs on
         // a worker so hot-plug refresh does not MFStartup/MFShutdown on the UI thread.
+        // Mode probing is deferred to CameraDeviceHub on a background worker.
         lock (EnumerateGate)
         {
             try
@@ -90,115 +97,128 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
         return task.GetAwaiter().GetResult();
     }
 
-    private static IReadOnlyList<CameraDeviceInfo> EnumerateViaMediaFoundation()
+    private IReadOnlyList<CameraDeviceInfo> EnumerateViaMediaFoundation()
     {
-        EnsureMediaFoundationStarted();
-
-        var hr = MFCreateAttributes(out var attributes, 1);
-        if (hr < 0 || attributes is null)
-        {
-            throw new COMException("MFCreateAttributes failed.", hr);
-        }
-
+        MediaFoundationRuntime.AddRef();
         try
         {
-            hr = attributes.SetGUID(MfDevsourceAttributeSourceType, MfDevsourceAttributeSourceTypeVidcapGuid);
-            if (hr < 0)
+            var hr = MFCreateAttributes(out var attributes, 1);
+            if (hr < 0 || attributes is null)
             {
-                throw new COMException("SetGUID MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE failed.", hr);
-            }
-
-            hr = MFEnumDeviceSources(attributes, out var devicesPtr, out var count);
-            if (hr < 0)
-            {
-                throw new COMException("MFEnumDeviceSources failed.", hr);
+                throw new COMException("MFCreateAttributes failed.", hr);
             }
 
             try
             {
-                if (devicesPtr == IntPtr.Zero || count == 0)
+                hr = attributes.SetGUID(MfDevsourceAttributeSourceType, MfDevsourceAttributeSourceTypeVidcapGuid);
+                if (hr < 0)
                 {
-                    return Array.Empty<CameraDeviceInfo>();
+                    throw new COMException("SetGUID MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE failed.", hr);
                 }
 
-                var list = new List<CameraDeviceInfo>((int)count);
-                var nextUnreleased = 0;
+                hr = MFEnumDeviceSources(attributes, out var devicesPtr, out var count);
+                if (hr < 0)
+                {
+                    throw new COMException("MFEnumDeviceSources failed.", hr);
+                }
+
                 try
                 {
-                    for (var i = 0; i < (int)count; i++)
+                    if (devicesPtr == IntPtr.Zero || count == 0)
                     {
-                        var slot = Marshal.ReadIntPtr(devicesPtr, i * IntPtr.Size);
-                        nextUnreleased = i + 1;
-                        if (slot == IntPtr.Zero)
-                        {
-                            continue;
-                        }
+                        return Array.Empty<CameraDeviceInfo>();
+                    }
 
-                        IMFAttributes? source = null;
-                        try
+                    var list = new List<CameraDeviceInfo>((int)count);
+                    var nextUnreleased = 0;
+                    try
+                    {
+                        for (var i = 0; i < (int)count; i++)
                         {
-                            // MFEnumDeviceSources returns one owned reference per activate.
-                            // GetObjectForIUnknown AddRefs; release the original pointer afterwards.
-                            source = (IMFAttributes)Marshal.GetObjectForIUnknown(slot);
-                        }
-                        finally
-                        {
-                            Marshal.Release(slot);
-                        }
+                            var slot = Marshal.ReadIntPtr(devicesPtr, i * IntPtr.Size);
+                            nextUnreleased = i + 1;
+                            if (slot == IntPtr.Zero)
+                            {
+                                continue;
+                            }
 
-                        if (source is null)
-                        {
-                            continue;
-                        }
+                            IMFAttributes? source = null;
+                            try
+                            {
+                                // MFEnumDeviceSources returns one owned reference per activate.
+                                // GetObjectForIUnknown AddRefs; release the original pointer afterwards.
+                                source = (IMFAttributes)Marshal.GetObjectForIUnknown(slot);
+                            }
+                            finally
+                            {
+                                Marshal.Release(slot);
+                            }
 
-                        try
-                        {
-                            var name = ReadStringAttribute(source, MfDevsourceAttributeFriendlyName) ?? $"Camera {i + 1}";
-                            var id = ReadStringAttribute(source, MfDevsourceAttributeSourceTypeVidcapSymbolicLink)
-                                     ?? $"mf-vidcap-{i}";
-                            var kind = CameraDeviceClassifier.Classify(name);
-                            var uvc = CameraDeviceClassifier.LooksUvcClassCompliant(name, kind);
-                            // Empty modes are honest — never invent 4K · 120 fps.
-                            var probe = WindowsCameraModeProbe.TryProbe(id);
-                            list.Add(
-                                new CameraDeviceInfo(
-                                    id,
-                                    name,
-                                    kind,
-                                    uvc,
-                                    probe.Modes,
-                                    uvc ? string.Empty : CameraDeviceInfo.VendorNonUvcHonesty,
-                                    probe.FailureHResult));
-                        }
-                        finally
-                        {
-                            Marshal.ReleaseComObject(source);
+                            if (source is null)
+                            {
+                                continue;
+                            }
+
+                            try
+                            {
+                                var name = ReadStringAttribute(source, MfDevsourceAttributeFriendlyName) ?? $"Camera {i + 1}";
+                                var id = ReadStringAttribute(source, MfDevsourceAttributeSourceTypeVidcapSymbolicLink)
+                                         ?? $"mf-vidcap-{i}";
+                                var kind = CameraDeviceClassifier.Classify(name);
+                                var uvc = CameraDeviceClassifier.LooksUvcClassCompliant(name, kind);
+                                // List devices without opening them. Cached modes (if any) are applied;
+                                // CameraDeviceHub probes the rest on a background worker.
+                                IReadOnlyList<CameraCaptureMode> modes = Array.Empty<CameraCaptureMode>();
+                                int? probeHr = null;
+                                if (_modeCache is not null && _modeCache.TryGetCached(id, out var cached))
+                                {
+                                    modes = cached.Modes;
+                                    probeHr = cached.FailureHResult;
+                                }
+
+                                list.Add(
+                                    new CameraDeviceInfo(
+                                        id,
+                                        name,
+                                        kind,
+                                        uvc,
+                                        modes,
+                                        uvc ? string.Empty : CameraDeviceInfo.VendorNonUvcHonesty,
+                                        probeHr,
+                                        IsMediaFoundationSymbolicLink: true));
+                            }
+                            finally
+                            {
+                                Marshal.ReleaseComObject(source);
+                            }
                         }
                     }
+                    finally
+                    {
+                        ReleaseUnprocessedActivates(devicesPtr, count, nextUnreleased);
+                    }
+
+                    return list;
                 }
                 finally
                 {
-                    ReleaseUnprocessedActivates(devicesPtr, count, nextUnreleased);
+                    // Always release the activate array, including count == 0 with a non-null pointer.
+                    if (devicesPtr != IntPtr.Zero)
+                    {
+                        Marshal.FreeCoTaskMem(devicesPtr);
+                    }
                 }
-
-                return list;
             }
             finally
             {
-                // Always release the activate array, including count == 0 with a non-null pointer.
-                if (devicesPtr != IntPtr.Zero)
-                {
-                    Marshal.FreeCoTaskMem(devicesPtr);
-                }
+                Marshal.ReleaseComObject(attributes);
             }
         }
         finally
         {
-            Marshal.ReleaseComObject(attributes);
+            MediaFoundationRuntime.Release();
         }
     }
-
-    private static void EnsureMediaFoundationStarted() => MediaFoundationRuntime.EnsureStarted();
 
     private static IReadOnlyList<CameraDeviceInfo> EnumerateViaDeviceInformation()
     {
@@ -216,6 +236,7 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
             var name = string.IsNullOrWhiteSpace(device.Name) ? "Camera" : device.Name;
             var kind = CameraDeviceClassifier.Classify(name);
             var uvc = CameraDeviceClassifier.LooksUvcClassCompliant(name, kind);
+            // DeviceInformation IDs are not MF symbolic links — never feed them to MFCreateDeviceSource.
             list.Add(
                 new CameraDeviceInfo(
                     device.Id,
@@ -223,7 +244,9 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
                     kind,
                     uvc,
                     Array.Empty<CameraCaptureMode>(),
-                    uvc ? string.Empty : CameraDeviceInfo.VendorNonUvcHonesty));
+                    uvc ? string.Empty : CameraDeviceInfo.VendorNonUvcHonesty,
+                    ModeProbeHResult: null,
+                    IsMediaFoundationSymbolicLink: false));
         }
 
         return list;

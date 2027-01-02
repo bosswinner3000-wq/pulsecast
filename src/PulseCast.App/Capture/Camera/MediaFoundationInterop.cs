@@ -51,6 +51,9 @@ internal static class MediaFoundationInterop
     public static extern int MFStartup(uint version, uint flags);
 
     [DllImport("mfplat.dll", ExactSpelling = true)]
+    public static extern int MFShutdown();
+
+    [DllImport("mfplat.dll", ExactSpelling = true)]
     public static extern int MFCreateAttributes(out WindowsCameraDeviceEnumerator.IMFAttributes attributes, uint initialSize);
 
     [DllImport("mfplat.dll", ExactSpelling = true)]
@@ -71,26 +74,41 @@ internal static class MediaFoundationInterop
 internal static class MediaFoundationRuntime
 {
     private static readonly object Gate = new();
-    private static int _started;
+    private static int _refCount;
 
-    public static void EnsureStarted()
+    /// <summary>Starts Media Foundation on the first held reference.</summary>
+    public static void AddRef()
     {
-        if (Volatile.Read(ref _started) != 0)
-        {
-            return;
-        }
-
         lock (Gate)
         {
-            if (_started != 0)
+            if (_refCount == 0)
+            {
+                MediaFoundationInterop.Check(MediaFoundationInterop.MFStartup(0x00020070, 0));
+            }
+
+            _refCount++;
+        }
+    }
+
+    /// <summary>Pairs with <see cref="AddRef"/>; shuts Media Foundation down when the last reference is released.</summary>
+    public static void Release()
+    {
+        lock (Gate)
+        {
+            if (_refCount <= 0)
             {
                 return;
             }
 
-            MediaFoundationInterop.Check(MediaFoundationInterop.MFStartup(0x00020070, 0));
-            Volatile.Write(ref _started, 1);
+            _refCount--;
+            if (_refCount == 0)
+            {
+                try { MediaFoundationInterop.MFShutdown(); } catch { /* Shutdown is best-effort. */ }
+            }
         }
     }
+
+    public static void EnsureStarted() => AddRef();
 }
 
 [ComImport]
