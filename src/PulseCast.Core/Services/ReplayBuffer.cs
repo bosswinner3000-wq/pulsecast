@@ -32,7 +32,9 @@ public sealed partial class ReplayBuffer : IDisposable
 
     private readonly object _gate = new();
     private readonly List<ReplayJpegFrame> _chunks = new();
-    private readonly IReplayMp4Muxer _defaultMuxer = new FfmpegReplayMp4Muxer();
+    private const string ClearedWhileSaving = "The replay was cleared while saving, so nothing was saved.";
+
+    private readonly FfmpegReplayMp4Muxer _defaultMuxer = new();
     private double _bufferedSeconds;
     private int _bufferedBytes;
     private bool _disposed;
@@ -43,6 +45,13 @@ public sealed partial class ReplayBuffer : IDisposable
 
     /// <summary>Test hook to hold JPEG encode so Flush can race an in-flight admit.</summary>
     internal Action? BeforeEncodeForTests { get; set; }
+
+    /// <summary>Names the encoder the live stream uses, so saving can reuse a hardware one.</summary>
+    internal Func<string?>? StreamEncoder
+    {
+        get => _defaultMuxer.StreamEncoder;
+        set => _defaultMuxer.StreamEncoder = value;
+    }
 
     public bool IsEnabled { get; private set; }
     public int Seconds { get; private set; } = DefaultSeconds;
@@ -251,9 +260,17 @@ public sealed partial class ReplayBuffer : IDisposable
         }
 
         var muxer = _muxerOverride ?? _defaultMuxer;
-        if (!muxer.TryMux(snapshot, resolved, out error))
+        var muxed = muxer is FfmpegReplayMp4Muxer ffmpeg
+            ? ffmpeg.TryMux(snapshot, resolved, () => Epoch != epoch, out error)
+            : muxer.TryMux(snapshot, resolved, out error);
+        if (!muxed)
         {
             TryDelete(resolved);
+            if (muxer is FfmpegReplayMp4Muxer && Epoch != epoch)
+            {
+                error = ClearedWhileSaving;
+            }
+
             return false;
         }
 
@@ -276,7 +293,7 @@ public sealed partial class ReplayBuffer : IDisposable
         if (path is null)
         {
             TryDelete(resolved);
-            error = "The replay was cleared while saving, so nothing was saved.";
+            error = ClearedWhileSaving;
             return false;
         }
 
@@ -301,7 +318,7 @@ public sealed partial class ReplayBuffer : IDisposable
             IsEnabled = false;
             _epoch++;
             ClearUnlocked();
-            if (!_encoding)
+            if (_workers == 0)
             {
                 ReleaseEncoderUnlocked();
             }
