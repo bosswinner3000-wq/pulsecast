@@ -148,6 +148,7 @@ public static class RollbackClicker {
         $app = Get-Process PulseCast.App | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
         $restored = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash, (Get-FileHash $layouts).Hash -join ','
         if ($before -ne $restored) { throw 'Rollback did not restore the settings.' }
+        if ((Get-Content (Join-Path $updates 'skipped-version.txt') -Raw).Trim() -ne $newVersion) { throw 'Rollback did not mark the update as skipped.' }
         Start-Sleep -Seconds 3
         [void]$app.CloseMainWindow()
         if (-not $app.WaitForExit(60000)) { throw 'The rolled-back app did not close.' }
