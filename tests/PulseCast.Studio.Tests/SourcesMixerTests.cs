@@ -224,9 +224,62 @@ public class SourcesMixerTests
         Assert.True(rig.Service.Layers.Selected!.IsBoundToDevice);
 
         var count = s.Cameras.Count;
-        devices.Remove("sim-uvc-webcam");
+        var webcam = hub.FindById("sim-uvc-webcam")!;
+        s.Camera = s.Cameras.First(c => c.Item.Id == webcam.Id);
+        devices.Remove(webcam.Id);
         Rig.Wait(Task.Run(hub.Refresh));
         Rig.Until(() => s.Cameras.Count == count - 1);
+        Assert.Null(s.Camera!.Item.Id);
+        devices.Add(webcam);
+        Rig.Wait(Task.Run(hub.Refresh));
+        Rig.Until(() => s.Camera!.Item.Id == webcam.Id);
+
+        s.Camera = s.Cameras[0];
+        devices.Remove(webcam.Id);
+        Rig.Wait(Task.Run(hub.Refresh));
+        Rig.Until(() => s.Cameras.Count == count - 1);
+        Assert.Null(s.Camera!.Item.Id);
+    });
+
+    [Fact]
+    public void BrowserPhone_ShowsPairingUntilStopped() => Run(rig =>
+    {
+        var service = new StreamService(_ => throw new InvalidOperationException());
+        service.PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(service.PhoneCamera.Feed, service.Cameras,
+            new PulseCast.App.Capture.Phone.LocalHttpsCertificate(AppDataPaths.DataDirectory), () => System.Net.IPAddress.Loopback, port: 0);
+        var vm = rig.Open(service: service);
+        var w = new MainWindow(vm);
+        var s = vm.SourcePanel;
+        s.Add(SourceKind.YourPhone);
+        s.UseMyPhone.Execute(null);
+        Layout(w);
+        Assert.True(s.IsPhoneRunning);
+        Assert.NotNull(w.SourcesEditor.PhoneQrImage.Source);
+        Assert.Equal(PulseCast.App.Capture.Phone.PhoneCameraHost.StopLabel, s.PhoneButtonLabel);
+        Assert.DoesNotContain(service.PhoneCamera.Pairing!.PairingCode, vm.Status);
+
+        s.Remove.Execute(null);
+        Assert.True(s.ShowPhoneControls);
+        s.UseMyPhone.Execute(null);
+        Assert.False(s.IsPhoneRunning);
+        Assert.Null(s.PhoneQr);
+
+        s.UseMyPhone.Execute(null);
+        Rig.Wait(vm.ShutdownAsync());
+        Assert.False(service.PhoneCamera.IsRunning);
+        w.Close();
+    });
+
+    [Fact]
+    public void Guide_CanPickAScreenFromTheTestPattern() => Run(rig =>
+    {
+        var vm = rig.Open();
+        vm.Input = PulseCast.Studio.ViewModels.ShellViewModel.TestInput;
+        vm.OpenSetupGuide.Execute(null);
+        Assert.True(vm.Guide.PickScreen.CanExecute(null));
+        vm.Guide.PickScreen.Execute(null);
+        Assert.Equal("Fake display", vm.SourceLabel);
+        Assert.True(vm.Guide.PickScreen.CanExecute(null));
     });
 
     [Fact]
@@ -391,6 +444,11 @@ public class SourcesMixerTests
         o.DragTo(new Point(start.X - o.ActualWidth / 10, start.Y));
         o.EndDrag();
         Assert.Equal(x - 0.1f, layer.X, 2);
+
+        vm.SourcePanel.IsLayerVisible = false;
+        Layout(w);
+        Assert.Contains(Descendants(w.SourcesEditor.LayerList).OfType<TextBlock>(), t => t.Text.EndsWith("(hidden)"));
+        vm.SourcePanel.IsLayerVisible = true;
 
         vm.HideEverything.Execute(null);
         Assert.False(o.BeginDrag(new Point(start.X - o.ActualWidth / 10, start.Y)));

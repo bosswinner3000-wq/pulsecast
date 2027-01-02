@@ -37,7 +37,7 @@
                                 <ComboBox ItemsSource="{Binding Layouts}" SelectedItem="{Binding Layout}" Margin="4,2,4,10" AutomationProperties.Name="Layout" />
                                 <TextBlock Text="Your screen" Style="{StaticResource FieldLabel}" />
                                 <DockPanel Margin="0,0,0,4">
-                                    <Button DockPanel.Dock="Right" Content="Choose screen" Command="{Binding Shell.PickScreen}" Margin="8,2,4,2"
+                                    <Button DockPanel.Dock="Right" Content="Choose screen" Command="{Binding PickScreen}" Margin="8,2,4,2"
                                             AutomationProperties.Name="Choose screen or window" />
                                     <TextBlock Text="{Binding Shell.SourceLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 </DockPanel>

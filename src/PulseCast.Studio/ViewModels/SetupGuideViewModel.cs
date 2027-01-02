@@ -30,6 +30,14 @@ public sealed class SetupGuideViewModel : ObservableObject
         });
         Back = new RelayCommand(() => Go(_step - 1), () => _step > 0);
         Skip = new RelayCommand(() => Close(false));
+        // Finishing switches to screen capture, so picking works here even from the test pattern.
+        PickScreen = RelayCommand.Async(async () =>
+        {
+            var pick = shell.PickScreenAsync();
+            PickScreen!.RaiseCanExecuteChanged();
+            try { await pick; }
+            finally { PickScreen.RaiseCanExecuteChanged(); }
+        }, () => shell.IsEditing && !shell.IsPicking);
         shell.PropertyChanged += (_, e) =>
         {
             if (_open && e.PropertyName is nameof(ShellViewModel.Microphones))
@@ -43,6 +51,7 @@ public sealed class SetupGuideViewModel : ObservableObject
     public RelayCommand Next { get; }
     public RelayCommand Back { get; }
     public RelayCommand Skip { get; }
+    public RelayCommand PickScreen { get; }
     public ShellViewModel Shell => _shell;
 
     public bool IsOpen => _open;
@@ -83,7 +92,7 @@ public sealed class SetupGuideViewModel : ObservableObject
     public string DoneText => OutputDestination.IsRecordOnly(_destination)
         ? "Click Start recording when you are ready. PulseCast handles the rest."
         : OutputSettingsRules.IsWhip(_destination) ? "Click Go live when you are ready."
-        : $"Paste your stream key on the main window, then click Go live when you are ready to stream on {_destination}. Your key is saved on this PC only if you turn on Remember my key.";
+        : $"Paste your stream key on the main window, then click Go live when you are ready to stream on {(_destination is OutputDestination.Twitch or OutputDestination.YouTube ? _destination : "your platform")}. Your key is saved on this PC only if you turn on Remember my key.";
 
     internal void Open(bool firstRun)
     {
@@ -104,6 +113,7 @@ public sealed class SetupGuideViewModel : ObservableObject
         _step = step;
         Raise(string.Empty);
         Back.RaiseCanExecuteChanged();
+        PickScreen.RaiseCanExecuteChanged();
     }
 
     private void Close(bool finish)

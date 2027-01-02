@@ -12,7 +12,8 @@ public sealed class LayerItem : ObservableObject
 
     internal PreviewLayer Layer { get; }
     public string Name => Layer.DisplayName;
-    public override string ToString() => Layer.Visible ? Name : $"{Name} (hidden)";
+    public string Label => Layer.Visible ? Name : $"{Name} (hidden)";
+    public override string ToString() => Label;
     internal void Refresh() => Raise(string.Empty);
 }
 
@@ -86,6 +87,8 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
     private string? _textLayer;
     private string _text = string.Empty;
     private string _phoneNote = string.Empty;
+    private CameraDeviceItem? _lastCamera;
+    private string? _qrKey;
 
     internal SourcesViewModel(StreamService service, CameraLayoutController controller, Action<Action> post)
     {
@@ -123,6 +126,7 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
         _service.Layouts.Changed += OnChanged;
         _service.Vertical.Changed += OnChanged;
         _service.Cameras.Changed += OnCamerasChanged;
+        _service.PhoneCamera.Changed += OnChanged;
         RefreshCameras();
         Refresh();
     }
@@ -192,6 +196,7 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
         {
             if (_filling || value is null || ReferenceEquals(value, _camera) || value.Item.AwaitingDevices) return;
             _camera = value;
+            _lastCamera = value.Item;
             FillModes();
             Controller.ApplyCamera(value.Item.Id, _mode?.Item.Mode);
             Refresh();
@@ -212,7 +217,10 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
 
     private void RefreshCameras()
     {
-        var choices = Controller.ListDevices(_camera?.Item);
+        var choices = Controller.ListDevices(_lastCamera);
+        var picked = choices.Items[choices.SelectedIndex];
+        // An unplugged camera stays remembered, so it is picked again when it returns.
+        if (picked.Id is not null || _lastCamera?.Id is null) _lastCamera = picked;
         Fill(() =>
         {
             Cameras = choices.Items.Select(i => new CameraChoice(i)).ToList();
@@ -245,17 +253,40 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
 
     private void ConnectPhone()
     {
+        var wasRunning = IsPhoneRunning;
         var found = false;
         var view = Controller.UseMyPhone(id =>
         {
             found = true;
             Camera = Cameras.FirstOrDefault(c => c.Item.Id == id);
         });
-        _phoneNote = found ? string.Empty
-            : view.PairingText.StartsWith("Wi-Fi browser pairing is not wired yet", StringComparison.Ordinal)
-                ? "No phone found. Turn on your phone's USB webcam mode or link it in Windows Settings under Mobile devices."
-                : view.PairingText;
+        _phoneNote = found || wasRunning || IsPhoneRunning ? string.Empty : view.Activity;
         Refresh();
+    }
+
+    // Browser phone camera. The pairing text and QR code hold the code, so they stay in this panel.
+    public bool IsPhoneRunning => _service.PhoneCamera.IsRunning;
+    public bool ShowPhoneControls => IsPhone || IsPhoneRunning;
+    public string PhoneButtonLabel => Controller.PhoneButtonText;
+    public string PhoneStatus => IsPhoneRunning ? Controller.DescribePhone() : string.Empty;
+    public System.Windows.Media.ImageSource? PhoneQr { get; private set; }
+    public bool HasPhoneQr => PhoneQr is not null;
+
+    private void RefreshPhoneQr()
+    {
+        var key = Controller.PhoneQrKey;
+        if (key == _qrKey) return;
+        _qrKey = key;
+        PhoneQr = null;
+        if (key is null || Controller.CreatePhoneQrPng() is not { } png) return;
+        using var stream = new System.IO.MemoryStream(png);
+        var image = new System.Windows.Media.Imaging.BitmapImage();
+        image.BeginInit();
+        image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        image.StreamSource = stream;
+        image.EndInit();
+        image.Freeze();
+        PhoneQr = image;
     }
 
     // Layers
@@ -337,13 +368,14 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
             if (_graph.Selected is not { } layer) return string.Empty;
             if (layer.Kind == PreviewLayerKind.Image) return "This source shows a plain color block.";
             if (CameraLayerBinder.KindForLayer(layer.Kind) is null) return string.Empty;
+            if (layer.Kind == PreviewLayerKind.PhoneStub && IsPhoneRunning) return string.Empty;
             if (layer.Kind == PreviewLayerKind.PhoneStub && _phoneNote.Length > 0) return _phoneNote;
             var vendor = string.IsNullOrWhiteSpace(layer.BoundVendorHonesty) ? string.Empty : " " + layer.BoundVendorHonesty;
             if (!layer.IsBoundToDevice)
             {
                 return layer.Kind switch
                 {
-                    PreviewLayerKind.PhoneStub => "Connect your phone, then click Use my phone.",
+                    PreviewLayerKind.PhoneStub => "Click Use my phone to connect it.",
                     PreviewLayerKind.CaptureCardStub => "Plug in a capture card or choose one above.",
                     PreviewLayerKind.VirtualCameraStub => "Start a virtual camera app or choose one above.",
                     _ => "Plug in a camera or choose one above."
@@ -468,6 +500,7 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
         _refreshing = true;
         try
         {
+            RefreshPhoneQr();
             var layers = _graph.Layers;
             if (!_watched.SequenceEqual(layers)) Sync(layers);
             foreach (var item in Layers) item.Refresh();
@@ -527,6 +560,8 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
         _service.Layouts.Changed -= OnChanged;
         _service.Vertical.Changed -= OnChanged;
         _service.Cameras.Changed -= OnCamerasChanged;
+        _service.PhoneCamera.Changed -= OnChanged;
+        _service.PhoneCamera.Stop();
         foreach (var layer in _watched) layer.CaptureIssueChanged -= OnChanged;
         _watched.Clear();
     }

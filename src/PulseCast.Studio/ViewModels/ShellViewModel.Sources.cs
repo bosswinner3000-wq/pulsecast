@@ -17,6 +17,8 @@ public sealed partial class ShellViewModel
     /// <summary>Shared with later slices, such as studio mode and shortcuts.</summary>
     internal CameraLayoutController CameraLayout => SourcePanel.Controller;
 
+    internal bool IsPicking => _picking;
+
     private void ConnectSourcesAndSound(LoadedPreferences loaded)
     {
         var controller = new CameraLayoutController(_service);
