@@ -322,4 +322,44 @@ public class SessionTests
         Assert.DoesNotContain(EncoderLabels.Nvenc, vm.Encoders);
         Assert.NotEmpty(vm.Microphones);
     });
+
+    [Fact]
+    public void Discovery_KeepsLaunchWarnings() => Run(rig =>
+    {
+        File.WriteAllText(ConfigurationService.ConfigFilePath, "{ broken");
+        var vm = rig.Open();
+        Rig.Wait(vm.DiscoverDevicesAsync());
+        Assert.Contains("Could not read preferences", vm.Status);
+    });
+
+    [Fact]
+    public void CaptureSetupError_StaysVisible() => Run(rig =>
+    {
+        rig.NextPick = new PickedSource(new(CaptureSelectionOutcome.Selected, "Fake display", "test", null),
+            new CaptureSourceChoice(64, 36, (_, _) => throw new InvalidOperationException("Display went away")));
+        var vm = rig.Open();
+        vm.StreamKey = Rig.Key;
+        Rig.Wait(vm.PickScreenAsync());
+        Rig.Wait(vm.ToggleSessionAsync());
+        Assert.Contains("Display went away", vm.Status);
+        Assert.True(vm.GoLive.CanExecute(null));
+    });
+
+    [Fact]
+    public void ClosingSettings_ExplainsBadBitrateAndSavesAdvancedWhileLive() => Run(rig =>
+    {
+        var vm = rig.Open();
+        vm.BitrateText = "abc";
+        vm.OpenSettings.Execute(null);
+        vm.CloseSettings.Execute(null);
+        Assert.Contains("Settings were not saved. Bitrate", vm.Status);
+
+        vm = rig.OpenReady();
+        Rig.Wait(vm.ToggleSessionAsync());
+        vm.OpenSettings.Execute(null);
+        vm.IsAdvancedOpen = true;
+        vm.CloseSettings.Execute(null);
+        Assert.True(ConfigurationService.Load().AdvancedSettingsVisible);
+        Assert.True(ConfigurationService.Load().FirstRunCompleted);
+    });
 }

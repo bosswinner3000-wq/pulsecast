@@ -189,6 +189,23 @@ internal sealed class PreferencesSession
         }
     }
 
+    /// <summary>Saves only the Advanced toggle, leaving every other stored value alone.</summary>
+    public static string? TrySaveAdvancedVisible(bool advancedVisible)
+    {
+        try
+        {
+            if (!ConfigurationService.TryLoad(out var prefs)) return SettingsSaveFailedNotice;
+            if (prefs.AdvancedSettingsVisible == advancedVisible) return null;
+            prefs.AdvancedSettingsVisible = advancedVisible;
+            ConfigurationService.Save(prefs);
+            return null;
+        }
+        catch (Exception)
+        {
+            return SettingsSaveFailedNotice;
+        }
+    }
+
     /// <summary>Keeps a failed key save visible ahead of the launch details.</summary>
     public static string KeepKeyNoticeVisible(string? keyNotice, string activity) =>
         keyNotice is not null && activity != keyNotice ? JoinNotices(keyNotice, activity)! : activity;

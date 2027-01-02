@@ -331,7 +331,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
         var chosen = encoders[OutputSettingsRules.EncoderIndexAfterDiscovery(encoders, _settings.Encoder)];
         _settings.Encoder = chosen;
         Encoders = encoders;
-        Edited(nameof(Encoders), nameof(Encoder));
+        // Not a user edit, so launch warnings stay visible.
+        RaiseAll(nameof(Encoders), nameof(Encoder));
+        RefreshReadiness();
     }
 
     internal async Task PickScreenAsync()
@@ -383,7 +385,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
         }
 
         await start;
-        if (_closed) return;
+        // A start refused before it began keeps its error on screen.
+        if (_closed || _session.Generation == generation) return;
         if (!_session.IsBusy && _editing) RefreshReadiness();
     }
 
@@ -485,8 +488,18 @@ public sealed partial class ShellViewModel : IStreamSessionView
 
     private void SaveSettings()
     {
-        if (IsRunning || StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is not null) return;
-        ShowNotice(PreferencesSession.TrySaveSettings(BuildConfig(), IsAdvancedOpen));
+        if (IsRunning)
+        {
+            ShowNotice(PreferencesSession.TrySaveAdvancedVisible(IsAdvancedOpen));
+        }
+        else if (StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } problem)
+        {
+            ShowNotice($"Settings were not saved. {problem}");
+        }
+        else
+        {
+            ShowNotice(PreferencesSession.TrySaveSettings(BuildConfig(), IsAdvancedOpen));
+        }
     }
 
     private StreamConfig BuildConfig() => _settings.BuildConfig(_source, _sourceName);
