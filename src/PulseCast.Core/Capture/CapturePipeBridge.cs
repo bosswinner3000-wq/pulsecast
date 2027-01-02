@@ -110,6 +110,43 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
     /// <summary>Test seam: a slow test reader must not cut a catch-up short. Call before <see cref="BeginAccept"/>.</summary>
     internal void IgnoreSlowCatchUpWrites() => _pacer.IgnoreSlowWrites = true;
 
+    private StartupTimeline? _startup;
+
+    /// <summary>
+    /// Keeps video and audio aligned across the wait while FFmpeg opens its output.
+    /// Single output only. Call before <see cref="BeginAccept"/>.
+    /// </summary>
+    internal void AlignStartupTimelines()
+    {
+        if (!_publishVertical) _startup = new StartupTimeline();
+    }
+
+    private void EndStartupAlignment()
+    {
+        if (_startup is null) return;
+        _startup.End();
+        _startup = null;
+        _session.AudioPipeline.SetSettling(this, false);
+    }
+
+    /// <summary>Moves both timelines past a startup stall. False leaves ordinary catch-up in charge.</summary>
+    private bool RealignAfterStartupStall(TimeSpan now)
+    {
+        var telemetry = _compositor.Telemetry;
+        var media = (telemetry.FreshFrames + telemetry.RepeatedFrames) * _pacer.Period.Ticks;
+        var ahead = _session.AudioPipeline.Align(this, _session.Clock.Timestamp100Ns(), media);
+        if (ahead < 0)
+        {
+            EndStartupAlignment();
+            return false;
+        }
+
+        // Audio already sent cannot be taken back, so video catches up to it instead.
+        _pacer.Reanchor(now, TimeSpan.FromTicks(ahead));
+        telemetry.RecordStartupRealignment();
+        return true;
+    }
+
     /// <summary>Composes into the preview slots only. No pipes are opened and nothing is sent anywhere.</summary>
     internal void BeginPreview(double frameRate)
     {
@@ -219,6 +256,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
             await PumpVideoAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
         _session.AudioPipeline.HoldOutput(this);
+        if (_startup is not null) _session.AudioPipeline.SetSettling(this, true);
         _audioTask = Task.Run(async () =>
         {
             var landscapeConnect = _audioPipe.WaitForConnectionAsync(token);
@@ -479,6 +517,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
             _previewHeld = null;
             _session.HeldScreen = null;
             _pacer.Reset();
+            EndStartupAlignment();
         }
 
         var carried = _previewOnly ? null : _session.HeldScreen;
@@ -511,12 +550,20 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
             // Claim the output slot first, so processing time counts toward its period,
             // then read back and compose only the newest frame.
             // Frames that arrive while waiting stay held for that slot.
-            var wait = _pacer.DelayUntilEmit(clock.Elapsed);
+            var claimedAt = clock.Elapsed;
+            var wait = _pacer.DelayUntilEmit(claimedAt);
             if (wait > TimeSpan.Zero)
             {
                 var slice = wait > TimeSpan.FromMilliseconds(15) ? TimeSpan.FromMilliseconds(15) : wait;
                 await Task.Delay(slice, token).ConfigureAwait(false);
                 continue;
+            }
+
+            var late = _pacer.Lateness(claimedAt);
+            if (_startup is { } startup && latest is not null)
+            {
+                if (startup.TakeRealignment(_session.AudioPipeline.NeedsAlignment)) RealignAfterStartupStall(claimedAt);
+                else if (!startup.Settling) EndStartupAlignment();
             }
 
             var epoch = heldEpoch;
@@ -543,6 +590,22 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                     {
                         return;
                     }
+
+                    if (_startup is { } starting)
+                    {
+                        var done = clock.Elapsed;
+                        starting.RecordWrite(done - now, done, _session.AudioPipeline.NeedsAlignment);
+                        if (!starting.TakeRealignment())
+                        {
+                            if (!starting.Settling) EndStartupAlignment();
+                        }
+                        else if (RealignAfterStartupStall(done))
+                        {
+                            // Start over with the catch-up the realignment asked for, if any.
+                            burstStart = done;
+                            i = -1;
+                        }
+                    }
                 }
 
                 if (!IsCurrent(epoch))
@@ -554,6 +617,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
 
             telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
             BeginFadeIfRequested(latest); // Before a new screen frame reuses this buffer.
+            var readStart = clock.Elapsed;
             var fresh = _carriedPending;
             _carriedPending = false;
             _session.VideoQueue.PullDeferred();
@@ -581,6 +645,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                 }
             }
 
+            var readDone = clock.Elapsed;
             if (baseFrame is null)
             {
                 // Nothing to send yet; give the slot back so the first frame is not delayed.
@@ -659,7 +724,14 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                 break;
             }
 
-            _pacer.RecordFreshWrite(clock.Elapsed - writeStart);
+            var written = clock.Elapsed;
+            _pacer.RecordFreshWrite(written - writeStart);
+            telemetry.RecordStages(late, readDone - readStart, writeStart - readDone, written - writeStart);
+            if (_startup is { } settling)
+            {
+                settling.RecordWrite(written - writeStart, written, _session.AudioPipeline.NeedsAlignment);
+                if (!settling.Settling) EndStartupAlignment();
+            }
 
 
         }
@@ -809,7 +881,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                 continue;
             }
 
-            if (!_session.MixedAudioQueue.TryDequeue(out var chunk) || chunk is null)
+            if (!_session.AudioPipeline.TryTake(this, out var chunk) || chunk is null)
             {
                 await Task.Delay(2, token).ConfigureAwait(false);
                 continue;
