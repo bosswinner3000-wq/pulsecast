@@ -1,0 +1,67 @@
+# Milestone 6.1: Installer and quiet updates
+
+Drafted against `main` at `710ff5d`. Each phase starts only with Colin's approval.
+
+## Goal
+A user installs PulseCast on a stock Windows PC, opens it, finishes first run, and later gets an update without hunting for .NET or FFmpeg. Telemetry samples contain no stream keys or destinations.
+
+## What the code does today
+- CI publishes a framework-dependent build, so the PC needs the .NET 10 Desktop Runtime. The project has no version number.
+- `pulsecast.json` and the encrypted key files live beside the executable. An updater that replaces that folder could lose them.
+- `FfmpegLocator` already looks beside the app before PATH, so a bundled `ffmpeg.exe` needs no lookup change.
+- `libx264` is the software fallback and is hard-coded in `ReplayMp4Muxer`. The app also uses `h264_nvenc`, `h264_qsv`, `h264_amf`, `aac`, `tee`, `whip`, SRT, and RTMPS.
+- `Program.cs` has no crash handler. `PipelineTelemetry` already writes `%LOCALAPPDATA%\PulseCast\telemetry\pipeline-last.json`.
+- `DiagnosticRedactor` masks URLs and known secrets. A bare key it wasn't given would pass through.
+
+## Phases (one PR each)
+
+### 1. Move user data out of the install folder
+Status: implemented. A `pulsecast.installed` marker beside the executable selects the installed location; phase 2 must ship that file. Migration copies only from beside the executable, so moving from an older portable folder elsewhere is not covered. If the copy still fails after brief retries, the app explains the problem and exits without changing anything.
+
+- Add one `AppDataPaths` location: `%LOCALAPPDATA%\PulseCast\data` for installed builds.
+- Keep beside-the-exe storage for dev builds and tests, so tests never touch real settings.
+- Copy existing settings and encrypted key files over once. Leave the originals, never overwrite newer files, and keep the unreadable-config rules from PR #20.
+- Done when tests cover migration, a failed copy, and an unreadable config.
+
+### 2. Installer
+- Ship `pulsecast.installed` beside the executable. Velopack installs under `%LOCALAPPDATA%\<packId>`, so pick an ID other than `PulseCast` to keep user data outside the install root.
+- Add a version number and publish self-contained for `win-x64`.
+- Per-user install with no admin prompt, a Start menu shortcut, and an uninstaller. Proposed tool: Velopack (free, MIT), which also handles updates. Inno Setup is the fallback if Colin prefers a hand-written updater. Confirm current terms and behavior before adopting.
+- A separate manual release workflow builds the installer and a checksum. Publishing a release stays Colin's call.
+- Done when CI installs, launches in sim mode, and uninstalls on a clean runner.
+
+### 3. Quiet updates
+- Check once at startup in the background and download quietly. Apply on the next launch or when the app closes.
+- Never apply or prompt while streaming or recording. This pulls one rule forward from 6.2 because restarting mid-stream is unsafe.
+- One plain status line. No new settings page. A failed check stays silent and is logged locally.
+- Update feed over HTTPS only, with integrity checks. Proposed host: GitHub Releases on this public repo.
+- Keep the updater behind an interface so 6.2 can add staging and rollback.
+- Done when an automated test updates version N to N+1 and settings and a dummy saved key survive.
+
+### 4. Bundled FFmpeg (blocked on Colin's license decision)
+- Write a checklist of required encoders, muxers, and protocols, plus a script that verifies a candidate build against it.
+- After approval, pin the build by version and SHA-256 in the release workflow and include its license notices. The app itself still never downloads FFmpeg.
+- `libx264` is GPL-licensed. An LGPL-only build would drop it, which means adding another software encoder (for example `h264_mf` or OpenH264) and reworking fallback, replay, and overload thresholds. H.264 patent licensing is a separate question for review.
+
+### 5. Redacted crash and performance reports
+- Catch unhandled exceptions in `Program.cs` and write a crash report under `%LOCALAPPDATA%\PulseCast\telemetry`.
+- Write one small performance summary per session: version, encoder, fps, dropped frames, P95 latency, duration.
+- Use an allowlist of fields. For crashes, record exception types, HRESULTs, and method names, and leave out free-text messages and file paths. Run everything through `DiagnosticRedactor` as a second layer.
+- Cap the number of stored reports. Writing a report must never crash or delay the app.
+- Local only, with an "Open reports folder" link in Advanced. Sending reports anywhere needs Colin's approval.
+- Done when tests inject dummy keys and URLs into crashes and sessions and find none in the output.
+
+## Decisions for Colin
+| Decision | Needed by | Suggested default | Status |
+|---|---|---|---|
+| Installer tool and update host | Phase 2 | Velopack + GitHub Releases | Open |
+| Code signing certificate | Before public release | Unsigned for internal testing | Open |
+| FFmpeg distribution license | Phase 4 | None; needs review | Open |
+| Whether reports leave the PC | Phase 5 | Local only | Open |
+
+## Out of scope (6.2)
+Staged installs, one-click rollback, Safe Mode, and extensions.
+
+## Acceptance
+- Automated: phases 1 to 5 above, with both CI runs green.
+- Manual, with Colin's approval: clean install, first run, and update on a stock Windows PC. Status: NOT RUN.

@@ -48,10 +48,12 @@ internal static class StreamKeyStore
         set => _storageDirectoryOverride = string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
-    internal static string FilePath(StreamKeySlot slot)
-        => Path.Combine(StorageDirectory, slot == StreamKeySlot.Also
+    internal static string FilePath(StreamKeySlot slot) => Path.Combine(StorageDirectory, FileName(slot));
+
+    internal static string FileName(StreamKeySlot slot)
+        => slot == StreamKeySlot.Also
             ? "pulsecast.also.streamkey.dpapi"
-            : "pulsecast.streamkey.dpapi");
+            : "pulsecast.streamkey.dpapi";
 
     /// <summary>
     /// Encrypts and writes <paramref name="key"/>. Empty keys delete the saved blob.

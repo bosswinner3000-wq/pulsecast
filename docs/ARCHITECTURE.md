@@ -22,6 +22,8 @@ deadline and a concurrent connection cap. Trusted local HTTPS soak and real-phon
 Milestone 5.5 polishes first-run, session copy, and the Remote/phone pages. Stream keys stay out of
 `pulsecast.json`. Optional Save key for reuse (off by default) stores keys only as Windows DPAPI
 CurrentUser ciphertext beside the preferences file.
+`AppDataPaths` keeps both beside the executable unless `pulsecast.installed` is present there;
+installed builds use `%LOCALAPPDATA%\PulseCast\data`, created once with a copy of any earlier files.
 Remote Go live, Stop, and Save replay start on the UI thread; the router then waits briefly off
 that thread and reports the outcome, or 202 while the command is still running.
 Live camera capture (PR #22, in progress) opens Windows Media Foundation BGRA frames through an

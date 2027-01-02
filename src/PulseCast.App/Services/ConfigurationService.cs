@@ -27,7 +27,7 @@ public static class ConfigurationService
         "Authorization"
     };
 
-    private static string ConfigPath => Path.Combine(AppContext.BaseDirectory, "pulsecast.json");
+    private static string ConfigPath => Path.Combine(AppDataPaths.DataDirectory, AppDataPaths.ConfigFileName);
 
     public static string ConfigFilePath => ConfigPath;
 
