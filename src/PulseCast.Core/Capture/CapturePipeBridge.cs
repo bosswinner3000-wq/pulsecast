@@ -209,9 +209,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     public async Task StopAsync()
     {
         try { _cts?.Cancel(); } catch { /* ignore */ }
+        // Leave any held frame for a replacement bridge. Reading it here would let a
+        // stalled GPU readback block this bounded teardown.
         _session.VideoQueue.SetDeferredConsumer(false);
-        // Hand back any held frame so a later reader of the queue still gets it.
-        _session.VideoQueue.PullDeferred();
 
         // WaitForConnectionAsync is not reliably cancelled on Windows, and disposing
         // the server while that wait is pending can deadlock. Connect a short-lived

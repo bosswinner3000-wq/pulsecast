@@ -122,6 +122,24 @@ public class FrameProcessingTests
     }
 
     [Fact]
+    public async Task Stop_SkipsReadback_AndReplacementBridgeGetsHeldFrame()
+    {
+        await using var session = new CaptureSession(null, null, null);
+        var reads = 0;
+        using var source = Source(session.VideoQueue, session.Privacy, session.Copies, () => Interlocked.Increment(ref reads));
+        var first = new CapturePipeBridge(session, W, H, frameRate: 30);
+        first.BeginAccept();
+        source.Offer(new FakeFrame(7));
+        await first.DisposeAsync();
+        Assert.Equal(0, Volatile.Read(ref reads));
+
+        await using var second = new CapturePipeBridge(session, W, H, frameRate: 30);
+        second.BeginAccept();
+        using var client = PipeTestIo.Connect(second.VideoPipePath);
+        Assert.Equal(7, await ReadAsync(client));
+    }
+
+    [Fact]
     public async Task Pump_PrivacyOffDuringCompose_DoesNotWriteFrame()
     {
         await using var session = new CaptureSession(null, null, null);
