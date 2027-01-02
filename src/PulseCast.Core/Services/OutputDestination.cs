@@ -9,9 +9,26 @@ public static class OutputDestination
     public const string YouTube = "YouTube";
     public const string RecordToThisPc = "Record to this PC";
     public const string LocalTest = "Local test (MediaMTX)";
-    public const string CustomRtmp = "Custom RTMP / RTMPS";
+    public const string CustomRtmp = "Other platform";
+    private const string LegacyCustomRtmp = "Custom RTMP / RTMPS";
     public const string CustomSrt = "Custom SRT";
     public const string CustomWhip = "Custom WHIP";
+
+    public const string OtherPlatformHint = "Paste the server address from your streaming platform.";
+
+    /// <summary>Maps the name older versions saved to the current one.</summary>
+    public static string NormalizeSaved(string destination) =>
+        string.Equals(destination?.Trim(), LegacyCustomRtmp, StringComparison.OrdinalIgnoreCase)
+            ? CustomRtmp
+            : destination!;
+
+    /// <summary>True when the address is one PulseCast fills in for a listed destination.</summary>
+    public static bool IsPresetServerUrl(string? serverUrl)
+    {
+        var url = serverUrl?.Trim();
+        return !string.IsNullOrEmpty(url) &&
+            All.Any(d => string.Equals(SuggestedServerUrl(d), url, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Primary picker order — platforms and local record before protocol customs.</summary>
     public static readonly string[] All =

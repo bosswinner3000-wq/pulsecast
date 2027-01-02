@@ -161,7 +161,9 @@ public sealed class FirstRunGuideForm : Form
             default:
                 _stepLabel.Text = "4 · Go live";
                 _bodyLabel.Text =
-                    "Paste your stream key on the main window, then press Go live.\r\n" +
+                    (SelectedPlatform == StreamingPlatform.Custom
+                        ? "Paste your platform's server address and stream key, then press Go live.\r\n"
+                        : "Paste your stream key on the main window, then press Go live.\r\n") +
                     "The key stays off disk unless you turn on Save key for reuse.\r\n" +
                     "Video quality and Auto encoder are already set.";
                 _primaryButton.Text = "Open main window";

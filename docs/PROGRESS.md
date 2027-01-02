@@ -40,6 +40,8 @@ Approved default: after "Hide everything", the stream ends cleanly. This default
 
 Slice 2 connects `PulseCast.Studio` to `PulseCast.Core`: screen picking, preview while live, Go live and stop, Hide everything, status, click-only quality step-down, output settings, and opt-in saved keys. Destination, encoder discovery, sound device, and screen picker rules moved from `MainForm` into `OutputSettings.cs`, and both windows use them. `SessionEvents` delivers engine events to the UI thread and stops the session on close. Hide everything ends the stream. Settings save when the panel closes, and an unreadable settings file is left alone. Replay, studio mode, virtual camera, and hotkey values carry over unchanged. No licenses view yet, because its data is not on `main`. Local run with a stub encoder and fake capture: **PASS** (27 of 27). Real screen picker, real streaming, and Dell checks: **NOT RUN**.
 
+"Other platform" replaces "Custom RTMP / RTMPS" in both windows and "Custom" in the first-run guide. Settings saved under the old names still load. Switching to it clears a preset server address and keeps a typed one, for the main and "Also send to" destinations. Loading settings never clears an address. The WinForms window now shows the address field as soon as the destination needs it. Local run: **PASS** for the new tests and all 29 WPF tests; WinForms suite 876 of 877, with the known `ReplayBufferTests` reserved-name failure on Windows Server 2022. Dell check: **NOT RUN**.
+
 Next WPF slice: first-run guide.
 
 ## Engine performance test in CI

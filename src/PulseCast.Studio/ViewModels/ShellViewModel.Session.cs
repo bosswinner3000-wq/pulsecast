@@ -128,7 +128,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             if (value is null || value == _settings.Destination) return;
             _settings.ChangeDestination(value);
             Edited(nameof(Destination), nameof(ServerUrl), nameof(SaveCopy), nameof(IsStreaming),
-                nameof(IsServerUrlVisible), nameof(KeyLabel), nameof(ProtocolNote), nameof(HasProtocolNote),
+                nameof(IsServerUrlVisible), nameof(HasServerUrlHint), nameof(KeyLabel), nameof(ProtocolNote), nameof(HasProtocolNote),
                 nameof(GoLiveLabel), nameof(Summary), nameof(PreviewMessage));
         }
     }
@@ -239,7 +239,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         {
             if (value is null || value == _settings.AlsoSendTo) return;
             _settings.ChangeAlsoSendTo(value);
-            Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(AlsoKeyLabel), nameof(Summary));
+            Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary));
             RefreshLanes();
         }
     }
@@ -276,6 +276,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public string AlsoKeyLabel => OutputSettingsRules.IsWhip(AlsoSendTo) ? "Second WHIP token (optional)" : "Second stream key";
     public bool HasAlso => DualOutput.IsEnabled(AlsoSendTo);
     public bool UsesScreen => _settings.InputKind == CaptureInputKind.WindowsCapture;
+    public string ServerUrlHint => OutputDestination.OtherPlatformHint;
+    public bool HasServerUrlHint => OutputSettingsRules.ShowsServerUrlHint(Destination);
+    public bool HasAlsoServerUrlHint => OutputSettingsRules.ShowsServerUrlHint(AlsoSendTo);
     public bool HasProtocolNote => OutputSettingsRules.ShowsProtocolNote(Destination);
     public string ProtocolNote => OutputDestination.NonRtmpReceiverHonesty;
     public string AlsoNote => DualOutput.ReceiverProofHonesty;
@@ -644,6 +647,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
         return text switch
         {
             StreamSessionController.PickSourceMessage => "Choose a screen or window to share.",
+            "RTMP / RTMPS URL is required." => "Enter your server address to go live.",
+            "Also send to: RTMP / RTMPS URL is required." => "Enter the second server address in Settings under Advanced.",
             "Stream Key is required." => "Enter your stream key to go live.",
             "Also send to: Stream Key is required." => "Enter the second stream key in Settings under Advanced.",
             "Stopped" => _endedByHiding ? "Everything is hidden." : IsRecordOnly ? "Recording ended." : "Stream ended.",
