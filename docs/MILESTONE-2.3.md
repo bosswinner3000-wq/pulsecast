@@ -21,7 +21,7 @@ A second portrait canvas from the same sources/layers, with its own crop and lay
 
 ## Explicit honesty / deferrals
 - **Studio Mode** — not present; Vertical is a second canvas orientation, not preview/program.
-- **Preview only** — portrait is previewed. Dual destination waits on **Milestone 5.2**. Vertical recording is **not wired**. Milestone 1.5 Save a copy still records the landscape encode canvas.
+- **Preview only** — portrait is previewed. Dual destination waits on **Milestone 5.2**. Vertical recording was **not wired** in 2.3; Record to this PC under Also send to now provides it. Milestone 1.5 Save a copy still records the landscape encode canvas.
 - Camera remains a stub/placeholder (same as 2.2).
 - **1080p30 CPU cost** of portrait composition on the encode thread is **untested on hardware**.
 - Live receiver / Dell soak / real NVENC-QSV-AMF / Twitch-YouTube RTMPS — **PulseCast Dev** owns evidence. Mocks cannot replace those.
