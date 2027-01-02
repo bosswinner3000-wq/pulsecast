@@ -202,7 +202,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
             : IsRunning ? "There is no replay to save yet." : "Start streaming or recording to save a replay.",
         "Took studio preview to program." => "Now showing. " + LayoutNotice(),
         "Privacy stays off until the next Go live." => "Everything stays hidden until you start again.",
-        _ => text
+        _ => PlainMessages.Command(text)
     };
 
     bool ISessionCommandView.IsClosed => _closed;

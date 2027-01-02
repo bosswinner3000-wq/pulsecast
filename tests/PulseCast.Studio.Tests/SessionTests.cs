@@ -39,7 +39,7 @@ internal sealed class Rig : IDisposable
 
     private readonly List<Stream> _pipes = [];
 
-    public ShellViewModel Open(bool failLaunch = false, bool capture = false, bool app = false, StreamService? service = null)
+    public ShellViewModel Open(bool failLaunch = false, bool capture = false, bool app = false, StreamService? service = null, bool developer = true)
     {
         Service = service ?? (failLaunch
             ? new StreamService(_ => throw new InvalidOperationException("launch failed for " + Key)) { FfmpegPath = _stub }
@@ -53,7 +53,8 @@ internal sealed class Rig : IDisposable
             CaptureSupported = () => true,
             Advanced = Advanced,
             SaveLayouts = app,
-            OpenGuideOnFirstRun = app
+            OpenGuideOnFirstRun = app,
+            DeveloperOptions = developer
         });
         _models.Add(vm);
         return vm;

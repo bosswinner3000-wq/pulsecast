@@ -36,6 +36,7 @@ public partial class MainWindow : Window
         Post = action => window.Dispatcher.BeginInvoke(action),
         SaveLayouts = true,
         OpenGuideOnFirstRun = true,
+        DeveloperOptions = SessionHost.DeveloperOptionsRequested,
         PickSource = async () =>
         {
             var (selection, item) = await WgcSourcePicker.PickItemAsync(new WindowInteropHelper(window).Handle);

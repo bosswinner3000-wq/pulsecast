@@ -41,7 +41,7 @@ public sealed partial class ShellViewModel
     private void NoteEncoder()
     {
         var note = _service.LastEncoderSelectionExplanation ?? string.Empty;
-        _encoderNote = DiagnosticRedactor.Redact(note, StreamKey, AlsoStreamKey);
+        _encoderNote = DiagnosticRedactor.Redact(PlainMessages.Encoder(_service.LastEncoderSelection), StreamKey, AlsoStreamKey);
         RaiseAll(nameof(EncoderNote), nameof(HasEncoderNote));
         // Auto choosing the Windows encoder is normal. Losing a chosen or probed one is worth saying.
         if (_service.LastEncoderSelection is { FellBack: true } chosen && !note.StartsWith("Auto:", StringComparison.Ordinal))

@@ -107,7 +107,7 @@ public class PortedShellTests
         Layout(w);
         var shown = Descendants(w.Root).OfType<TextBlock>().Select(t => t.Text).ToList();
         Assert.Contains(vm.AlsoNote, shown);
-        Assert.Contains("pending", vm.AlsoNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("fully tested", vm.AlsoNote, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("PulseCast Dev", vm.AlsoNote);
         Assert.Contains("Vertical", vm.LaneStatus, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(vm.LaneStatus, shown);
@@ -116,13 +116,13 @@ public class PortedShellTests
         box.SelectedItem = OutputDestination.RecordToThisPc;
         Layout(w);
         Assert.Equal(Visibility.Collapsed, w.AlsoDetails.Visibility);
-        Assert.Contains("vertical canvas", vm.AlsoNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("vertical version", vm.AlsoNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Vertical", vm.LaneStatus, StringComparison.OrdinalIgnoreCase);
 
         box.SelectedItem = OutputDestination.YouTube;
         Layout(w);
         Assert.Equal(Visibility.Visible, w.AlsoDetails.Visibility);
-        Assert.Contains("pending", vm.AlsoNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("fully tested", vm.AlsoNote, StringComparison.OrdinalIgnoreCase);
         w.Close();
     });
 

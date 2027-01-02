@@ -246,8 +246,10 @@
 <ComboBox ItemsSource="{Binding Encoders}" SelectedItem="{Binding Encoder}" Margin="0,0,0,8" AutomationProperties.Name="Encoder" />
 <TextBlock Text="Bitrate (kbps)" Style="{StaticResource FieldLabel}" />
 <TextBox Text="{Binding BitrateText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Bitrate (kbps)" />
+<StackPanel x:Name="DeveloperInput" Visibility="{Binding ShowDeveloperOptions, Converter={StaticResource Show}}">
 <TextBlock Text="Video source" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Inputs}" SelectedItem="{Binding Input}" Margin="0,0,0,8" AutomationProperties.Name="Video source" />
+</StackPanel>
 <TextBlock Text="Recording file" Style="{StaticResource FieldLabel}" />
 <TextBox Text="{Binding RecordingPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Recording file" />
 <TextBlock Text="Sound devices" Style="{StaticResource SubHeading}" />
@@ -274,8 +276,10 @@
 <TextBlock Text="{Binding PrimaryLaneStatus}" Style="{StaticResource MutedText}" />
 <TextBlock Text="{Binding LaneStatus}" Style="{StaticResource MutedText}" />
 </StackPanel>
+<StackPanel x:Name="DeveloperSecurity" Visibility="{Binding ShowDeveloperOptions, Converter={StaticResource Show}}">
 <TextBlock Text="Connection security" Style="{StaticResource SubHeading}" />
 <CheckBox Content="Check the server's security certificate" IsChecked="{Binding TlsVerify}" HorizontalAlignment="Left" Margin="0,0,0,6" />
+</StackPanel>
 </StackPanel>
 <TextBlock Text="{Binding EncoderNote}" Style="{StaticResource MutedText}" Margin="0,4,0,0" Visibility="{Binding HasEncoderNote, Converter={StaticResource Show}}" />
 <ContentControl x:Name="AdvancedHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource AdvancedSettingsView}" />

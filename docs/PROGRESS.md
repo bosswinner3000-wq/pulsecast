@@ -83,6 +83,10 @@ Next WPF slice: first-run guide. It and later screens use the `BrandLogo` contro
 
 "Other platform" replaces "Custom RTMP / RTMPS" in both windows and "Custom" in the first-run guide. Settings saved under the old names still load. Switching to it clears a preset server address and keeps a typed one, for the main and "Also send to" destinations. Loading settings never clears an address. The WinForms window now shows the address field as soon as the destination needs it. A cleared address stays empty after a restart. Local run before the review fixes: **PASS** for all 36 WPF tests; WinForms suite 921 of 922, with the known `ReplayBufferTests` reserved-name failure on Windows Server 2022. Final results are on the PR's CI. Dell check: **NOT RUN**.
 
+## Final polish
+
+The WPF app hides the "Local test (MediaMTX)" destination, the test pattern input, and the switch that turns off certificate checks. Setting `PULSECAST_DEV_OPTIONS=1` before launch shows them again for developers. A new install starts on Twitch. A saved local test destination with a custom address or a saved key opens as "Other platform" with the same address, and a local RTMP server can still be entered there. Certificate checks stay on. `PlainMessages` rewrites technical validation, connection, encoder, health, replay, and settings messages for the window, while engine logs keep their wording. The app icon was already in place. Local run with a stub encoder: **PASS** (146 of 146 WPF tests). Dell check: **NOT RUN**.
+
 ## Engine performance test in CI
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.

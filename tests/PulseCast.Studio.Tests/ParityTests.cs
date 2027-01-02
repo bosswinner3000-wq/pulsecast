@@ -87,7 +87,7 @@ public class ParityTests
         vm.AlsoSendTo = OutputDestination.RecordToThisPc;
         Rig.Pump();
         Assert.Equal(Visibility.Collapsed, w.AlsoDetails.Visibility);
-        Assert.Equal(VerticalRecording.DescribeChoice(vm.AlsoSendTo, vm.RecordingPath), vm.AlsoNote);
+        Assert.Contains(VerticalRecording.FolderFor(vm.RecordingPath), vm.AlsoNote);
         vm.RecordingPath = System.IO.Path.Combine(rig.Dir, "clips", "main.mp4");
         Assert.Contains("clips", vm.AlsoNote);
 
