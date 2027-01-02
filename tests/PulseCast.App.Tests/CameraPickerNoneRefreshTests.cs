@@ -9,6 +9,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 3.2 review: CAMERA picker (none) survives hot-plug refresh.</summary>
+[Collection("PulseCastConfigFile")]
 public class CameraPickerNoneRefreshTests
 {
     [Fact]

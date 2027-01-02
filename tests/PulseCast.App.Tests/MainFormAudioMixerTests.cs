@@ -5,6 +5,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 4.1 UI: slim mixer strip with plain names, level, mute, filters.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormAudioMixerTests
 {
     [Fact]

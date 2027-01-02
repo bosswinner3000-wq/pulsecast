@@ -8,6 +8,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 5.4 UI: PulseCast Remote pairing + local control surface on the PC.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormRemoteTests
 {
     [Fact]

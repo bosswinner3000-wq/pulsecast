@@ -8,6 +8,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 3.3 UI: Use my phone next to Your camera in Basic settings.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormPhoneTests
 {
     [Fact]

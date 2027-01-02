@@ -9,6 +9,7 @@ namespace PulseCast.App.Tests;
 /// Milestone 2.1: preview is the dominant region; controls orbit it and cannot
 /// collapse it by default at a normal laptop working area.
 /// </summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormHonestPreviewLayoutTests
 {
     [Fact]

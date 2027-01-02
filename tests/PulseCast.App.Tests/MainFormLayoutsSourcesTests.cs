@@ -7,6 +7,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 3.1 UI: named layouts + plain sources; no collection manager.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormLayoutsSourcesTests
 {
     [Fact]

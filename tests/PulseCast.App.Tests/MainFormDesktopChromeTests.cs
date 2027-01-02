@@ -5,6 +5,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 5.5 desktop chrome: preview-first shell, grouped rails, live badge.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormDesktopChromeTests
 {
     [Fact]
