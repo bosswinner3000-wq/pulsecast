@@ -189,7 +189,7 @@ internal sealed class SessionCommandController
                 e => string.Equals(e.DisplayName, look, StringComparison.OrdinalIgnoreCase));
             if (entry is not null)
             {
-                _service.Layouts.Apply(entry.Kind);
+                _service.Studio.ApplyTaken(() => _service.Layouts.Apply(entry.Kind));
             }
         }
 

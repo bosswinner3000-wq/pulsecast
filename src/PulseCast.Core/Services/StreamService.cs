@@ -114,6 +114,7 @@ public sealed partial class StreamService : IAsyncDisposable
         Cameras = cameras ?? throw new ArgumentNullException(nameof(cameras));
         _cameraFactory = cameraFactory ?? throw new ArgumentNullException(nameof(cameraFactory));
         Layouts = new LayoutSession(Layers, Cameras);
+        Studio.Fade = Layers.Fade;
         var phoneFeed = new PulseCast.App.Capture.Phone.PhoneCameraFeed();
         PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(phoneFeed, Cameras);
         CameraFrames = new CameraLayerCapturePump(
