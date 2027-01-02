@@ -10,7 +10,7 @@ public class FfmpegMoreOutputsTests
     {
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
-        Encoder = "x264",
+        Encoder = "Windows",
         BitrateKbps = 2500,
         Destination = OutputDestination.LocalTest
     };
@@ -27,6 +27,7 @@ public class FfmpegMoreOutputsTests
 
         Assert.Equal("-y", args[0]);
         Assert.Contains("mpegts", args);
+        Assert.Equal("100", args[args.IndexOf("-profile:v") + 1]);
         Assert.DoesNotContain(args, a => a.Equals("flv", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(args, a => a.StartsWith("srt://", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(args, a => a.Contains("streamid=", StringComparison.OrdinalIgnoreCase)
@@ -44,6 +45,7 @@ public class FfmpegMoreOutputsTests
         var args = FfmpegCommandBuilder.BuildArgumentList(config).ToList();
 
         Assert.Contains("whip", args);
+        Assert.DoesNotContain("-profile:v", args);
         Assert.Contains("https://example.com/whip/endpoint", args);
         Assert.DoesNotContain("-headers", args);
         Assert.Contains("-authorization", args);

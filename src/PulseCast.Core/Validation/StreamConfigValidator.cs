@@ -8,7 +8,7 @@ public static class StreamConfigValidator
 {
     public static readonly HashSet<string> AllowedEncoders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Auto", "NVENC", "QSV", "AMF", "x264"
+        "Auto", "NVENC", "QSV", "AMF", "Windows"
     };
 
     public const int MinBitrateKbps = 500;
@@ -297,7 +297,7 @@ public static class StreamConfigValidator
     {
         if (string.IsNullOrWhiteSpace(encoder) || !AllowedEncoders.Contains(encoder.Trim()))
         {
-            return "Encoder must be one of Auto, NVENC, QSV, AMF, or x264.";
+            return "Encoder must be one of Auto, NVENC, QSV, AMF, or Windows.";
         }
 
         return null;

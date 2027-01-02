@@ -158,7 +158,7 @@ public class DualOutputTests
             AlsoSendTo = OutputDestination.YouTube,
             AlsoServerUrl = "rtmps://a.rtmps.youtube.com/live2",
             AlsoStreamKey = "also",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500,
             RecordLocally = true,
             LocalRecordingPath = @"C:\Videos\PulseCast\copy.mp4"
@@ -185,7 +185,7 @@ public class DualOutputTests
             ServerUrl = "rtmp://localhost/live/vertical",
             StreamKey = "v-key",
             Destination = OutputDestination.LocalTest,
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500,
             PublishCanvas = OutputCanvas.Vertical,
             CaptureWidth = 1080,

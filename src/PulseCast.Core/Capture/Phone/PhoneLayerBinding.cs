@@ -11,7 +11,14 @@ public static class PhoneLayerBinding
     public static void Refresh(
         PreviewLayerGraph graph,
         CameraDeviceHub hub,
-        bool phoneLayersExplicitlyUnbound)
+        bool phoneLayersExplicitlyUnbound) =>
+        Refresh(graph, hub, phoneLayersExplicitlyUnbound, null);
+
+    internal static void Refresh(
+        PreviewLayerGraph graph,
+        CameraDeviceHub hub,
+        bool phoneLayersExplicitlyUnbound,
+        Func<string, bool>? awaitingSavedDevice)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(hub);
@@ -34,7 +41,7 @@ public static class PhoneLayerBinding
                 continue;
             }
 
-            if (!phoneLayersExplicitlyUnbound)
+            if (!phoneLayersExplicitlyUnbound && awaitingSavedDevice?.Invoke(layer.Id) != true)
             {
                 CameraLayerBinder.TryBindFromHub(layer, hub, CameraDeviceKind.Phone);
             }

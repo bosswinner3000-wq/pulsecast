@@ -69,6 +69,7 @@ public sealed class LayoutSession
             lock (_gate)
             {
                 _preferredWebcamId = value;
+                _waitForPreferredWebcam = false;
             }
         }
     }
@@ -178,7 +179,10 @@ public sealed class LayoutSession
         _graph.Changed -= OnGraphChanged;
     }
 
-    public void Apply(NamedLayoutKind kind)
+    public void Apply(NamedLayoutKind kind) => Apply(kind, keepCameraState: false);
+
+    // keepCameraState leaves a hidden or removed camera layer as the user left it.
+    private void Apply(NamedLayoutKind kind, bool keepCameraState)
     {
         if (kind is not NamedLayoutKind.Screen
             and not NamedLayoutKind.ScreenAndCamera
@@ -206,10 +210,10 @@ public sealed class LayoutSession
                         ApplyScreenHonesty();
                         break;
                     case NamedLayoutKind.ScreenAndCamera:
-                        EnsureCamera(pip: true);
+                        EnsureCamera(pip: true, keepCameraState);
                         break;
                     case NamedLayoutKind.Camera:
-                        EnsureCamera(pip: false);
+                        EnsureCamera(pip: false, keepCameraState);
                         break;
                 }
             }
@@ -232,7 +236,7 @@ public sealed class LayoutSession
 
         if (current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera)
         {
-            Apply(current);
+            Apply(current, keepCameraState: true);
         }
     }
 
@@ -291,10 +295,17 @@ public sealed class LayoutSession
         _autoHiddenByScreen.Clear();
     }
 
-    private void EnsureCamera(bool pip)
+    private void EnsureCamera(bool pip, bool keepCameraState)
     {
         var layout = pip ? NamedLayoutKind.ScreenAndCamera : NamedLayoutKind.Camera;
         var camera = _graph.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub);
+        if (camera is null && keepCameraState)
+        {
+            _honestyNote = pip ? ScreenAndCameraWaitingHonesty : CameraWaitingHonesty;
+            _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
+            return;
+        }
+
         if (camera is null)
         {
             camera = _graph.AddFromCatalog(PreviewLayerKind.CameraStub);
@@ -343,7 +354,11 @@ public sealed class LayoutSession
             _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
         }
 
-        _graph.SetVisible(camera.Id, true);
+        if (!keepCameraState)
+        {
+            _graph.SetVisible(camera.Id, true);
+        }
+
         _graph.Select(camera.Id);
         _graph.NotifyMutated();
     }
@@ -361,11 +376,19 @@ public sealed class LayoutSession
             : null;
         if (preferred is not null && preferred.Kind == CameraDeviceKind.Webcam)
         {
+            _waitForPreferredWebcam = false;
             CameraLayerBinder.BindListedDevice(
                 camera,
                 preferred,
                 ResolvePreferredMode(preferred));
             return camera.IsBoundToDevice;
+        }
+
+        if (_waitForPreferredWebcam)
+        {
+            // A restored camera that is missing must not be swapped for another one.
+            CameraLayerBinder.Unbind(camera);
+            return false;
         }
 
         var fallback = _cameras.OfKind(CameraDeviceKind.Webcam).FirstOrDefault();
@@ -414,5 +437,62 @@ public sealed class LayoutSession
             or PreviewLayerKind.CaptureCardStub
             or PreviewLayerKind.VirtualCameraStub;
 
-    private readonly record struct CameraPlacement(float X, float Y, float Width, float Height);
+    private bool _waitForPreferredWebcam;
+
+    internal sealed record State(
+        NamedLayoutKind Current,
+        string? PreferredWebcamId,
+        bool CameraExplicitlyUnbound,
+        Dictionary<string, string> Modes,
+        Dictionary<NamedLayoutKind, CameraPlacement> Placements,
+        HashSet<string> AutoHidden);
+
+    internal State ExportState()
+    {
+        lock (_gate)
+        {
+            RememberCameraPlacement(_current);
+            return new State(
+                _current,
+                _preferredWebcamId,
+                _cameraExplicitlyUnbound,
+                new Dictionary<string, string>(_preferredModeByDevice, StringComparer.Ordinal),
+                new Dictionary<NamedLayoutKind, CameraPlacement>(_cameraPlacement),
+                new HashSet<string>(_autoHiddenByScreen, StringComparer.Ordinal));
+        }
+    }
+
+    /// <summary>Restores saved state over an already rebuilt graph without hiding or moving layers.</summary>
+    internal void ImportState(State state)
+    {
+        lock (_gate)
+        {
+            _current = state.Current;
+            _preferredWebcamId = state.PreferredWebcamId;
+            _waitForPreferredWebcam = state.PreferredWebcamId is not null;
+            _cameraExplicitlyUnbound = state.CameraExplicitlyUnbound;
+            _preferredModeByDevice.Clear();
+            foreach (var (id, mode) in state.Modes) _preferredModeByDevice[id] = mode;
+            _cameraPlacement.Clear();
+            foreach (var (kind, placement) in state.Placements) _cameraPlacement[kind] = placement;
+            _autoHiddenByScreen.Clear();
+            _autoHiddenByScreen.UnionWith(state.AutoHidden);
+        }
+
+        if (state.Current != NamedLayoutKind.Screen)
+        {
+            Apply(state.Current, keepCameraState: true);
+        }
+        else
+        {
+            lock (_gate)
+            {
+                ApplyScreenHonesty();
+            }
+
+            Changed?.Invoke();
+        }
+    }
+
+    internal readonly record struct CameraPlacement(float X, float Y, float Width, float Height);
 }

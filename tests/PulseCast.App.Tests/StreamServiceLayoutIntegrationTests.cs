@@ -46,12 +46,12 @@ public class StreamServiceLayoutIntegrationTests
             Assert.Equal(frame[pip], preview[pip]);
 
             service.Layouts.Apply(NamedLayoutKind.Screen);
-            var deadline = DateTime.UtcNow.AddSeconds(3);
+            var budget = new PipeTestIo.ReadBudget(TimeSpan.FromSeconds(3));
             var hidden = false;
-            while (DateTime.UtcNow < deadline)
+            while (true)
             {
                 var next = new byte[8 * 8 * 4];
-                var remaining = deadline - DateTime.UtcNow;
+                var remaining = budget.Next();
                 if (remaining <= TimeSpan.Zero)
                 {
                     break;
@@ -149,26 +149,44 @@ public class StreamServiceLayoutIntegrationTests
     }
 
     [Fact]
-    public void NewStreamService_StartsOnScreenLayout_AndDoesNotPersistSources()
+    public void NewStreamService_StartsOnScreenLayout_UntilSavedSourcesLoad()
     {
-        var first = new StreamService();
-        first.Layouts.Apply(NamedLayoutKind.Camera);
-        first.Layers.AddFromSource(SourceKind.Text);
-        Assert.Equal(NamedLayoutKind.Camera, first.Layouts.Current);
-        Assert.NotEmpty(first.Layers.Layers);
+        var path = Path.Combine(Path.GetTempPath(), $"pc-layouts-{Guid.NewGuid():N}.json");
+        try
+        {
+            var first = new StreamService();
+            using (var store = new SavedLayouts(first, new CameraLayoutController(first), path))
+            {
+                store.Load();
+                first.Layouts.Apply(NamedLayoutKind.Camera);
+                first.Layers.AddFromSource(SourceKind.Text);
+            }
 
-        var second = new StreamService();
-        Assert.Equal(NamedLayoutKind.Screen, second.Layouts.Current);
-        Assert.Empty(second.Layers.Layers);
-        Assert.Contains("Screen", second.Layouts.HonestyNote, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(NamedLayoutKind.Camera, first.Layouts.Current);
+            Assert.NotEmpty(first.Layers.Layers);
+
+            var second = new StreamService();
+            Assert.Equal(NamedLayoutKind.Screen, second.Layouts.Current);
+            Assert.Empty(second.Layers.Layers);
+            Assert.Contains("Screen", second.Layouts.HonestyNote, StringComparison.OrdinalIgnoreCase);
+
+            using var restored = new SavedLayouts(second, new CameraLayoutController(second), path);
+            restored.Load();
+            Assert.Equal(NamedLayoutKind.Camera, second.Layouts.Current);
+            Assert.Equal(first.Layers.Layers.Select(l => l.Kind), second.Layers.Layers.Select(l => l.Kind));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     private static StreamConfig CaptureConfig(int width, int height) => new()
     {
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
-        Encoder = EncoderLabels.X264,
-        ResolvedFfmpegEncoder = "libx264",
+        Encoder = EncoderLabels.Windows,
+        ResolvedFfmpegEncoder = "h264_mf",
         BitrateKbps = 2500,
         InputKind = CaptureInputKind.WindowsCapture,
         CaptureWidth = width,
