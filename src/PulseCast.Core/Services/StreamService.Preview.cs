@@ -13,12 +13,14 @@ public sealed partial class StreamService
 
     private volatile CaptureSession? _previewSession;
     private Action? _previewFaultHandler;
-    private volatile bool _previewHidden;
 
     /// <summary>True while capture runs for the preview only.</summary>
     public bool IsPreviewing => _previewSession is not null;
 
     internal CaptureSession? PreviewSession => _previewSession;
+
+    /// <summary>Raised on a background thread when a running preview ends because its source closed.</summary>
+    internal event Action? PreviewEnded;
 
     /// <summary>Why the last preview ended on its own, or null.</summary>
     public string? LastPreviewFailure { get; private set; }
@@ -49,8 +51,14 @@ public sealed partial class StreamService
             }
 
             await StopPreviewCoreAsync().ConfigureAwait(false);
+            if (PreviewBlockedByPrivacy)
+            {
+                return false;
+            }
+
+            // Only a start that threw can leave outputs attached while idle.
+            DetachPreviewOutputs();
             LastPreviewFailure = null;
-            _previewHidden = false;
             _previewSession = session;
             started = true;
             _previewFaultHandler = () => _ = EndFaultedPreviewAsync(session);
@@ -140,10 +148,12 @@ public sealed partial class StreamService
 
     private bool PreviewBlockedByPrivacy => _privacyEnding || Preview.IsPrivacyCoverVisible;
 
+    /// <summary>The studio cover is raised only by <see cref="PrivacyOff"/>, never by a closed source.</summary>
+    private bool PreviewHiddenByUser => _privacyEnding || Studio.IsPrivacyCoverVisible;
+
     /// <summary>Hides the preview now and releases its devices in the background.</summary>
     private void HidePreview()
     {
-        _previewHidden = true;
         if (_previewSession is not { } session) return;
         session.PrivacyOff();
         _ = ReleaseHiddenPreviewAsync(session);
@@ -175,12 +185,10 @@ public sealed partial class StreamService
 
     private async Task EndFaultedPreviewAsync(CaptureSession session)
     {
-        if (ReferenceEquals(_previewSession, session))
-        {
-            LastPreviewFailure = session.LastFailure ?? "The screen or window is closed.";
-        }
-
+        if (!ReferenceEquals(_previewSession, session)) return;
+        LastPreviewFailure = session.LastFailure ?? "The screen or window is closed.";
         await ReleaseHiddenPreviewAsync(session).ConfigureAwait(false);
+        try { PreviewEnded?.Invoke(); } catch { /* a listener must not fault teardown */ }
     }
 
     private void DetachPreviewSession()
@@ -208,21 +216,18 @@ public sealed partial class StreamService
             _cameraPump = null;
         }
 
-        if (_previewHidden || _privacyEnding)
+        if (!PreviewHiddenByUser)
+        {
+            Preview.ResetIdle();
+            VerticalPreview.ResetIdle();
+        }
+
+        // Checked after the reset too, so a hide that raced it still wins.
+        if (PreviewHiddenByUser)
         {
             // Only the next Go live lifts a cover the user asked for.
             Preview.ShowPrivacyCover();
             VerticalPreview.ShowPrivacyCover();
-        }
-        else
-        {
-            Preview.ResetIdle();
-            VerticalPreview.ResetIdle();
-            if (_previewHidden)
-            {
-                Preview.ShowPrivacyCover();
-                VerticalPreview.ShowPrivacyCover();
-            }
         }
         try { await session.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
     }

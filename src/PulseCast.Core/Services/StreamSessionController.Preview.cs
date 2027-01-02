@@ -58,21 +58,22 @@ internal sealed partial class StreamSessionController
             {
                 _previewedSource = null;
                 _previewAttempted = false;
+                PreviewUnavailable = false;
                 if (_service.IsPreviewing) await _service.StopPreviewAsync().ConfigureAwait(true);
                 return;
             }
 
             // One attempt per choice, so a closed window is not retried on every keystroke.
             if (_previewAttempted && SameSource(wanted, _previewedSource)
-                && (_previewedSession is null || ReferenceEquals(_previewedSession, _service.PreviewSession)
-                    || _previewConsumed == Generation)) return;
+                && (_previewConsumed == Generation
+                    || (_previewedSession is not null && ReferenceEquals(_previewedSession, _service.PreviewSession)))) return;
             if (_service.Preview.IsPrivacyCoverVisible || !_captureSupported()) return;
 
             _previewedSource = wanted;
             _previewAttempted = true;
+            PreviewUnavailable = false;
             _previewedSession = null;
-            _previewConsumed = -1;
-            var generation = Generation;
+            _previewConsumed = Generation;
             CaptureSession session;
             try
             {
@@ -90,23 +91,38 @@ internal sealed partial class StreamSessionController
             if (started)
             {
                 _previewedSession = session;
-                _previewConsumed = generation;
+            }
+            else if (_service.LastPreviewFailure is not null && !IsBusy && !_service.Preview.IsPrivacyCoverVisible)
+            {
+                ReportPreviewFailure();
             }
             else
             {
-                if (_service.LastPreviewFailure is not null && !IsBusy && !_service.Preview.IsPrivacyCoverVisible)
-                {
-                    _view.ActivityText = PreviewFailedMessage;
-                }
-                else
-                {
-                    _previewAttempted = false;
-                }
+                _previewAttempted = false;
             }
         }
         catch (Exception)
         {
-            _view.ActivityText = PreviewFailedMessage;
+            ReportPreviewFailure();
+        }
+    }
+
+    /// <summary>True when the chosen source could not be previewed or closed while previewing.</summary>
+    public bool PreviewUnavailable { get; private set; }
+
+    private void ReportPreviewFailure()
+    {
+        PreviewUnavailable = true;
+        _view.ActivityText = PreviewFailedMessage;
+    }
+
+    /// <summary>Call on the UI thread after <see cref="StreamService.PreviewEnded"/>.</summary>
+    public void NotePreviewEnded()
+    {
+        if (!IsBusy && _previewWanted && _previewAttempted && !_service.IsPreviewing
+            && _service.LastPreviewFailure is not null && !_service.Preview.IsPrivacyCoverVisible)
+        {
+            ReportPreviewFailure();
         }
     }
 

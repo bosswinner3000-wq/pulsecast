@@ -207,6 +207,12 @@ public class SessionTests
         Rig.Until(() => rig.Service.IsPreviewing);
         Rig.Wait(vm.ShutdownAsync());
         Assert.False(rig.Service.IsPreviewing);
+
+        vm = rig.Open();
+        Rig.Wait(vm.PickScreenAsync());
+        Rig.Until(() => rig.Service.IsPreviewing);
+        ((FakeVideoCaptureSource)rig.Service.PreviewSession!.Video!).CloseSource();
+        Rig.Until(() => vm.PreviewMessage.StartsWith("Preview stopped"), () => vm.PreviewMessage);
     });
 
     [Fact]

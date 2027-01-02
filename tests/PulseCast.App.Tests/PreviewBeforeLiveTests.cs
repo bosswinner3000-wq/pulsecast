@@ -1,5 +1,6 @@
 using PulseCast.App.Capture;
 using PulseCast.App.Capture.Camera;
+using PulseCast.App.Capture.Phone;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
 using PulseCast.App.Tests.Fakes;
@@ -190,6 +191,61 @@ public class PreviewBeforeLiveTests : IAsyncLifetime
     }
 
     [Fact(Timeout = 20000)]
+    public async Task BrowserPhone_ShowsInPreview_AndIsHiddenWithIt()
+    {
+        var feed = _service.PhoneCamera.Feed;
+        var device = PhoneCameraFeed.Describe(64, 48);
+        _service.Cameras.SetExtraDevice(device);
+        var phone = _service.Layers.AddFromSource(SourceKind.YourPhone);
+        CameraLayerBinder.BindListedDevice(phone, device, device.Modes[0]);
+        Assert.Equal(PhoneCameraFeed.DeviceId, phone.BoundDeviceId);
+        await PreviewAsync(Source());
+        await WaitFor(() => feed.IsInUse);
+
+        var jpeg = ReplayJpeg.EncodeBgra(ReplayJpeg.SolidBgra(64, 48, 10, 200, 30), 64, 48);
+        await WaitFor(() => feed.Accept(jpeg, feed.Epoch, out _, out _) == PhoneCameraFeed.Result.Accepted
+            && phone.HasLiveCapture);
+
+        _session.TurnPrivacyOff();
+        Assert.True(feed.IsHidden);
+        await WaitFor(() => !feed.IsInUse);
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task Hide_WhileSwitchingSources_StaysHidden()
+    {
+        var first = new TrackedVideo(false) { StopGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        Assert.True(await _service.StartPreviewAsync(new CaptureSession(first, null, null)));
+        var second = new TrackedVideo(false);
+        var switching = _service.StartPreviewAsync(new CaptureSession(second, null, null));
+
+        _service.PrivacyOff();
+        first.StopGate.SetResult();
+
+        Assert.False(await switching);
+        Assert.True(second.Disposed);
+        Assert.True(_service.Preview.IsPrivacyCoverVisible);
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task FailedPreview_IsRetriedAfterAStream()
+    {
+        var fail = true;
+        var working = Source();
+        var source = new CaptureSourceChoice(8, 8, (c, m) =>
+            fail ? throw new InvalidOperationException("busy") : working.Create(c, m));
+        await PreviewAsync(source);
+        Assert.True(_session.PreviewUnavailable);
+
+        fail = false;
+        await _session.StartAsync(Config(), source, default);
+        await _session.StopAsync();
+        await _session.PreviewSettled;
+        Assert.True(_service.IsPreviewing);
+        Assert.False(_session.PreviewUnavailable);
+    }
+
+    [Fact(Timeout = 20000)]
     public async Task Hide_InPreview_ReleasesDevices_AndHoldsUntilGoLive()
     {
         _service.Layouts.Apply(NamedLayoutKind.Camera);
@@ -355,6 +411,7 @@ public class PreviewBeforeLiveTests : IAsyncLifetime
         public FakeVideoCaptureSource Inner { get; } = new(8, 8, 6, 7, 8,
             isStatic ? TimeSpan.FromMinutes(5) : TimeSpan.FromMilliseconds(10));
         public volatile bool Disposed;
+        public TaskCompletionSource? StopGate;
         public string DisplayName => Inner.DisplayName;
         public int Width => Inner.Width;
         public int Height => Inner.Height;
@@ -365,10 +422,14 @@ public class PreviewBeforeLiveTests : IAsyncLifetime
 
         public Task StartAsync(BoundedSampleQueue<VideoFrameSample> sink, PrivacyGate privacy, CopyAccounting copies,
             CancellationToken cancellationToken) => Inner.StartAsync(sink, privacy, copies, cancellationToken);
-        public Task StopAsync() => Inner.StopAsync();
+        public async Task StopAsync()
+        {
+            if (StopGate is not null) await StopGate.Task;
+            await Inner.StopAsync();
+        }
         public async ValueTask DisposeAsync()
         {
-            await Inner.DisposeAsync();
+            await StopAsync();
             Disposed = true;
         }
     }

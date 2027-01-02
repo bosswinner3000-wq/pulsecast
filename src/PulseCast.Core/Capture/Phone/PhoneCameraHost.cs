@@ -144,7 +144,7 @@ internal sealed class PhoneCameraHost : IDisposable
 
         return state == PhonePairingState.Reconnecting
             ? "Reconnecting to your phone. Keep the PulseCast page open on it with the camera on."
-            : "Your phone is connected over Wi-Fi. Its picture shows while you are live. Video only.";
+            : "Your phone is connected over Wi-Fi. Its picture shows in the preview once you choose a screen, and while you are live. Video only.";
     }
 
     /// <summary>Link that pairs in one scan. The code rides in the fragment, which browsers do not send.</summary>
