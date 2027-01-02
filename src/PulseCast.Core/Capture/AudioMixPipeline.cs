@@ -33,7 +33,7 @@ internal sealed class AudioMixPipeline
             _generation = generation;
             _restartPending = false;
             _clock.Restart(now);
-            _running = _session.Microphone is not null || _session.Loopback is not null;
+            _running = _session.RealAudioDevices || _session.Microphone is not null || _session.Loopback is not null;
             _monitor?.Stop();
             _monitor = null;
             DetachPhone();
@@ -229,6 +229,12 @@ internal sealed class AudioMixPipeline
             var mixed = AudioFormatConverter.MixS16Stereo(mic, desktop);
             _session.Copies.AddCpuFormatConversion(mixed.Length);
             return mixed;
+        }
+
+        if (!haveMic && !haveDesktop)
+        {
+            _monitor?.Offer(null, null, phone);
+            return new byte[AudioSourceBuffer.QuantumBytes];
         }
 
         var solo = haveMic ? _microphone.Read() : _desktop.Read();

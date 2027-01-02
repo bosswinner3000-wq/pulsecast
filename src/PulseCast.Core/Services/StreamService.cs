@@ -438,6 +438,7 @@ public sealed partial class StreamService : IAsyncDisposable
                 try
                 {
                     ThrowIfPrivacyEnding();
+                    ThrowIfCaptureFaulted();
                     launched = await LaunchPublisherWithOptionalHwFallbackAsync(
                             config,
                             resolvedFfmpeg,
@@ -450,11 +451,17 @@ public sealed partial class StreamService : IAsyncDisposable
                     if (config.HasAlsoSendTo)
                     {
                         ThrowIfPrivacyEnding();
+                        ThrowIfCaptureFaulted();
                         alsoLaunched = await LaunchAlsoLaneAsync(config, resolvedFfmpeg, launchCts.Token, generation)
                             .ConfigureAwait(false);
                         _alsoProcess = alsoLaunched.Value.process;
                         Lanes.Also?.SetStatus(StreamStatus.Running);
                     }
+                }
+                catch (Exception) when (CaptureFaultEndedLaunch(sessionToken))
+                {
+                    ThrowIfCaptureFaulted();
+                    throw;
                 }
                 finally
                 {
@@ -751,6 +758,7 @@ public sealed partial class StreamService : IAsyncDisposable
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
         SetStatus(StreamStatus.Failed);
         var failureMessage = LastFailure;
+        CancelLaunchForCaptureFault();
         _ = StopPreservingFailedAsync(failureMessage);
     }
 
@@ -1265,7 +1273,7 @@ public sealed partial class StreamService : IAsyncDisposable
         {
             return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ShouldRetryLaunchWithWindows(config, ex))
+        catch (Exception ex) when (ShouldRetryLaunchWithWindows(config, ex) && _captureSession?.HasFatalFault != true)
         {
             ThrowIfPrivacyEnding();
             var softOk = LastEncoderSelection?.Capabilities

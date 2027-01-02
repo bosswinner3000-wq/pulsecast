@@ -260,6 +260,10 @@ dotnet test .\tests\PulseCast.App.Tests\PulseCast.App.Tests.csproj -c Release
 dotnet test .\tests\PulseCast.AvSkew.Tests\PulseCast.AvSkew.Tests.csproj -c Release
 ```
 
+## Missing sound devices and channel handling
+
+Go live and recording now work on a PC with no microphone or no sound output. That source is left out and the status line says so. With neither device, the mixer still sends clocked silence to FFmpeg and can carry phone audio. A device lost after it was chosen still ends the session, and a capture fault during startup now ends the wait at once. Surround computer sound asks Windows to convert to stereo and otherwise downmixes center and surround channels itself. "Clearer voice" keeps separate filter state for left and right. Headphone monitoring reads the on/off request before the chosen device, which removes a brief open of the default device. Automated test results are recorded on the PR for `cursor/fix-audio-capture-c33d`. Dell hardware check: **NOT RUN**.
+
 ## One-clock audio mixer (PR #38)
 
 `AudioMixPipeline` mixes mic and desktop audio on one clock, producing one 10 ms chunk for every 10 ms elapsed. Each source has its own buffer with a 20 ms cushion, and idle sources contribute silence. Audio captured before FFmpeg connects to the audio pipe is discarded. Automated tests: **PASS** in Windows CI on `835fbdb`; results for the final head are recorded on the PR. Dell hardware check and A/V sync measurement: **NOT RUN**.
