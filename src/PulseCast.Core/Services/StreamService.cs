@@ -712,6 +712,8 @@ public sealed class StreamService : IAsyncDisposable
 
         Preview.ResetIdle();
         VerticalPreview.ResetIdle();
+        // Every way capture ends comes through here, including a publisher that exits on its own.
+        Replay.EndTimeline();
 
         if (session is not null)
         {
@@ -2018,6 +2020,9 @@ public sealed class StreamService : IAsyncDisposable
             return;
         }
 
+        // Read before copying so a frame from before Privacy off is never admitted.
+        var replayEpoch = Replay.Epoch;
+
         // Each call owns the buffer it takes, so overlapping calls never share one.
         // All three consumers copy or encode it before returning.
         var buffer = Interlocked.Exchange(ref _previewOutputsBuffer, null) ?? Array.Empty<byte>();
@@ -2039,7 +2044,7 @@ public sealed class StreamService : IAsyncDisposable
 
             var bgra = buffer.AsSpan(0, width * height * 4);
             var fps = _activeConfig?.CaptureFrameRate > 0 ? _activeConfig.CaptureFrameRate : 30.0;
-            Replay.AdmitFrame(bgra, width, height, TimeSpan.FromSeconds(1.0 / fps));
+            Replay.QueueFrame(bgra, width, height, TimeSpan.FromSeconds(1.0 / fps), replayEpoch);
             VirtualCamera.PushFrame(bgra);
             if (Studio.IsEnabled)
             {
