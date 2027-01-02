@@ -26,7 +26,7 @@ internal static class Program
             return;
         }
 
-        var form = new MainForm();
+        var form = MainForm.CreateWithSavedLayouts();
         using var updates = updater is null ? null : new UI.QuietUpdateHost(form, updater);
         updates?.Start();
         Application.Run(form);

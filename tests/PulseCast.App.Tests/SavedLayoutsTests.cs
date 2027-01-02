@@ -1,0 +1,293 @@
+using System.Text.Json;
+using PulseCast.App.Capture;
+using PulseCast.App.Capture.Camera;
+using PulseCast.App.Models;
+using PulseCast.App.Services;
+using Xunit;
+
+namespace PulseCast.App.Tests;
+
+[Collection("PulseCastConfigFile")]
+public class SavedLayoutsTests : IAsyncLifetime
+{
+    private const string Webcam = "sim-uvc-webcam";
+    private const string Phone = "sim-phone-pixel-uvc";
+    private readonly string _dir = Directory.CreateTempSubdirectory("pc-layouts-").FullName;
+    private readonly List<StreamService> _services = [];
+    private readonly List<SavedLayouts> _stores = [];
+
+    private string FilePath => Path.Combine(_dir, AppDataPaths.LayoutsFileName);
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        _stores.ForEach(s => s.Dispose());
+        foreach (var s in _services) await s.DisposeAsync();
+        File.Delete(ConfigurationService.ConfigFilePath);
+        Directory.Delete(_dir, true);
+    }
+
+    private sealed record Run(StreamService Service, CameraLayoutController Cameras, SavedLayouts Store, CameraDeviceHub Hub, string? Notice);
+
+    private Run Launch(SimulatedCameraDeviceEnumerator? devices = null, string[]? secrets = null, TimeSpan? delay = null)
+    {
+        var hub = new CameraDeviceHub(devices ?? SimulatedCameraDeviceEnumerator.CreateDemo(), new SimulatedCameraHotPlugWatcher());
+        var service = new StreamService(_ => throw new InvalidOperationException("No FFmpeg in this test."), hub);
+        var cameras = new CameraLayoutController(service);
+        var store = new SavedLayouts(service, cameras, FilePath, () => secrets ?? [], delay ?? TimeSpan.FromMinutes(5));
+        _services.Add(service);
+        _stores.Add(store);
+        return new Run(service, cameras, store, hub, store.Load());
+    }
+
+    private static CameraDeviceInfo Device(string id, CameraDeviceKind kind = CameraDeviceKind.Webcam) =>
+        new(id, id, kind, true, [new CameraCaptureMode(1280, 720, 30, "MJPG")], string.Empty);
+
+    private static SimulatedCameraDeviceEnumerator Only(params CameraDeviceInfo[] devices)
+    {
+        var e = new SimulatedCameraDeviceEnumerator();
+        foreach (var d in devices) e.Add(d);
+        return e;
+    }
+
+    private static string? Picked(Run run, CameraDeviceItem? previous = null)
+    {
+        var list = run.Cameras.ListDevices(previous);
+        return list.Items[list.SelectedIndex].Id;
+    }
+
+    [Fact]
+    public void LayoutLayersAndCamera_SurviveRestart()
+    {
+        var first = Launch();
+        Assert.Null(first.Notice);
+        var g = first.Service.Layers;
+        first.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        var cam = g.Layers[0];
+        g.SetGeometry(cam.Id, 0.1f, 0.1f, 0.5f, 0.5f);
+        first.Service.Layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        var modes = first.Cameras.ListModes(Webcam);
+        var mode = modes.Items[^1].Mode!;
+        first.Cameras.ApplyCamera(Webcam, mode);
+        var text = g.AddFromSource(SourceKind.Text);
+        g.SetText(text.Id, "Hello");
+        g.SetGeometry(text.Id, 0.2f, 0.3f, 0.4f, 0.2f);
+        g.SetOpacity(text.Id, 0.5f);
+        g.SetCrop(text.Id, 0.1f, 0.2f, 0f, 0f);
+        g.SetVisible(text.Id, false);
+        g.MoveEarlier(text.Id);
+        first.Service.Vertical.SetCrop(0.1f, 0f, 0.1f, 0f);
+        first.Service.Vertical.SetPlacement(text.Id, new VerticalLayerPlacement { X = 0.25f, Y = 0.5f, Width = 0.5f, Height = 0.1f });
+        first.Store.Dispose();
+
+        var second = Launch();
+        Assert.Null(second.Notice);
+        Assert.Equal(NamedLayoutKind.ScreenAndCamera, second.Service.Layouts.Current);
+        var layers = second.Service.Layers.Layers;
+        Assert.Equal([PreviewLayerKind.Text, PreviewLayerKind.CameraStub], layers.Select(l => l.Kind));
+        var t = layers[0];
+        Assert.Equal(("Hello", false, 0.5f, 0.2f, 0.3f, 0.2f), (t.TextContent, t.Visible, t.Opacity, t.X, t.Y, t.CropTop));
+        Assert.Equal(Webcam, layers[1].BoundDeviceId);
+        Assert.Equal(mode.IdentityKey, layers[1].BoundModeKey);
+        Assert.Equal(Webcam, Picked(second));
+        Assert.Equal(0.1f, second.Service.Vertical.CropLeft);
+        Assert.Equal(0.25f, second.Service.Vertical.EnsurePlacement(t).X);
+
+        second.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        Assert.Equal(0.5f, layers[1].Width);
+    }
+
+    [Fact]
+    public void ScreenLayout_KeepsCustomAndAutoHiddenLayers()
+    {
+        var first = Launch();
+        first.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        first.Service.Layouts.Apply(NamedLayoutKind.Screen);
+        first.Service.Layers.AddFromSource(SourceKind.CaptureCard);
+        first.Store.Dispose();
+
+        var second = Launch();
+        Assert.Equal(LayoutSession.ScreenCustomHonesty, second.Service.Layouts.HonestyNote);
+        Assert.False(second.Service.Layers.Layers[0].Visible);
+        Assert.True(second.Service.Layers.Layers[1].Visible);
+        second.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        Assert.True(second.Service.Layers.Layers[0].Visible);
+    }
+
+    [Fact]
+    public void CameraOff_StaysOff()
+    {
+        var first = Launch();
+        first.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        first.Cameras.ApplyCamera(null, null);
+        first.Store.Dispose();
+
+        var second = Launch();
+        Assert.True(second.Service.Layouts.CameraExplicitlyUnbound);
+        Assert.True(second.Cameras.PhoneLayersExplicitlyUnbound);
+        Assert.False(second.Service.Layers.Layers[0].IsBoundToDevice);
+        Assert.Null(Picked(second));
+    }
+
+    [Fact]
+    public void MissingCamera_IsRemembered_AndBindsWhenPluggedIn()
+    {
+        var first = Launch(Only(Device("cam-a"), Device("cam-b")));
+        first.Service.Layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        first.Cameras.ApplyCamera("cam-b", null);
+        first.Store.Dispose();
+
+        var second = Launch(Only(Device("cam-a")));
+        Assert.Equal(SavedLayouts.MissingCameraNotice, second.Notice);
+        Assert.False(second.Service.Layers.Layers[0].IsBoundToDevice);
+        Assert.Null(Picked(second));
+        second.Service.Layers.AddFromSource(SourceKind.Text);
+        second.Store.Dispose();
+
+        var devices = Only(Device("cam-a"));
+        var third = Launch(devices);
+        Assert.Equal(SavedLayouts.MissingCameraNotice, third.Notice);
+        var none = third.Cameras.ListDevices(null).Items[0];
+        devices.Add(Device("cam-b"));
+        third.Hub.Refresh();
+        Assert.Equal("cam-b", third.Service.Layers.Layers[0].BoundDeviceId);
+        Assert.Equal("cam-b", Picked(third, none));
+    }
+
+    [Fact]
+    public void MissingPhone_IsNotReplaced_UntilUserChooses()
+    {
+        var first = Launch();
+        first.Cameras.UseMyPhone(id => first.Cameras.ApplyCamera(id, null));
+        first.Store.Dispose();
+
+        var second = Launch(Only(Device("other-phone", CameraDeviceKind.Phone)));
+        second.Cameras.RefreshPhoneBindings();
+        var layer = second.Service.Layers.Layers[0];
+        Assert.False(layer.IsBoundToDevice);
+
+        second.Cameras.ApplyCamera("other-phone", null);
+        second.Store.Dispose();
+        Assert.DoesNotContain(Phone, File.ReadAllText(FilePath));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{not json")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"Version":1,"Layout":"Nope"}""")]
+    [InlineData("""{"Version":1,"Layout":7}""")]
+    [InlineData("""{"Version":1,"Layers":null}""")]
+    [InlineData("""{"Version":1,"Layers":[null]}""")]
+    [InlineData("""{"Version":1,"Layers":[{"Kind":"Text","Rect":null}]}""")]
+    [InlineData("""{"Version":1,"Layers":[{"Kind":"Text","Rect":{"X":1e99}}]}""")]
+    [InlineData("""{"Version":1,"CameraId":"rtmp://example/live/key"}""")]
+    public void CorruptFile_IsSetAside_AndDefaultsLoad(string content)
+    {
+        File.WriteAllText(FilePath, content);
+        var run = Launch();
+        Assert.Equal(SavedLayouts.CorruptNotice, run.Notice);
+        Assert.Equal(NamedLayoutKind.Screen, run.Service.Layouts.Current);
+        Assert.Empty(run.Service.Layers.Layers);
+        Assert.Equal(content, File.ReadAllText(FilePath + ".corrupt"));
+
+        run.Service.Layers.AddFromSource(SourceKind.Text);
+        Assert.True(run.Store.Save());
+        Assert.True(File.Exists(FilePath));
+    }
+
+    [Fact]
+    public void NewerOrLockedFile_IsNeverOverwritten()
+    {
+        const string newer = """{"Version":99,"Layout":"Future"}""";
+        File.WriteAllText(FilePath, newer);
+        var run = Launch();
+        Assert.Equal(SavedLayouts.NewerNotice, run.Notice);
+        run.Service.Layers.AddFromSource(SourceKind.Text);
+        run.Store.Dispose();
+        Assert.Equal(newer, File.ReadAllText(FilePath));
+
+        File.WriteAllText(FilePath, """{"Version":1}""");
+        Run locked;
+        using (File.Open(FilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            locked = Launch();
+        }
+
+        Assert.Equal(SavedLayouts.UnavailableNotice, locked.Notice);
+        locked.Service.Layers.AddFromSource(SourceKind.Text);
+        locked.Store.Dispose();
+        Assert.Equal("""{"Version":1}""", File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void OutOfRangeValues_AreClamped_AndUnknownFieldsDropped()
+    {
+        File.WriteAllText(FilePath, """{"Version":1,"StreamKey":"dummy-extra","Layers":[{"Kind":"Text","Opacity":5,"Rect":{"X":9,"Y":-3,"Width":4,"Height":0}}]}""");
+        var run = Launch();
+        var layer = run.Service.Layers.Layers[0];
+        Assert.Equal((0f, 0f, 1f, PreviewLayer.MinNormalizedSize, 1f), (layer.X, layer.Y, layer.Width, layer.Height, layer.Opacity));
+        run.Service.Layers.SetText(layer.Id, "changed");
+        run.Store.Save();
+        Assert.DoesNotContain("dummy-extra", File.ReadAllText(FilePath));
+    }
+
+    [Fact]
+    public void File_NeverHoldsKeysOrDestinations()
+    {
+        ConfigurationService.Save(new StreamConfig { ServerUrl = "rtmp://ingest.example/live", StreamKey = "dummy-secret-key", Destination = OutputDestination.YouTube });
+        var run = Launch(secrets: ["dummy-secret-key"]);
+        var g = run.Service.Layers;
+        g.SetText(g.AddFromSource(SourceKind.Text).Id, "oops dummy-secret-key");
+        g.SetText(g.AddFromSource(SourceKind.Text).Id, "RTMPS://ingest.example/app");
+        run.Store.Save();
+
+        var raw = File.ReadAllText(FilePath);
+        foreach (var banned in new[] { "dummy-secret-key", "ingest.example", "StreamKey", "ServerUrl", "Destination", "YouTube" })
+        {
+            Assert.DoesNotContain(banned, raw, StringComparison.OrdinalIgnoreCase);
+        }
+
+        using var doc = JsonDocument.Parse(raw);
+        Assert.Equal(SavedLayouts.CurrentVersion, doc.RootElement.GetProperty("Version").GetInt32());
+    }
+
+    [Fact]
+    public async Task Changes_SaveAutomatically_AndUnchangedFileIsLeftAlone()
+    {
+        Launch().Store.Dispose();
+        Assert.False(File.Exists(FilePath));
+
+        const string raw = """{"Version":1,"Layout":"Screen","Layers":[{"Kind":"Text","Text":"update test"}]}""";
+        File.WriteAllText(FilePath, raw);
+        Launch().Store.Dispose();
+        Assert.Equal(raw, File.ReadAllText(FilePath));
+
+        var run = Launch(delay: TimeSpan.FromMilliseconds(100));
+        run.Service.Layers.SetText(run.Service.Layers.Layers[0].Id, "autosaved");
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            try { if (File.ReadAllText(FilePath).Contains("autosaved")) return; }
+            catch (IOException) { }
+            await Task.Delay(20);
+        }
+
+        Assert.Fail("The layout was not saved automatically.");
+    }
+
+    [Fact]
+    public void InstalledBuilds_KeepFileOutsideTheUpdatedFolder()
+    {
+        Assert.Equal(Path.GetDirectoryName(ConfigurationService.ConfigFilePath), Path.GetDirectoryName(SavedLayouts.DefaultPath));
+        var app = Directory.CreateDirectory(Path.Combine(_dir, "current")).FullName;
+        File.WriteAllText(Path.Combine(app, AppDataPaths.InstalledMarkerFileName), "1");
+        File.WriteAllText(Path.Combine(app, AppDataPaths.LayoutsFileName), "{}");
+        var data = AppDataPaths.InstalledDataDirectory(Path.Combine(_dir, "local"));
+        Assert.Equal(data, AppDataPaths.Resolve(app, data));
+        Directory.Delete(app, true);
+        Assert.True(File.Exists(Path.Combine(data, AppDataPaths.LayoutsFileName)));
+    }
+}

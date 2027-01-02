@@ -69,7 +69,9 @@ try {
         $dummy = 'update-test-dummy-key'
         Set-Content $config '{"FirstRunCompleted":true,"SaveKeyForReuse":true,"BitrateKbps":4321}' -Encoding ascii
         [IO.File]::WriteAllBytes($keyFile, [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($dummy), $null, 'CurrentUser'))
-        $before = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash -join ','
+        $layouts = Join-Path $data 'pulsecast-layouts.json'
+        Set-Content $layouts '{"Version":1,"Layout":"Screen","Layers":[{"Kind":"Text","Text":"update test"}]}' -Encoding ascii
+        $before = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash, (Get-FileHash $layouts).Hash -join ','
         $marker = Join-Path $installRoot 'current\pulsecast.installed'
         $oldVersion = (Get-Content $marker -Raw).Trim()
 
@@ -91,8 +93,8 @@ try {
         if ($app.HasExited) { throw "The updated app exited with $($app.ExitCode)." }
         [void]$app.CloseMainWindow()
         if (-not $app.WaitForExit(60000)) { throw 'The updated app did not close.' }
-        $after = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash -join ','
-        if ($before -ne $after) { throw 'Settings or the saved key changed during the update.' }
+        $after = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash, (Get-FileHash $layouts).Hash -join ','
+        if ($before -ne $after) { throw 'Settings, the saved key, or the saved layout changed during the update.' }
         $plain = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($keyFile), $null, 'CurrentUser'))
         if ($plain -ne $dummy) { throw 'The saved key could not be read after the update.' }
         Write-Host 'PASS settings and saved key survive the update'
