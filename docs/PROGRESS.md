@@ -16,7 +16,8 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **6.1 phase 2: installer (PR #25)** | **Merged** (`dce15d7c8541e9c66054e0b858a9cdfa43f5b70c`) |
 | **Engine separation, slice 1: `PulseCast.Core` (PR #27)** | **Merged** (`912f11a07bdbef0775c2ba2c1e544e24769fd7a1`) |
 | **Engine separation, slice 2: preferences and saved keys (PR #29)** | **Merged** (`ea7da3a1b9241d26c0ac5982f8bceb6cf11f618e`) |
-| **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574`) |
+| **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574de58880cc2c2d5d129f3480738734f837`) |
+| **Engine separation, slice 4: remote and hotkey commands** | **In review on `cursor/core-remote-hotkeys-8a28`** |
 | **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
 
 ## Frame processing (PR #30)
@@ -25,7 +26,7 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 ## Engine separation
 
-Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free `src/PulseCast.Core` library. `HotkeyKey` replaces WinForms `Keys` with the same names and values, and `UiThreadDispatcher` implements `IUiThreadDispatcher`. Slice 2 moves preferences loading, saved-key restore and persistence, saving at start, and first-run completion from `MainForm` into `PreferencesSession`. The saved-key rules and their tests are unchanged. Slice 3 moves readiness, start/stop, status, lane status, health warnings, click-only step-down, and privacy off into `StreamSessionController`. Remote and hotkey commands move next. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free `src/PulseCast.Core` library. `HotkeyKey` replaces WinForms `Keys` with the same names and values, and `UiThreadDispatcher` implements `IUiThreadDispatcher`. Slice 2 moves preferences loading, saved-key restore and persistence, saving at start, and first-run completion from `MainForm` into `PreferencesSession`. The saved-key rules and their tests are unchanged. Slice 3 moves readiness, start/stop, status, lane status, health warnings, click-only step-down, and privacy off into `StreamSessionController`. Slice 4 moves hotkey and remote commands, replay saving, and studio Take into `SessionCommandController`, and the remote listener lifecycle into `RemoteHost`. UI-thread dispatch, timeouts, and lockouts are unchanged. Cameras and layouts move next. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## Engine performance test in CI
 
