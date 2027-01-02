@@ -151,6 +151,31 @@ internal static class MockHardwareHarness
         return new Process { StartInfo = template, EnableRaisingEvents = true };
     }
 
+    /// <summary>Runs <paramref name="command"/> in cmd.exe and keeps the template's redirected streams.</summary>
+    public static Process CreateCommandProcess(ProcessStartInfo template, string command)
+    {
+        template.ArgumentList.Clear();
+        template.FileName = "cmd.exe";
+        template.Arguments = "/c " + command;
+        return new Process { StartInfo = template, EnableRaisingEvents = true };
+    }
+
+    /// <summary>Waits for <paramref name="signal"/> and, on timeout, fails with the state that shows which stage stalled.</summary>
+    public static async Task WaitOrDescribeAsync(
+        Task signal, TimeSpan limit, string expected, StreamService service, Task start, Func<int> launches)
+    {
+        try
+        {
+            await signal.WaitAsync(limit);
+        }
+        catch (TimeoutException) when (!signal.IsCompleted)
+        {
+            Xunit.Assert.Fail(
+                $"No {expected} within {limit.TotalSeconds:0} s. launches={launches()} status={service.Status} " +
+                $"start={start.Status} failure={service.LastFailure} stderr={service.LastStderrRedacted}");
+        }
+    }
+
     public static async Task DisposeQuietly(
         StreamService? service,
         CaptureSession? session = null,

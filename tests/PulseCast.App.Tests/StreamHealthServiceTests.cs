@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
+using PulseCast.App.Tests.Fakes;
 using Xunit;
 
 namespace PulseCast.App.Tests;
 
+// Runs after the parallel tests, whose load can hold a stub process past its wait on CI.
+[Collection(VerticalRecordingCollection.Name)]
 public class StreamHealthServiceTests
 {
     [Fact]
@@ -38,23 +41,18 @@ public class StreamHealthServiceTests
             var gate = new object();
             var overloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var launch = 0;
             service = new StreamService(info =>
             {
-                info.FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "/bin/sh";
+                Interlocked.Increment(ref launch);
+                info.FileName = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
                 info.ArgumentList.Clear();
                 if (OperatingSystem.IsWindows())
                 {
-                    info.ArgumentList.Add("-NoProfile");
-                    info.ArgumentList.Add("-Command");
-                    info.ArgumentList.Add(
-                        "$ProgressPreference='SilentlyContinue'; " +
-                        "function Emit($fps,$speed){ " +
-                        "Write-Output ('fps=' + $fps); Write-Output ('speed=' + $speed); " +
-                        "Write-Output 'drop_frames=0'; Write-Output 'progress=continue'; " +
-                        "[Console]::Out.Flush() }; " +
-                        "1..16 | ForEach-Object { Emit '10.0' '0.40x' }; " +
-                        "1..6 | ForEach-Object { Emit '30.0' '1.00x' }; " +
-                        "Start-Sleep -Seconds 30");
+                    info.Arguments = "/c " +
+                        Emit("10.0", "0.40x", 0, 16) +
+                        Emit("30.0", "1.00x", 0, 6) +
+                        Idle;
                 }
                 else
                 {
@@ -90,10 +88,11 @@ public class StreamHealthServiceTests
                 }
             };
 
-            await service.StartAsync(ValidConfig());
-            using var healthWait = new CancellationTokenSource(TimeSpan.FromSeconds(18));
-            await overloaded.Task.WaitAsync(healthWait.Token);
-            await cleared.Task.WaitAsync(healthWait.Token);
+            var start = service.StartAsync(ValidConfig());
+            await start;
+            await MockHardwareHarness.WaitOrDescribeAsync(
+                Task.WhenAll(overloaded.Task, cleared.Task), TimeSpan.FromSeconds(18),
+                "overload and recovery", service, start, () => Volatile.Read(ref launch));
 
             List<StreamHealthWarning?> seen;
             lock (gate)
@@ -135,22 +134,13 @@ public class StreamHealthServiceTests
             service = new StreamService(info =>
             {
                 var n = Interlocked.Increment(ref launch);
-                info.FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "/bin/sh";
+                info.FileName = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
                 info.ArgumentList.Clear();
                 if (OperatingSystem.IsWindows())
                 {
-                    info.ArgumentList.Add("-NoProfile");
-                    info.ArgumentList.Add("-Command");
-                    info.ArgumentList.Add(n == 1
-                        ? "$ProgressPreference='SilentlyContinue'; " +
-                          "1..13 | ForEach-Object { " +
-                          "Write-Output 'fps=10.0'; Write-Output 'speed=0.40x'; " +
-                          "Write-Output 'drop_frames=10'; Write-Output 'progress=continue' }; " +
-                          "[Console]::Out.Flush(); exit 7"
-                        : "$ProgressPreference='SilentlyContinue'; " +
-                          "Write-Output 'fps=30.0'; Write-Output 'speed=1.00x'; " +
-                          "Write-Output 'drop_frames=40'; Write-Output 'progress=continue'; " +
-                          "[Console]::Out.Flush(); Start-Sleep -Seconds 30");
+                    info.Arguments = "/c " + (n == 1
+                        ? Emit("10.0", "0.40x", 10, 13) + "exit 7"
+                        : Emit("30.0", "1.00x", 40, 1) + Idle);
                 }
                 else
                 {
@@ -200,8 +190,10 @@ public class StreamHealthServiceTests
             };
 
             var start = service.StartAsync(ValidConfig());
-            await runningAgain.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            await fourthProgress.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            await MockHardwareHarness.WaitOrDescribeAsync(
+                runningAgain.Task, TimeSpan.FromSeconds(10), "reconnect", service, start, () => Volatile.Read(ref launch));
+            await MockHardwareHarness.WaitOrDescribeAsync(
+                fourthProgress.Task, TimeSpan.FromSeconds(8), "progress after reconnect", service, start, () => Volatile.Read(ref launch));
             await Task.Delay(100);
 
             Assert.Equal(2, launch);
@@ -227,6 +219,12 @@ public class StreamHealthServiceTests
             DeleteQuietly(dir);
         }
     }
+
+    private const string Idle = "ping 127.0.0.1 -n 30 > nul";
+
+    private static string Emit(string fps, string speed, int dropped, int count)
+        => string.Concat(Enumerable.Repeat(
+            $"echo fps={fps}&echo speed={speed}&echo drop_frames={dropped}&echo progress=continue&", count));
 
     private static FfmpegProgressSnapshot Snap(double fps, string speed, long dropFrames)
     {
