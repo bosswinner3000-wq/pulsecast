@@ -175,13 +175,44 @@ public class SessionTests
         var w = new MainWindow(vm);
         w.KeyBox.Password = Rig.Key;
         Rig.Wait(vm.PickScreenAsync());
+        Rig.Until(() => w.Preview.HasFrame, () => vm.Status);
+        Assert.True(rig.Service.IsPreviewing);
+        Assert.False(vm.IsRunning);
+        Assert.False(vm.HasBadge);
+        Assert.Empty(rig.Launches);
         Rig.Wait(vm.ToggleSessionAsync());
+        Assert.Equal(StreamStatus.Running, rig.Service.Status);
         Rig.Until(() => w.Preview.HasFrame, () => vm.Status);
         vm.HideEverything.Execute(null);
         Assert.False(w.Preview.HasFrame);
         Rig.Until(() => vm.IsEditing && vm.GoLive.CanExecute(null), () => vm.Status);
         Assert.False(w.Preview.HasFrame);
         w.Close();
+    });
+
+    [Fact]
+    public void Preview_BeforeGoingLive_HidesAndCloses() => Run(rig =>
+    {
+        var vm = rig.Open();
+        Rig.Wait(vm.PickScreenAsync());
+        Rig.Until(() => rig.Service.IsPreviewing);
+        vm.HideEverything.Execute(null);
+        Assert.True(rig.Service.Preview.IsPrivacyCoverVisible);
+        Rig.Until(() => !rig.Service.IsPreviewing);
+        Rig.Pump();
+        Assert.StartsWith("Everything is hidden.", vm.Status);
+
+        vm = rig.Open();
+        Rig.Wait(vm.PickScreenAsync());
+        Rig.Until(() => rig.Service.IsPreviewing);
+        Rig.Wait(vm.ShutdownAsync());
+        Assert.False(rig.Service.IsPreviewing);
+
+        vm = rig.Open();
+        Rig.Wait(vm.PickScreenAsync());
+        Rig.Until(() => rig.Service.IsPreviewing);
+        ((FakeVideoCaptureSource)rig.Service.PreviewSession!.Video!).CloseSource();
+        Rig.Until(() => vm.PreviewMessage.StartsWith("Preview stopped"), () => vm.PreviewMessage);
     });
 
     [Fact]

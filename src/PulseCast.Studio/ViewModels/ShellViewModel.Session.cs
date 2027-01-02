@@ -90,6 +90,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _session = new StreamSessionController(_service, _preferences, this, host.CaptureSupported);
         _events = new SessionEvents(_service, host.Post,
             status => ApplyStatus(_session.DescribeStatus(status, StreamKey)), ApplyHealth, RefreshLanes);
+        _service.PreviewEnded += OnPreviewEnded;
         RefreshReadiness();
         RefreshLanes();
     }
@@ -319,8 +320,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _hidden ? "Everything is hidden"
         : !UsesScreen ? "The test pattern has no preview"
         : IsRunning ? "Waiting for video…"
-        : IsRecordOnly ? "Preview starts when you record"
-        : "Preview starts when you go live";
+        : _source is null ? "Choose a screen or window to see a preview"
+        : _session.PreviewUnavailable ? "Preview stopped. Choose a screen or window again."
+        : "Waiting for video…";
 
     /// <summary>Looks up sound devices and encoders. Call once the window is shown.</summary>
     internal async Task DiscoverDevicesAsync()
@@ -358,7 +360,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
                 _source = result.Keep ? picked.Source : null;
                 _sourceName = result.Keep ? picked.Selection.DisplayName : null;
                 _sourceLabel = _source is null ? result.Label : _sourceName ?? "Your screen";
-                Raise(nameof(SourceLabel));
+                RaiseAll(nameof(SourceLabel), nameof(PreviewMessage));
             }
 
             _notice = _source is not null || picked.Selection.Outcome == CaptureSelectionOutcome.Canceled ? null : result.Notice;
@@ -477,6 +479,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     {
         if (_shutdown is not null) return _shutdown;
         _closed = true;
+        _service.PreviewEnded -= OnPreviewEnded;
         _events.Dispose();
         return _shutdown = SessionEvents.ShutdownAsync(_service, _session.StopInFlight);
     }
@@ -572,11 +575,25 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private void RefreshReadiness()
     {
         if (_closed || _session.IsBusy || _stopping) return;
-        var readiness = _session.CheckReadiness(BuildConfig(), _source is not null);
+        var readiness = _session.CheckReadiness(BuildConfig(), _source);
+        _ = ShowPreviewStateAsync();
         _canStart = readiness.CanStart;
         _statusCore = readiness.StatusText;
         GoLive.RaiseCanExecuteChanged();
         UpdateStatus();
+    }
+
+    private void OnPreviewEnded() => _host.Post(() =>
+    {
+        if (_closed) return;
+        _session.NotePreviewEnded();
+        Raise(nameof(PreviewMessage));
+    });
+
+    private async Task ShowPreviewStateAsync()
+    {
+        await _session.PreviewSettled;
+        if (!_closed) Raise(nameof(PreviewMessage));
     }
 
     private void RefreshLanes()

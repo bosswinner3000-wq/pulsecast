@@ -16,15 +16,22 @@ public static class CaptureSessionFactory
         AudioMixer? mixer = null)
     {
         ArgumentNullException.ThrowIfNull(videoItem);
+        var (mic, loop) = CreateAudio(microphoneDeviceId, loopbackDeviceId);
+        var video = new WgcCaptureSource(videoItem);
+        return new CaptureSession(video, mic, loop, mixer: mixer) { MonitorPlaybackEnabled = true };
+    }
 
+    internal static (IAudioCaptureSource? Microphone, IAudioCaptureSource? Loopback) CreateAudio(
+        string? microphoneDeviceId,
+        string? loopbackDeviceId)
+    {
         var micInfo = WasapiEndpointEnumerator.ResolveMicrophone(microphoneDeviceId);
         var loopInfo = WasapiEndpointEnumerator.ResolveLoopback(loopbackDeviceId);
 
         // Resolve() may rewrite Id to the default sentinel; map back to a real device id for WASAPI open.
         var mic = new WasapiCaptureSource(ResolveConcrete(micInfo, WasapiEndpointEnumerator.EnumerateMicrophones()));
         var loop = new WasapiCaptureSource(ResolveConcrete(loopInfo, WasapiEndpointEnumerator.EnumerateLoopbackRenderDevices()));
-        var video = new WgcCaptureSource(videoItem);
-        return new CaptureSession(video, mic, loop, mixer: mixer) { MonitorPlaybackEnabled = true };
+        return (mic, loop);
     }
 
     private static AudioEndpointInfo ResolveConcrete(AudioEndpointInfo resolved, IReadOnlyList<AudioEndpointInfo> list)
