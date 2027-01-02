@@ -22,6 +22,9 @@ internal sealed class PhoneCameraFeed
     private readonly List<Source> _sources = new();
     private bool _hidden;
     private long _epoch;
+    private readonly PhoneAvSync _sync = new();
+    private Func<long>? _clock;
+    private PrivacyGate? _audioPrivacy;
 
     public bool IsHidden
     {
@@ -45,7 +48,7 @@ internal sealed class PhoneCameraFeed
         CameraDeviceKind.Phone,
         IsUvcClassCompliant: false,
         new[] { new CameraCaptureMode(width, height, MaxFramesPerSecond, "MJPG") },
-        $"Sent from the phone's browser over Wi-Fi, up to {MaxFramesPerSecond} fps, video only.");
+        $"Sent from the phone's browser over Wi-Fi, up to {MaxFramesPerSecond} fps, with sound when the phone allows its microphone.");
 
     public void Hide()
     {
@@ -53,6 +56,7 @@ internal sealed class PhoneCameraFeed
         {
             _hidden = true;
             _epoch++;
+            _sync.Clear();
             foreach (var source in _sources)
             {
                 source.Flush();
@@ -65,8 +69,102 @@ internal sealed class PhoneCameraFeed
         lock (_gate) { _hidden = false; }
     }
 
-    public Result Accept(byte[] jpeg, long startedAt, out int width, out int height)
+    /// <summary>Connects phone audio to a running mix clock. Without one, audio is discarded.</summary>
+    public void AttachAudio(Func<long> clock, PrivacyGate privacy)
     {
+        lock (_gate)
+        {
+            ReleaseHeld(long.MaxValue);
+            _sync.Clear();
+            _clock = clock;
+            _audioPrivacy = privacy;
+        }
+    }
+
+    public void DetachAudio(PrivacyGate privacy)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_audioPrivacy, privacy))
+            {
+                return;
+            }
+
+            ReleaseHeld(long.MaxValue);
+            _sync.Clear();
+            _clock = null;
+            _audioPrivacy = null;
+        }
+    }
+
+    /// <summary>Mono s16 PCM captured at <paramref name="captured"/> on the phone's clock.</summary>
+    public Result AcceptAudio(byte[] pcm, int rate, long captured, long startedAt)
+    {
+        lock (_gate)
+        {
+            if (_hidden)
+            {
+                return Result.Hidden;
+            }
+
+            if (startedAt != _epoch)
+            {
+                return Result.Restart;
+            }
+
+            if (!PhoneAvSync.IsValid(pcm, rate))
+            {
+                return Result.Invalid;
+            }
+
+            // Sound follows the picture: none is kept unless the phone's camera is open.
+            if (_clock is not null && _sources.Count > 0 && _audioPrivacy!.TryAdmit())
+            {
+                _sync.AddAudio(pcm, rate, captured, _clock());
+            }
+
+            return Result.Accepted;
+        }
+    }
+
+    /// <summary>Called on each mix tick to show frames whose turn has come.</summary>
+    public void ReleaseDueFrames(long now)
+    {
+        lock (_gate)
+        {
+            if (_clock is not null)
+            {
+                ReleaseHeld(now);
+            }
+        }
+    }
+
+    public bool ReadAudio(long at, Span<byte> stereo)
+    {
+        lock (_gate)
+        {
+            return !_hidden && _clock is not null && _sources.Count > 0 && _sync.Read(at, stereo);
+        }
+    }
+
+    public void ClearAudio()
+    {
+        lock (_gate)
+        {
+            ReleaseHeld(long.MaxValue);
+            _sync.Clear();
+        }
+    }
+
+    private void ReleaseHeld(long now)
+    {
+        foreach (var source in _sources)
+        {
+            source.Release(now);
+        }
+    }
+
+    public Result Accept(byte[] jpeg, long startedAt, out int width, out int height, long? captured = null)    {
         Source[] targets;
         long epoch;
         width = height = 0;
@@ -106,7 +204,17 @@ internal sealed class PhoneCameraFeed
                     return Result.Hidden;
                 }
 
-                target.Deliver(width, height, pixels);
+                if (captured is { } time && _clock is not null && _sync.IsActive(_clock()))
+                {
+                    var now = _clock();
+                    target.Hold(_sync.ScheduleVideo(time, now), width, height, pixels);
+                    target.Release(now);
+                }
+                else
+                {
+                    target.Release(long.MaxValue);
+                    target.Deliver(width, height, pixels);
+                }
             }
         }
 
@@ -123,6 +231,7 @@ internal sealed class PhoneCameraFeed
         {
             targets = _sources.ToArray();
             _sources.Clear();
+            _sync.Clear();
         }
 
         foreach (var target in targets)
@@ -256,7 +365,9 @@ internal sealed class PhoneCameraFeed
             lock (feed._gate)
             {
                 _closed = true;
+                _held.Clear();
                 feed._sources.Remove(this);
+                if (feed._sources.Count == 0) feed._sync.Clear();
             }
 
             return Task.CompletedTask;
@@ -264,7 +375,32 @@ internal sealed class PhoneCameraFeed
 
         public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
 
-        public void Flush() => _sink?.Flush();
+        private readonly Queue<(long Due, int Width, int Height, byte[] Pixels)> _held = new();
+
+        public void Hold(long due, int width, int height, byte[] pixels)
+        {
+            if (_held.Count >= 8)
+            {
+                _held.Dequeue();
+            }
+
+            _held.Enqueue((due, width, height, pixels));
+        }
+
+        public void Release(long now)
+        {
+            while (_held.Count > 0 && _held.Peek().Due <= now)
+            {
+                var frame = _held.Dequeue();
+                Deliver(frame.Width, frame.Height, frame.Pixels);
+            }
+        }
+
+        public void Flush()
+        {
+            _held.Clear();
+            _sink?.Flush();
+        }
 
         public void Lose()
         {
@@ -276,7 +412,7 @@ internal sealed class PhoneCameraFeed
                 }
 
                 _closed = true;
-                _sink?.Flush();
+                Flush();
             }
 
             SourceClosed?.Invoke();

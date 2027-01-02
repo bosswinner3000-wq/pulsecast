@@ -33,7 +33,9 @@ deadline and a concurrent connection cap. The remote stays on HTTP; real-phone L
 The browser phone camera has its own opt-in HTTPS listener (`PhoneCameraServer`, port 8788) bound to one
 private IPv4 address. `LocalHttpsCertificate` creates a self-signed certificate on the PC and stores it as
 DPAPI CurrentUser ciphertext. The pairing code is exchanged for a session token, and the page posts JPEG
-frames that `PhoneCameraFeed` decodes into the normal camera pump.
+frames that `PhoneCameraFeed` decodes into the normal camera pump. The page also posts mono PCM from the
+phone's microphone. `PhoneAvSync` releases both on one timeline from the phone's capture timestamps, and
+`AudioMixPipeline` mixes the audio through the `AudioMixer.Phone` channel.
 Milestone 5.5 polishes first-run, session copy, and the Remote/phone pages. Stream keys stay out of
 `pulsecast.json`. Optional Save key for reuse (off by default) stores keys only as Windows DPAPI
 CurrentUser ciphertext beside the preferences file.

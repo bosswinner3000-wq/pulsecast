@@ -45,6 +45,9 @@ internal sealed class CameraLayoutController
     /// <summary>Raised after the user changes the camera choice.</summary>
     internal event Action? CameraChosen;
 
+    /// <summary>A phone was bound without necessarily becoming <see cref="ChosenCameraId"/>.</summary>
+    internal event Action<CameraDeviceInfo>? PhoneChosen;
+
     internal void RestoreCameraChoice(string? deviceId, bool phoneUnbound)
     {
         _chosenCameraId = deviceId;
@@ -251,7 +254,7 @@ internal sealed class CameraLayoutController
         _phoneLayersExplicitlyUnbound = false;
         selectDevice(device.Id);
         EnsurePhoneLayerBound(device);
-        CameraChosen?.Invoke();
+        PhoneChosen?.Invoke(device);
         var live = _service.Layers.Layers.Any(layer =>
             layer.Kind == PreviewLayerKind.PhoneStub
             && string.Equals(layer.BoundDeviceId, device.Id, StringComparison.Ordinal)
@@ -299,7 +302,7 @@ internal sealed class CameraLayoutController
             if (!_phoneLayersExplicitlyUnbound)
             {
                 EnsurePhoneLayerBound(browser);
-                CameraChosen?.Invoke();
+                PhoneChosen?.Invoke(browser);
             }
         }
 

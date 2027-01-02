@@ -39,10 +39,15 @@ internal sealed class HeadphoneMonitorSession
     public void Start() => _thread.Start();
 
     /// <summary>Called on the mix thread with processed audio. Never modifies its inputs.</summary>
-    public void Offer(byte[]? microphone, byte[]? desktop)
+    public void Offer(byte[]? microphone, byte[]? desktop, byte[]? phone = null)
     {
         var mic = _mixer.Microphone.MonitoringEnabled ? microphone : null;
         var desk = _mixer.Desktop.MonitoringEnabled ? desktop : null;
+        if (phone is not null && _mixer.Phone.MonitoringEnabled)
+        {
+            mic = mic is null ? phone : AudioFormatConverter.MixS16Stereo(mic, phone);
+        }
+
         if ((mic is null && desk is null) || _cts.IsCancellationRequested)
         {
             return;

@@ -16,6 +16,8 @@ internal sealed class AudioMixPipeline
     private object? _holdOwner;
     private bool _restartPending;
     private HeadphoneMonitorSession? _monitor;
+    private Phone.PhoneCameraFeed? _phone;
+    private int _phoneTail;
 
     public AudioMixPipeline(CaptureSession session)
     {
@@ -34,6 +36,13 @@ internal sealed class AudioMixPipeline
             _running = _session.Microphone is not null || _session.Loopback is not null;
             _monitor?.Stop();
             _monitor = null;
+            DetachPhone();
+            if (_running && _session.PhoneAudio is { } phone)
+            {
+                _phone = phone;
+                phone.AttachAudio(_session.PhoneAudioClock ?? _session.Clock.Timestamp100Ns, _session.Privacy);
+            }
+
             if (_running && _session.MonitorPlaybackEnabled)
             {
                 _monitor = new HeadphoneMonitorSession(_session.Mixer, _session.Loopback, _session.Privacy);
@@ -47,6 +56,7 @@ internal sealed class AudioMixPipeline
         lock (_gate)
         {
             _running = false;
+            DetachPhone();
             _monitor?.Stop();
             _monitor = null;
             ClearLocked();
@@ -126,6 +136,7 @@ internal sealed class AudioMixPipeline
                 _clock.Restart(now);
             }
 
+            _phone?.ReleaseDueFrames(now);
             Drain(_session.MicrophoneQueue, _microphone);
             Drain(_session.LoopbackQueue, _desktop);
 
@@ -142,7 +153,7 @@ internal sealed class AudioMixPipeline
 
             for (var i = 0; i < due; i++)
             {
-                var quantum = MixOne();
+                var quantum = MixOne(_clock.Position - (due - i) * AudioMixClock.QuantumTicks);
                 if (_holdOwner is not null)
                 {
                     continue;
@@ -168,7 +179,43 @@ internal sealed class AudioMixPipeline
         }
     }
 
-    private byte[] MixOne()
+    private void DetachPhone()
+    {
+        _phone?.DetachAudio(_session.Privacy);
+        _phone = null;
+    }
+
+    private byte[] MixOne(long at)
+    {
+        byte[]? phone = null;
+        if (_phone is not null)
+        {
+            phone = new byte[AudioSourceBuffer.QuantumBytes];
+            if (_phone.ReadAudio(at, phone))
+            {
+                // Keep feeding silence through a gap so delayed audio still comes out on time.
+                _phoneTail = (int)(AudioDelayBuffer.MaxDelayMs / 10) + 1;
+            }
+            else if (_phoneTail > 0)
+            {
+                _phoneTail--;
+            }
+            else
+            {
+                phone = null;
+            }
+
+            if (phone is not null)
+            {
+                _session.Mixer.ProcessAlignedSolo(AudioMixerChannelId.Phone, phone);
+            }
+        }
+
+        var mixed = MixLocal(phone);
+        return phone is null ? mixed : AudioFormatConverter.MixS16Stereo(mixed, phone);
+    }
+
+    private byte[] MixLocal(byte[]? phone)
     {
         var mixer = _session.Mixer;
         var haveMic = _session.Microphone is not null;
@@ -178,7 +225,7 @@ internal sealed class AudioMixPipeline
             var mic = _microphone.Read();
             var desktop = _desktop.Read();
             mixer.ProcessAlignedPair(mic, desktop);
-            _monitor?.Offer(mic, desktop);
+            _monitor?.Offer(mic, desktop, phone);
             var mixed = AudioFormatConverter.MixS16Stereo(mic, desktop);
             _session.Copies.AddCpuFormatConversion(mixed.Length);
             return mixed;
@@ -186,7 +233,7 @@ internal sealed class AudioMixPipeline
 
         var solo = haveMic ? _microphone.Read() : _desktop.Read();
         mixer.ProcessAlignedSolo(haveMic ? AudioMixerChannelId.Microphone : AudioMixerChannelId.Desktop, solo);
-        _monitor?.Offer(haveMic ? solo : null, haveMic ? null : solo);
+        _monitor?.Offer(haveMic ? solo : null, haveMic ? null : solo, phone);
         return solo;
     }
 
@@ -215,6 +262,8 @@ internal sealed class AudioMixPipeline
         _desktop.Clear();
         _session.MixedAudioQueue.Flush();
         _monitor?.Clear();
+        _phone?.ClearAudio();
+        _phoneTail = 0;
         _session.Mixer.ResetMeters();
     }
 }

@@ -17,7 +17,9 @@ internal sealed record PhoneCameraRequest(
     string? Session,
     byte[] Body,
     string ClientIp,
-    long Epoch = 0);
+    long Epoch = 0,
+    long? CapturedMicros = null,
+    int SampleRate = 0);
 
 internal sealed record PhoneCameraResponse(int Status, string ContentType, string Body);
 
@@ -31,6 +33,7 @@ internal sealed class PhoneCameraRouter
     internal const string PagePath = "/";
     internal const string PairPath = "/api/phone/pair";
     internal const string FramePath = "/api/phone/frame";
+    internal const string AudioPath = "/api/phone/audio";
     internal const string StatusPath = "/api/phone/status";
     internal const string StopPath = "/api/phone/stop";
     internal const int MaxPairBytes = 256;
@@ -98,6 +101,14 @@ internal sealed class PhoneCameraRouter
             }
         }
 
+        if (path == AudioPath)
+        {
+            lock (_gate)
+            {
+                return TokenMatches(session) ? PhoneAvSync.MaxChunkBytes : 0;
+            }
+        }
+
         return path == PairPath ? MaxPairBytes : 0;
     }
 
@@ -112,13 +123,18 @@ internal sealed class PhoneCameraRouter
 
         if (request.Method == "GET")
         {
+            if (request.Path == PhoneWebAppPage.AudioWorkletPath)
+            {
+                return new PhoneCameraResponse(200, "text/javascript; charset=utf-8", PhoneWebAppPage.AudioWorklet);
+            }
+
             // The page holds no secret. Browsers also fetch icons, which must not count as guesses.
             return request.Path is PagePath or "/phone"
                 ? new PhoneCameraResponse(200, "text/html; charset=utf-8", _page)
                 : Text(404, "Not found.");
         }
 
-        if (request.Method != "POST" || request.Path is not (PairPath or FramePath or StatusPath or StopPath))
+        if (request.Method != "POST" || request.Path is not (PairPath or FramePath or AudioPath or StatusPath or StopPath))
         {
             return Text(404, "Not found.");
         }
@@ -186,7 +202,7 @@ internal sealed class PhoneCameraRouter
 
         if (request.Path == FramePath)
         {
-            var result = _feed.Accept(request.Body, request.Epoch, out var width, out var height);
+            var result = _feed.Accept(request.Body, request.Epoch, out var width, out var height, request.CapturedMicros * 10);
             if (result == PhoneCameraFeed.Result.Invalid)
             {
                 return Text(400, "That frame could not be read.");
@@ -196,6 +212,14 @@ internal sealed class PhoneCameraRouter
             {
                 NoteFrame(token, width, height);
             }
+        }
+
+        if (request.Path == AudioPath
+            && (request.CapturedMicros is not { } captured
+                || _feed.AcceptAudio(request.Body, request.SampleRate, captured * 10, request.Epoch)
+                    == PhoneCameraFeed.Result.Invalid))
+        {
+            return Text(400, "That audio could not be read.");
         }
 
         if (request.Path == StopPath)
@@ -608,6 +632,8 @@ internal sealed class PhoneCameraServer : IDisposable
         string? host = null, origin = null, session = null;
         var length = 0;
         long epoch = -1;
+        long? captured = null;
+        var rate = 0;
         var close = false;
         foreach (var line in lines.Skip(1))
         {
@@ -630,6 +656,22 @@ internal sealed class PhoneCameraServer : IDisposable
                     }
 
                     break;
+                case "x-pulsecast-time":
+                    // Microseconds on the phone's clock; the cap keeps tick conversion in range.
+                    if (long.TryParse(value, System.Globalization.NumberStyles.None, null, out var micros)
+                        && micros <= 100_000_000_000_000L)
+                    {
+                        captured = micros;
+                    }
+
+                    break;
+                case "x-pulsecast-rate":
+                    if (!int.TryParse(value, System.Globalization.NumberStyles.None, null, out rate))
+                    {
+                        rate = 0;
+                    }
+
+                    break;
                 case "connection": close = value.Equals("close", StringComparison.OrdinalIgnoreCase); break;
                 case "transfer-encoding": return (bad, malformed, true);
                 case "content-length":
@@ -645,7 +687,8 @@ internal sealed class PhoneCameraServer : IDisposable
         var path = first[1].Split('?', 2)[0];
         if (length > _router.BodyLimit(path, session))
         {
-            var status = path == PhoneCameraRouter.FramePath && length <= PhoneCameraFeed.MaxFrameBytes ? 401 : 413;
+            var status = (path == PhoneCameraRouter.FramePath && length <= PhoneCameraFeed.MaxFrameBytes)
+                || (path == PhoneCameraRouter.AudioPath && length <= PhoneAvSync.MaxChunkBytes) ? 401 : 413;
             return (bad, new PhoneCameraResponse(status, "text/plain", "Request refused."), true);
         }
 
@@ -658,7 +701,7 @@ internal sealed class PhoneCameraServer : IDisposable
             await stream.ReadExactlyAsync(body.AsMemory(copied), token).ConfigureAwait(false);
         }
 
-        return (new PhoneCameraRequest(first[0], path, host, origin, session, body, clientIp, epoch), null, close);
+        return (new PhoneCameraRequest(first[0], path, host, origin, session, body, clientIp, epoch, captured, rate), null, close);
     }
 
     private static async Task WriteAsync(Stream stream, PhoneCameraResponse response, bool close, CancellationToken token)
@@ -672,7 +715,7 @@ internal sealed class PhoneCameraServer : IDisposable
             + "X-Content-Type-Options: nosniff\r\n"
             + "X-Frame-Options: DENY\r\n"
             + "Referrer-Policy: same-origin\r\n"
-            + "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+            + "Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; "
             + "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'none'\r\n"
             + $"Connection: {(close ? "close" : "keep-alive")}\r\n\r\n");
         var all = new byte[header.Length + body.Length];
