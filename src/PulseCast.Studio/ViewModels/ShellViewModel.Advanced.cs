@@ -85,7 +85,8 @@ public sealed partial class ShellViewModel : ISessionCommandView
         OpenLicenses = new RelayCommand(() => SetOverlay(remote: false, licenses: true), () => Licenses.IsAvailable);
         CloseOverlay = new RelayCommand(() =>
         {
-            if (IsOverlayOpen) SetOverlay(false, false);
+            if (Confirmation.IsOpen) CancelConfirmation();
+            else if (IsOverlayOpen) SetOverlay(false, false);
             else CloseSettings.Execute(null);
         });
         UpNext.Changed += ShowThisNow.RaiseCanExecuteChanged;

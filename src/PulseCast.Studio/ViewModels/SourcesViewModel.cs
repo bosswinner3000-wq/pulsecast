@@ -101,11 +101,8 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
         Forward = new RelayCommand(() => WithSelected(l => _graph.MoveLater(l.Id)), () => SelectedIndex > 0);
         Backward = new RelayCommand(() => WithSelected(l => _graph.MoveEarlier(l.Id)),
             () => SelectedIndex >= 0 && SelectedIndex < Layers.Count - 1);
-        Remove = new RelayCommand(() => WithSelected(l =>
-        {
-            _graph.Remove(l.Id);
-            _service.Vertical.RemovePlacement(l.Id);
-        }), () => _graph.Selected is not null);
+        Remove = new RelayCommand(() => WithSelected(RemoveSource), () => _graph.Selected is not null);
+        ConnectUndo();
         ToggleAdd = new RelayCommand(() => Set(ref _adding, !_adding, nameof(IsAdding)));
         ToggleAdjust = new RelayCommand(() => Set(ref _adjusting, !_adjusting, nameof(IsAdjusting)));
         UseMyPhone = new RelayCommand(ConnectPhone);
@@ -469,7 +466,14 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
     internal bool IsCovered
     {
         get => _covered;
-        set { if (_covered != value) { _covered = value; Raise(nameof(CanRetryCamera)); Refreshed?.Invoke(); } }
+        set
+        {
+            if (_covered == value) return;
+            _covered = value;
+            if (_removed is not null) { Refresh(); return; }
+            Raise(nameof(CanRetryCamera));
+            Refreshed?.Invoke();
+        }
     }
 
     private LayerSlider Geometry(string label, double min, double max, int index) => new(label, min, max,
@@ -592,6 +596,7 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
             }
 
             if (_staged is not null && (!_service.Studio.IsEnabled || _staged.Kind == _service.Layouts.Current)) _staged = null;
+            RefreshUndo();
             Raise(string.Empty);
             foreach (var slider in Placement.Concat(Crop)) slider.Refresh();
             Forward.RaiseCanExecuteChanged();
@@ -633,6 +638,7 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        DisconnectUndo();
         _graph.Changed -= OnChanged;
         _service.Layouts.Changed -= OnChanged;
         _service.Vertical.Changed -= OnChanged;

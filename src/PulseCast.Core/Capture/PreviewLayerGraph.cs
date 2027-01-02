@@ -4,7 +4,7 @@ namespace PulseCast.App.Capture;
 /// Short overlay list for the large preview. Add-source UI uses
 /// <see cref="SourceCatalog"/> plain names; crop/opacity stay in the light inspector.
 /// </summary>
-public sealed class PreviewLayerGraph
+public sealed partial class PreviewLayerGraph
 {
     public readonly record struct CatalogEntry(PreviewLayerKind Kind, string DisplayName)
     {

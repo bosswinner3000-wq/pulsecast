@@ -104,6 +104,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             status => ApplyStatus(_session.DescribeStatus(status, StreamKey)), ApplyHealth, RefreshLanes);
         ConnectAdvanced(loaded.Preferences);
         ConnectParity();
+        ConnectSafety();
         _service.PreviewEnded += OnPreviewEnded;
         RefreshReadiness();
         RefreshLanes();
@@ -443,6 +444,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         if (_session.Generation != generation)
         {
             _settings.RememberSrtEncryption();
+            _startedAt = Clock();
             SetHidden(false);
         }
 
@@ -713,6 +715,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         NoteErrorDetail();
         RefreshSrtEncryption();
         RefreshNotes();
+        if (_hidden) RefreshSafety();
     }
 
     private string Plain(string text)

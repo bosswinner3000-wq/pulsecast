@@ -54,7 +54,7 @@ public class RecordingLocationTests
 
         var again = rig.Open();
         again.StreamKey = Rig.Key;
-        Assert.Contains(SrtEncryption.RequiredMessage, again.Status);
+        Assert.Contains(ShellViewModel.SrtRequiredText, again.Status);
     });
 
     [Fact]
@@ -184,14 +184,14 @@ public class RecordingLocationTests
         Rig.Pump();
         Assert.Equal(Visibility.Collapsed, w.SendWithoutEncryptionButton.Visibility);
         Assert.Equal(Visibility.Visible, w.SendAlsoWithoutEncryptionButton.Visibility);
-        Assert.Contains("Second destination: " + SrtEncryption.RequiredMessage, vm.Status);
+        Assert.Contains(PlainMessages.Describe("Also send to: " + SrtEncryption.RequiredMessage), vm.Status);
         Assert.False(ConfigurationService.Load().SrtEncryptionRequired);
         Assert.True(ConfigurationService.Load().AlsoSrtEncryptionRequired);
 
         w.SendAlsoWithoutEncryptionButton.Command.Execute(null);
         Rig.Pump();
         Assert.Equal(Visibility.Collapsed, w.SendAlsoWithoutEncryptionButton.Visibility);
-        Assert.DoesNotContain(SrtEncryption.RequiredMessage, vm.Status);
+        Assert.DoesNotContain(ShellViewModel.SrtRequiredText, vm.Status);
         w.Close();
 
         var again = rig.Open();

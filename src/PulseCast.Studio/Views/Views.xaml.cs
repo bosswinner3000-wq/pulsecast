@@ -37,6 +37,9 @@ public partial class SourcesView : UserControl
     private void OnRetried(object sender, RoutedEventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             ((UIElement?)LayerList.ItemContainerGenerator.ContainerFromItem(LayerList.SelectedItem) ?? LayerList).Focus());
+    // Remove turns itself off, so focus moves to Undo.
+    private void OnRemoved(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => UndoRemoveButton.Focus());
 }
 
 public partial class SoundTimingView : UserControl

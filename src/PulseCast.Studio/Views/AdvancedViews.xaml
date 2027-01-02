@@ -6,9 +6,9 @@
     <BooleanToVisibilityConverter x:Key="Show" />
 
     <DataTemplate x:Key="UpdateStatusView">
-        <DockPanel MaxWidth="400" Margin="12,0,4,0" Visibility="{Binding Maintenance.HasUpdateStatus, Converter={StaticResource Show}}">
-            <Button x:Name="RollBackButton" DockPanel.Dock="Right" Content="Go back" Command="{Binding Maintenance.RollBack}" Margin="8,0,0,0"
-                    AutomationProperties.Name="Go back to the previous version" AutomationProperties.HelpText="{Binding Maintenance.UpdateStatus}"
+        <DockPanel MaxWidth="480" Margin="12,0,4,0" Visibility="{Binding Maintenance.HasUpdateStatus, Converter={StaticResource Show}}">
+            <Button x:Name="RollBackButton" DockPanel.Dock="Right" Content="Restore previous version" Command="{Binding Maintenance.RollBack}" Margin="8,0,0,0"
+                    AutomationProperties.Name="Restore previous version" AutomationProperties.HelpText="{Binding Maintenance.UpdateStatus}"
                     Visibility="{Binding Maintenance.CanRollBack, Converter={StaticResource Show}}" />
             <TextBlock Text="{Binding Maintenance.UpdateStatus}" Style="{DynamicResource MutedText}" VerticalAlignment="Center" MaxHeight="58"
                        TextTrimming="CharacterEllipsis" ToolTip="{Binding Maintenance.UpdateStatus}" AutomationProperties.LiveSetting="Polite" />

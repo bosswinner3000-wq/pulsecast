@@ -427,6 +427,7 @@ public class AdvancedTests
         Check(w, w.UpdateHost, 1);
         Assert.Contains("0.6.0", vm.Maintenance.UpdateStatus);
         vm.Maintenance.RollBack.Execute(null);
+        vm.Confirmation.Confirm.Execute(null);
         Rig.Wait(vm.ShutdownAsync());
         Assert.True(vm.Maintenance.Finish());
         Assert.True(rollback.RolledBack);
