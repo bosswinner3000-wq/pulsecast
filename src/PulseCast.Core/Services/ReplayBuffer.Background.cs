@@ -4,7 +4,8 @@ namespace PulseCast.App.Services;
 
 /// <summary>
 /// Background encoding for live frames. The video loop only copies a frame into a
-/// one-frame slot; a single worker encodes the newest one and drops any it missed.
+/// one-frame slot; a worker encodes the newest one and drops any it missed. When one
+/// worker keeps falling behind, a second one helps and frames are still stored in order.
 /// </summary>
 public sealed partial class ReplayBuffer
 {
@@ -12,11 +13,18 @@ public sealed partial class ReplayBuffer
     private static readonly TimeSpan SaveDrainTimeout = TimeSpan.FromSeconds(1);
     private static readonly long ClockStart = Stopwatch.GetTimestamp();
 
+    private const int DropsBeforeSecondWorker = 3;
+    private static readonly TimeSpan DropWindow = TimeSpan.FromSeconds(2);
+
     private PendingFrame? _pending;
     private byte[]? _pendingBuffer;
-    private byte[]? _activeBuffer;
-    private ReplayJpegEncoder? _encoder;
-    private bool _encoding;
+    private readonly Stack<byte[]> _spareBuffers = new();
+    private readonly Stack<ReplayJpegEncoder> _spareEncoders = new();
+    private readonly List<EncodeJob> _jobs = new(2);
+    private int _workers;
+    private int _drops;
+    private TimeSpan _firstDrop;
+    private bool _secondWorkerAllowed;
     private long _queuedCount;
     private long _finishedCount;
 
@@ -30,6 +38,14 @@ public sealed partial class ReplayBuffer
 
     /// <summary>Test hook for the clock that times live frames.</summary>
     internal Func<TimeSpan>? ClockForTests { get; set; }
+
+    /// <summary>Most frames encoded at once. A second worker starts only after repeated drops.</summary>
+    internal int MaxEncodeWorkers { get; set; } = Environment.ProcessorCount >= 4 ? 2 : 1;
+
+    internal bool SecondWorkerAllowed
+    {
+        get { lock (_gate) return _secondWorkerAllowed; }
+    }
 
     /// <summary>Read before copying a live frame and pass to <see cref="QueueFrame"/>.</summary>
     internal int Epoch => Volatile.Read(ref _epoch);
@@ -63,11 +79,23 @@ public sealed partial class ReplayBuffer
                 _pendingBuffer = new byte[bytes];
             }
 
-            bgra[..(int)bytes].CopyTo(_pendingBuffer);
-            _pending = new PendingFrame(width, height, nominalDuration, Now(), epoch, _timeline, ++_queuedCount);
-            if (!_encoding)
+            var now = Now();
+            if (_pending is not null && !_secondWorkerAllowed && MaxEncodeWorkers > 1)
             {
-                _encoding = true;
+                if (_drops == 0 || now - _firstDrop > DropWindow)
+                {
+                    _drops = 0;
+                    _firstDrop = now;
+                }
+
+                _secondWorkerAllowed = ++_drops >= DropsBeforeSecondWorker;
+            }
+
+            bgra[..(int)bytes].CopyTo(_pendingBuffer);
+            _pending = new PendingFrame(width, height, nominalDuration, now, epoch, _timeline, ++_queuedCount);
+            if (_workers < (_secondWorkerAllowed ? MaxEncodeWorkers : 1))
+            {
+                _workers++;
                 _ = Task.Run(EncodeLoop);
             }
         }
@@ -80,7 +108,7 @@ public sealed partial class ReplayBuffer
         {
             var now = Now();
             ExtendTailUnlocked(now);
-            if (_encoding)
+            if (_workers > 0)
             {
                 _endedTimelines[_timeline] = now;
             }
@@ -152,36 +180,39 @@ public sealed partial class ReplayBuffer
     {
         while (true)
         {
-            PendingFrame frame;
-            byte[] buffer;
+            EncodeJob job;
+            ReplayJpegEncoder? encoder;
             lock (_gate)
             {
                 if (_pending is not { } next || _pendingBuffer is null)
                 {
-                    _encoding = false;
-                    _endedTimelines.Clear();
-                    if (_disposed)
+                    if (--_workers == 0)
                     {
-                        ReleaseEncoderUnlocked();
+                        _endedTimelines.Clear();
+                        if (_disposed)
+                        {
+                            ReleaseEncoderUnlocked();
+                        }
                     }
 
                     Monitor.PulseAll(_gate);
                     return;
                 }
 
-                frame = next;
+                job = new EncodeJob(next, _pendingBuffer);
+                _jobs.Add(job);
                 _pending = null;
-                buffer = _pendingBuffer;
-                _pendingBuffer = _activeBuffer;
-                _activeBuffer = buffer;
+                _spareBuffers.TryPop(out _pendingBuffer);
+                _spareEncoders.TryPop(out encoder);
             }
 
+            var frame = job.Frame;
             byte[]? jpeg = null;
             try
             {
                 BeforeEncodeForTests?.Invoke();
-                _encoder ??= new ReplayJpegEncoder();
-                jpeg = _encoder.Encode(buffer, frame.Width, frame.Height);
+                encoder ??= new ReplayJpegEncoder();
+                jpeg = encoder.Encode(job.Buffer, frame.Width, frame.Height);
             }
             catch
             {
@@ -190,12 +221,30 @@ public sealed partial class ReplayBuffer
 
             lock (_gate)
             {
-                if (jpeg is not null && IsEnabled && !_disposed && frame.Epoch == _epoch)
+                if (encoder is not null)
                 {
-                    AppendTimedUnlocked(jpeg, frame);
+                    _spareEncoders.Push(encoder);
                 }
 
-                _finishedCount = Math.Max(_finishedCount, frame.Sequence);
+                if (IsEnabled && !_disposed)
+                {
+                    _spareBuffers.Push(job.Buffer);
+                }
+
+                job.Jpeg = jpeg;
+                job.Done = true;
+                while (_jobs.Count > 0 && _jobs[0].Done)
+                {
+                    var done = _jobs[0];
+                    _jobs.RemoveAt(0);
+                    if (done.Jpeg is not null && IsEnabled && !_disposed && done.Frame.Epoch == _epoch)
+                    {
+                        AppendTimedUnlocked(done.Jpeg, done.Frame);
+                    }
+
+                    _finishedCount = Math.Max(_finishedCount, done.Frame.Sequence);
+                }
+
                 Monitor.PulseAll(_gate);
             }
         }
@@ -274,14 +323,26 @@ public sealed partial class ReplayBuffer
         if (!IsEnabled)
         {
             _pendingBuffer = null;
-            _activeBuffer = null;
+            _spareBuffers.Clear();
+            _drops = 0;
+            _secondWorkerAllowed = false;
         }
     }
 
     private void ReleaseEncoderUnlocked()
     {
-        _encoder?.Dispose();
-        _encoder = null;
+        while (_spareEncoders.TryPop(out var encoder))
+        {
+            encoder.Dispose();
+        }
+    }
+
+    private sealed class EncodeJob(PendingFrame frame, byte[] buffer)
+    {
+        public PendingFrame Frame { get; } = frame;
+        public byte[] Buffer { get; } = buffer;
+        public byte[]? Jpeg { get; set; }
+        public bool Done { get; set; }
     }
 
     private readonly record struct PendingFrame(

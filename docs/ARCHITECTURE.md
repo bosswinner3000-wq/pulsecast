@@ -55,7 +55,7 @@ by repeating the latest frame (at most 1 second per catch-up). `StreamHealthMoni
 The pipeline bridge to FFmpeg remains CPU named
 pipes.
 
-Auto selects NVENC, QSV, AMF, then the Windows Media Foundation encoder (`h264_mf`), which also
-encodes replays. Installed builds carry a verified FFmpeg in `ffmpeg\` beside the app. See `docs/FFMPEG.md`.
+Auto selects NVENC, QSV, AMF, then the Windows Media Foundation encoder (`h264_mf`). Replay saving
+reuses the stream's hardware encoder and falls back to `h264_mf`. Installed builds carry a verified FFmpeg in `ffmpeg\` beside the app. See `docs/FFMPEG.md`.
 
 Update safety lives in Core (`StagedUpdateCheck`, `UpdateRollbackStore`, `SafeMode`, `CompatibilityPolicy`), with the first-party extension API in `Extensions/`; see `docs/MILESTONE-6.2.md`.

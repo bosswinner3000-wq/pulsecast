@@ -95,7 +95,7 @@ The WPF app hides the "Local test (MediaMTX)" destination, the test pattern inpu
 
 Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. A follow-up adds a minimal LGPL FFmpeg build in CI with a matching source archive, installer bundling, and an **Open-source licenses** view. The build and its sources are stored in the `ffmpeg-9.0.2-pulsecast1` prerelease. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
 
-- Windows N and KN editions need the Media Feature Pack for `h264_mf`. Without it there is no fallback encoder and replay saving fails.
+- Windows N and KN editions need the Media Feature Pack for `h264_mf`. Without it there is no fallback encoder, and replay saving works only through a hardware encoder.
 - On busy synthetic content `h264_mf` produced more than a 500 kbps request. Real screen content: **NEEDS CONFIRMATION**.
 - Open for Colin: patent review.
 - CI results are recorded on PRs #43 and #54.
@@ -141,6 +141,8 @@ These address three failures from the Dell pass on `bc987a8`.
 ## Background replay encoding
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
+A speed follow-up answers the Jan 2 Dell pass, where replay stored 21–23 frames/s and a 33 s save took 26 s and disturbed the stream. The downscaler now blends rows with SIMD, and a second encoder starts when one keeps dropping frames. Frames are still stored in order and pass the same privacy check. Saving tries the stream's hardware encoder before `h264_mf`, runs FFmpeg at below-normal priority, and stops FFmpeg when the buffer is cleared. On a 4-core cloud VM with synthetic frames, one 1080p frame went from about 9.7 to 7.1 ms. With 35 ms of added work per frame, stored frames went from 21.9 to 29.7 per second. A simulated live loop beside two saves missed 33–38 of 300 slots, down from 239–241. Saving with `h264_mf` stayed near 3.6 s. Hardware save speed and the Dell recheck: **NOT RUN**.
 
 ## Timed Fade
 
