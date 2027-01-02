@@ -1,0 +1,160 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using Velopack;
+using Velopack.Locators;
+using Velopack.Sources;
+
+namespace PulseCast.App.Services;
+
+/// <summary>Velopack updates from this project's public GitHub Releases.</summary>
+internal sealed class VelopackUpdateSource : IAppUpdateSource
+{
+    internal const string FeedUrl = "https://github.com/bosswinner3000-wq/pulsecast";
+    internal const string VerifiedFileName = "update-verified.txt";
+
+    /// <summary>Local feed folder for the installer smoke test. Honored only in simulated-camera mode.</summary>
+    internal const string TestFeedVariable = "PULSECAST_TEST_UPDATE_FEED";
+
+    private readonly UpdateManager _manager;
+    private readonly IVelopackLocator _locator;
+    private readonly string _verifiedPath;
+
+    internal VelopackUpdateSource(IUpdateSource source, IVelopackLocator locator, string stateDirectory)
+    {
+        _locator = locator;
+        _verifiedPath = Path.Combine(stateDirectory, VerifiedFileName);
+        // Full packages only, so every applied file matches the SHA-256 published in the feed.
+        _manager = new UpdateManager(
+            source, new UpdateOptions { AllowVersionDowngrade = false, MaximumDeltasBeforeFallback = -1 }, locator);
+    }
+
+    /// <summary>Returns null when this build cannot update, such as a dev build.</summary>
+    public static QuietUpdater? CreateForInstalledApp()
+    {
+        try
+        {
+            if (!File.Exists(Path.Combine(AppContext.BaseDirectory, AppDataPaths.InstalledMarkerFileName)))
+            {
+                return null;
+            }
+
+            var state = QuietUpdater.DefaultStateDirectory;
+            var source = new VelopackUpdateSource(CreateFeed(), VelopackLocator.Current, state);
+            return source.IsSupported ? new QuietUpdater(source, state, OtherInstanceRunning) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static IUpdateSource CreateFeed()
+    {
+        var testFeed = Environment.GetEnvironmentVariable(TestFeedVariable);
+        if (!string.IsNullOrWhiteSpace(testFeed)
+            && string.Equals(Environment.GetEnvironmentVariable("PULSECAST_CAMERA_BACKEND"), "sim", StringComparison.OrdinalIgnoreCase)
+            && Path.IsPathFullyQualified(testFeed) && !testFeed.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return new SimpleFileSource(new DirectoryInfo(testFeed));
+        }
+
+        return new GithubSource(FeedUrl, null, false, new HttpsOnlyDownloader(new HttpClientFileDownloader()));
+    }
+
+    // Velopack stops every process in the install folder, which could be another live copy.
+    private static bool OtherInstanceRunning()
+    {
+        using var self = Process.GetCurrentProcess();
+        var others = Process.GetProcessesByName(self.ProcessName);
+        try
+        {
+            return others.Any(p => p.Id != self.Id);
+        }
+        finally
+        {
+            foreach (var p in others) p.Dispose();
+        }
+    }
+
+    public bool IsSupported => _manager.IsInstalled && !_manager.IsPortable;
+
+    public string? PendingVersion => VerifiedPending()?.Version.ToString();
+
+    public async Task<string?> DownloadNewerAsync(CancellationToken cancellationToken)
+    {
+        var info = await _manager.CheckForUpdatesAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (info is null || info.IsDowngrade)
+        {
+            return null;
+        }
+
+        var target = info.TargetFullRelease;
+        if (!IsSha256(target.SHA256) || string.IsNullOrEmpty(target.FileName)
+            || Path.GetFileName(target.FileName) != target.FileName)
+        {
+            throw new InvalidDataException("Update feed entry has no valid SHA-256 or file name.");
+        }
+
+        await _manager.DownloadUpdatesAsync(info, null, cancellationToken).ConfigureAwait(false);
+        var path = PackagePath(target);
+        if (!Matches(path, target.SHA256))
+        {
+            File.Delete(path);
+            throw new InvalidDataException("Update package failed its SHA-256 check.");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(_verifiedPath)!);
+        File.WriteAllLines(_verifiedPath, [target.FileName, target.SHA256]);
+        return target.Version.ToString();
+    }
+
+    public void ApplyAfterExit(bool restart)
+    {
+        var pending = VerifiedPending() ?? throw new InvalidOperationException("No verified update is pending.");
+        _manager.WaitExitThenApplyUpdates(pending, silent: true, restart: restart);
+    }
+
+    private VelopackAsset? VerifiedPending()
+    {
+        if (!IsSupported || _manager.UpdatePendingRestart is not { } pending || !File.Exists(_verifiedPath))
+        {
+            return null;
+        }
+
+        var lines = File.ReadAllLines(_verifiedPath);
+        return lines.Length == 2 && lines[0] == pending.FileName && IsSha256(lines[1])
+               && Matches(PackagePath(pending), lines[1])
+            ? pending
+            : null;
+    }
+
+    private string PackagePath(VelopackAsset asset) => Path.Combine(_locator.PackagesDir!, asset.FileName);
+
+    private static bool IsSha256(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
+
+    private static bool Matches(string path, string sha256)
+    {
+        if (!File.Exists(path)) return false;
+        using var stream = File.OpenRead(path);
+        return string.Equals(Convert.ToHexString(SHA256.HashData(stream)), sha256, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>Refuses any update request that is not HTTPS. HttpClient already refuses HTTPS-to-HTTP redirects.</summary>
+internal sealed class HttpsOnlyDownloader(IFileDownloader inner) : IFileDownloader
+{
+    public Task DownloadFile(string url, string targetFile, Action<int> progress,
+        IDictionary<string, string>? headers = null, double timeout = 30, CancellationToken cancelToken = default) =>
+        inner.DownloadFile(Require(url), targetFile, progress, headers, timeout, cancelToken);
+
+    public Task<byte[]> DownloadBytes(string url, IDictionary<string, string>? headers = null, double timeout = 30) =>
+        inner.DownloadBytes(Require(url), headers, timeout);
+
+    public Task<string> DownloadString(string url, IDictionary<string, string>? headers = null, double timeout = 30) =>
+        inner.DownloadString(Require(url), headers, timeout);
+
+    private static string Require(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+            ? url
+            : throw new InvalidOperationException("Updates require HTTPS.");
+}
