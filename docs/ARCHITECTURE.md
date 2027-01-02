@@ -36,7 +36,9 @@ that thread and reports the outcome, or 202 while the command is still running.
 Live camera capture (PR #22, in progress) opens Windows Media Foundation BGRA frames through an
 asynchronous source reader. Device listing uses only MF symbolic links; mode probing is
 cached on a background worker and skips cameras that are already capturing. Privacy off releases the
-camera. CI keeps `PULSECAST_CAMERA_BACKEND=sim`. The pipeline bridge to FFmpeg remains CPU named
+camera. CI keeps `PULSECAST_CAMERA_BACKEND=sim`.
+Screen capture holds the newest frame (`DeferredFrameReadback`); the pipe bridge reads back and composes
+at most one frame per output slot. The pipeline bridge to FFmpeg remains CPU named
 pipes.
 
 Installed builds carry a pinned LGPL FFmpeg in `ffmpeg\` beside the app. Auto selects NVENC, QSV,

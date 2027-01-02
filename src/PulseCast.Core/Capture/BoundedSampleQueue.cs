@@ -69,6 +69,41 @@ public sealed class BoundedSampleQueue<T> : IDisposable
         }
     }
 
+    private Action? _deferredProducer;
+    private int _deferredConsumer;
+
+    internal bool HasDeferredConsumer => Volatile.Read(ref _deferredConsumer) != 0;
+
+    internal void SetDeferredProducer(Action pull) => Volatile.Write(ref _deferredProducer, pull);
+
+    internal void ClearDeferredProducer(Action pull) => Interlocked.CompareExchange(ref _deferredProducer, null, pull);
+
+    /// <summary>While attached, a deferring source holds its newest frame until <see cref="PullDeferred"/>.</summary>
+    internal void SetDeferredConsumer(bool attached) => Volatile.Write(ref _deferredConsumer, attached ? 1 : 0);
+
+    internal void PullDeferred() => Volatile.Read(ref _deferredProducer)?.Invoke();
+
+    /// <summary>Takes the newest item and disposes every older one.</summary>
+    internal bool TryDequeueNewest(out T? item)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _queue.Count == 0)
+            {
+                item = default;
+                return false;
+            }
+
+            while (_queue.Count > 1)
+            {
+                DisposeItem(_queue.Dequeue());
+            }
+
+            item = _queue.Dequeue();
+            return true;
+        }
+    }
+
     /// <summary>Removes and disposes every queued item (privacy-off / source closure).</summary>
     public int Flush()
     {

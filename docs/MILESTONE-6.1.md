@@ -33,6 +33,14 @@ Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds 
 - Done when CI installs, launches in sim mode, and uninstalls on a clean runner.
 
 ### 3. Quiet updates
+Status: implemented in `QuietUpdater` (policy) and `VelopackUpdateSource` (GitHub Releases), both in `PulseCast.Core`.
+
+- An update applies silently when the app closes while idle. Closing while live, recording, starting, stopping, or saving a replay defers it to the next launch, where it applies before any session can start and relaunches the app. Each version gets one launch attempt. Nothing applies while another copy of PulseCast is open.
+- The status line replaces the header hint and is hidden during a session. Failures go to `%LOCALAPPDATA%\PulseCast\telemetry\updates.log`.
+- Only full packages with a matching SHA-256 are used, so no previous release is needed at build time. The checksum comes from the same feed as the package; it is not a code signature. Prereleases are ignored.
+- `scripts/Test-Installer.ps1 -UpdateFeed` updates N to N+1 from a local folder. The app accepts that folder (`PULSECAST_TEST_UPDATE_FEED`) only with `PULSECAST_CAMERA_BACKEND=sim`.
+- A future release must include the `.nupkg` and `releases.win.json` files from `artifacts/installer/releases`.
+
 - `Program.cs` turns off Velopack's automatic apply at startup so this phase controls when updates apply. The release build will need to download the previous release for delta packages.
 - Check once at startup in the background and download quietly. Apply on the next launch or when the app closes.
 - Never apply or prompt while streaming or recording. This pulls one rule forward from 6.2 because restarting mid-stream is unsafe.

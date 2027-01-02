@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# Keep in step with the Velopack package in PulseCast.App.csproj.
+# Keep in step with the Velopack package in PulseCast.App.csproj and PulseCast.Core.csproj.
 $velopackVersion = '1.2.161'
 # Velopack installs to %LOCALAPPDATA%\<packId>. User data lives in %LOCALAPPDATA%\PulseCast,
 # so this ID must differ or an uninstall would delete it.

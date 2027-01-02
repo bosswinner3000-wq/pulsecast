@@ -9,6 +9,12 @@ internal static class Program
     {
         // Handles installer hooks and exits during install/uninstall, so it must run first.
         Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
+        var updater = Services.VelopackUpdateSource.CreateForInstalledApp();
+        if (updater?.TryApplyAtStartup() == true)
+        {
+            return;
+        }
+
         ApplicationConfiguration.Initialize();
         if (!Services.AppDataPaths.Initialize())
         {
@@ -20,6 +26,10 @@ internal static class Program
             return;
         }
 
-        Application.Run(new MainForm());
+        var form = new MainForm();
+        using var updates = updater is null ? null : new UI.QuietUpdateHost(form, updater);
+        updates?.Start();
+        Application.Run(form);
+        updates?.Finish();
     }
 }
