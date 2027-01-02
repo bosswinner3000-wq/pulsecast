@@ -33,24 +33,31 @@ public static class CaptureSessionFactory
         => CreateAudio(
             microphoneDeviceId,
             loopbackDeviceId,
-            WasapiEndpointEnumerator.EnumerateMicrophones(),
-            WasapiEndpointEnumerator.EnumerateLoopbackRenderDevices());
+            WasapiEndpointEnumerator.TryEnumerate(AudioEndpointRole.Microphone),
+            WasapiEndpointEnumerator.TryEnumerate(AudioEndpointRole.Loopback));
 
+    /// <summary>A null list means listing failed; an empty list means there are no devices.</summary>
     internal static (IAudioCaptureSource? Microphone, IAudioCaptureSource? Loopback) CreateAudio(
         string? microphoneDeviceId,
         string? loopbackDeviceId,
-        IReadOnlyList<AudioEndpointInfo> microphones,
-        IReadOnlyList<AudioEndpointInfo> loopbacks)
+        IReadOnlyList<AudioEndpointInfo>? microphones,
+        IReadOnlyList<AudioEndpointInfo>? loopbacks)
         => (CreateSource(microphoneDeviceId, microphones, WasapiEndpointEnumerator.DefaultMicrophoneId, AudioEndpointRole.Microphone),
             CreateSource(loopbackDeviceId, loopbacks, WasapiEndpointEnumerator.DefaultLoopbackId, AudioEndpointRole.Loopback));
 
     /// <summary>Null when this PC has no such device, so the session runs without it.</summary>
     private static IAudioCaptureSource? CreateSource(
         string? requestedId,
-        IReadOnlyList<AudioEndpointInfo> list,
+        IReadOnlyList<AudioEndpointInfo>? list,
         string defaultId,
         AudioEndpointRole role)
     {
+        if (list is null)
+        {
+            // Listing failed: try the Windows default, and fail loudly if that cannot open.
+            return new WasapiCaptureSource(new AudioEndpointInfo(defaultId, defaultId, role, IsDefault: true));
+        }
+
         if (list.Count == 0)
         {
             return null;
