@@ -30,7 +30,7 @@ public sealed partial class ShellViewModel
             if (_savedLayouts.Load() is { } notice) _notice = Join(_notice, notice);
         }
 
-        SourcePanel = new SourcesViewModel(_service, controller, _host.Post) { HasVertical = HasAlso };
+        SourcePanel = new SourcesViewModel(_service, controller, _host.Post);
         Sound = new MixerViewModel(_service.Mixer);
         Guide = new SetupGuideViewModel(this, FinishGuide);
         OpenSetupGuide = new RelayCommand(ShowGuide, () => _editing);
@@ -43,9 +43,6 @@ public sealed partial class ShellViewModel
                 case nameof(StreamKey) or nameof(AlsoStreamKey) or nameof(ServerUrl) or nameof(AlsoServerUrl):
                     _secrets = CurrentSecrets();
                     _savedLayouts?.SecretsChanged();
-                    break;
-                case nameof(HasAlso):
-                    SourcePanel.HasVertical = HasAlso;
                     break;
                 case nameof(IsHidden):
                     SourcePanel.IsCovered = _hidden;

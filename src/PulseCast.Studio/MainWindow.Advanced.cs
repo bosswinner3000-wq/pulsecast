@@ -24,6 +24,19 @@ internal static class WpfHotkeys
         return new HotkeyChord((HotkeyKey)KeyInterop.VirtualKeyFromKey(actual), mods);
     }
 
+    /// <summary>Plain keys move through a focused list or slider, so they are not shortcuts there.</summary>
+    public static bool IsPickerNavigation(HotkeyChord chord, object? target)
+    {
+        if (chord.Modifiers != HotkeyKey.None || (int)chord.Key is >= 0x70 and <= 0x87) return false;
+        for (var node = target as DependencyObject; node is not null;
+             node = node is Visual ? VisualTreeHelper.GetParent(node) ?? LogicalTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
+        {
+            if (node is Selector or ComboBoxItem or ListBoxItem or Slider) return true;
+        }
+
+        return false;
+    }
+
     public static bool IsTypingTarget(object? target)
     {
         for (var node = target as DependencyObject; node is not null;
@@ -80,7 +93,7 @@ public partial class MainWindow
 
     internal bool HandleHotkey(HotkeyChord chord, object? target, bool repeat = false)
     {
-        if (WpfHotkeys.IsTypingTarget(target)) return false;
+        if (WpfHotkeys.IsTypingTarget(target) || WpfHotkeys.IsPickerNavigation(chord, target)) return false;
         // Holding a key must not toggle mute or cycle layouts over and over.
         return !repeat && ViewModel.TryHotkey(chord.Key, chord.Modifiers);
     }

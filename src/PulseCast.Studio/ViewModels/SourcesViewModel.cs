@@ -80,7 +80,6 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
     private bool _adding;
     private bool _adjusting;
     private bool _editVertical;
-    private bool _hasVertical;
     private bool _covered;
     private bool _disposed;
     private int _pending;
@@ -182,6 +181,7 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
         _staged = staged;
         Raise(nameof(Layout));
         Raise(nameof(LayoutNote));
+        Raise(nameof(HasLayoutNote));
     }
 
     public string LayoutNote
@@ -273,13 +273,14 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
             found = true;
             Camera = Cameras.FirstOrDefault(c => c.Item.Id == id);
         });
-        _phoneNote = found || stopping || IsPhoneRunning ? string.Empty : view.Activity;
+        _phoneNote = found || stopping || (IsPhoneRunning && !_service.PhoneCamera.NeedsNewCode) ? string.Empty : view.Activity;
         Refresh();
     }
 
     // Browser phone camera. The pairing text and QR code hold the code, so they stay in this panel.
     public bool IsPhoneRunning => _service.PhoneCamera.IsRunning;
-    public bool ShowPhoneControls => IsPhone || IsPhoneRunning;
+    public string PhoneError => _phoneNote;
+    public bool HasPhoneError => _phoneNote.Length > 0;
     public string PhoneButtonLabel => Controller.PhoneButtonText;
     public string PhoneStatus => IsPhoneRunning ? Controller.DescribePhone() : string.Empty;
     public System.Windows.Media.ImageSource? PhoneQr { get; private set; }
@@ -343,7 +344,7 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
     }
 
     public bool HasSelection => _graph.Selected is not null;
-    public bool CanAdjust => HasSelection || HasVertical;
+    public bool CanAdjust => HasSelection || _editVertical;
     public bool IsText => _graph.Selected?.Kind == PreviewLayerKind.Text;
     public bool IsPhone => _graph.Selected?.Kind == PreviewLayerKind.PhoneStub;
 
@@ -381,8 +382,7 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
             if (_graph.Selected is not { } layer) return string.Empty;
             if (layer.Kind == PreviewLayerKind.Image) return "This source shows a plain color block.";
             if (CameraLayerBinder.KindForLayer(layer.Kind) is null) return string.Empty;
-            if (layer.Kind == PreviewLayerKind.PhoneStub && IsPhoneRunning) return string.Empty;
-            if (layer.Kind == PreviewLayerKind.PhoneStub && _phoneNote.Length > 0) return _phoneNote;
+            if (layer.Kind == PreviewLayerKind.PhoneStub && (IsPhoneRunning || HasPhoneError)) return string.Empty;
             var vendor = string.IsNullOrWhiteSpace(layer.BoundVendorHonesty) ? string.Empty : " " + layer.BoundVendorHonesty;
             if (!layer.IsBoundToDevice)
             {
@@ -404,21 +404,50 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
 
     // Vertical output
 
-    public bool HasVertical
-    {
-        get => _hasVertical;
-        internal set
-        {
-            if (!Set(ref _hasVertical, value)) return;
-            if (!value) _editVertical = false;
-            Refresh();
-        }
-    }
-
+    /// <summary>Follows the vertical preview, so dragging and the sliders edit the same picture.</summary>
     public bool EditVertical
     {
         get => _editVertical;
-        set { if (Set(ref _editVertical, value && _hasVertical)) Refresh(); }
+        internal set { if (Set(ref _editVertical, value)) Refresh(); }
+    }
+
+    internal (float X, float Y, float Width, float Height) BoxOf(PreviewLayer l)
+    {
+        if (!_editVertical) return (l.X, l.Y, l.Width, l.Height);
+        var p = _service.Vertical.EnsurePlacement(l);
+        return (p.X, p.Y, p.Width, p.Height);
+    }
+
+    internal PreviewLayerHitTest.Handle HitBox(PreviewLayer l, float x, float y)
+    {
+        if (!_editVertical) return PreviewLayerHitTest.Hit(l, x, y);
+        if (!l.Visible) return PreviewLayerHitTest.Handle.None;
+        var b = BoxOf(l);
+        return PreviewLayerHitTest.HitGeometry(b.X, b.Y, b.Width, b.Height, x, y);
+    }
+
+    internal PreviewLayer? HitLayer(float x, float y)
+    {
+        if (!_editVertical) return _graph.HitTest(x, y);
+        return _graph.Layers.Reverse().FirstOrDefault(l =>
+        {
+            if (!l.Visible) return false;
+            var b = BoxOf(l);
+            return x >= b.X && x <= b.X + b.Width && y >= b.Y && y <= b.Y + b.Height;
+        });
+    }
+
+    internal void Drag(string id, PreviewLayerHitTest.Handle handle, float dx, float dy)
+    {
+        if (!_editVertical)
+        {
+            _graph.ApplyDrag(id, handle, dx, dy);
+            return;
+        }
+
+        if (_graph.Layers.FirstOrDefault(l => l.Id == id) is not { } layer) return;
+        PreviewLayerHitTest.ApplyDragGeometry(_service.Vertical.EnsurePlacement(layer), handle, dx, dy);
+        _service.Vertical.NotifyMutated();
     }
 
     public string CropHeading => _editVertical ? "Crop for the whole vertical picture" : "Crop";

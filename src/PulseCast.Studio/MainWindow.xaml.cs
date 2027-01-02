@@ -101,6 +101,9 @@ public partial class MainWindow : Window
     {
         switch (e.PropertyName)
         {
+            case nameof(ShellViewModel.IsVerticalPreview):
+                Preview.Attach(ViewModel.Preview);
+                break;
             case nameof(ShellViewModel.IsHidden):
                 Preview.SetCovered(ViewModel.IsHidden);
                 break;

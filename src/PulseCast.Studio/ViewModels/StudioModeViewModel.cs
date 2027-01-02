@@ -13,12 +13,14 @@ public sealed class StudioModeViewModel : ObservableObject
     private readonly StreamService _service;
     private readonly CameraLayoutController _layouts;
     private readonly Func<bool> _hidden;
+    private StudioTransition _transition;
 
-    internal StudioModeViewModel(StreamService service, CameraLayoutController layouts, Func<bool> hidden)
+    internal StudioModeViewModel(StreamService service, CameraLayoutController layouts, Func<bool> hidden, StudioTransition transition)
     {
         _service = service;
         _layouts = layouts;
         _hidden = hidden;
+        _transition = transition;
     }
 
     public IReadOnlyList<NamedLayoutCatalog.Entry> Layouts => NamedLayoutCatalog.Entries;
@@ -41,6 +43,29 @@ public sealed class StudioModeViewModel : ObservableObject
         set { if (value is not null && value != Staged) Stage(value); }
     }
 
+
+    public IReadOnlyList<string> Transitions { get; } = StudioMode.Transitions.Select(StudioMode.DisplayName).ToList();
+
+    internal StudioTransition Chosen => _transition;
+
+    public string Transition
+    {
+        get => StudioMode.DisplayName(_transition);
+        set
+        {
+            if (value is null) return;
+            var chosen = StudioMode.ParseTransition(value);
+            if (chosen == _transition) return;
+            _transition = chosen;
+            _service.Studio.Transition = chosen;
+            Raise();
+            Raise(nameof(TransitionNote));
+        }
+    }
+
+    public string TransitionNote => _transition == StudioTransition.Fade
+        ? "Show this now fades into the next layout over half a second."
+        : "Show this now switches to the next layout right away.";
 
     public bool HasNext => !_hidden() && Staged is not null;
     public bool ShowsScreen => HasNext && Staged!.Kind != NamedLayoutKind.Camera;

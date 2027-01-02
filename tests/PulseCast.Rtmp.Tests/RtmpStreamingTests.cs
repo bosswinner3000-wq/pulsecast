@@ -75,11 +75,12 @@ public class RtmpStreamingTests
         using var certificate = SelfSigned();
         var server = rig.Server(certificate);
         Assert.True(rig.Vm.TlsVerify);
-        Assert.Empty(rig.Vm.TlsCaFilePath);
+
         rig.GoLive(server);
 
         rig.Until(() => rig.Service.Status == StreamStatus.Failed && rig.Vm.IsEditing, "rejection");
         Assert.Contains("-tls_verify 1", rig.Service.LaunchArgumentsRedacted);
+        Assert.DoesNotContain("ca_file", rig.Service.LaunchArgumentsRedacted);
         Assert.NotEmpty(server.Connections);
         Assert.All(server.Connections, c =>
         {

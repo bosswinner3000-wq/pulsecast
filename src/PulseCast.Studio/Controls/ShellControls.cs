@@ -22,10 +22,17 @@ public sealed class Region : ContentControl
     }
 }
 
-/// <summary>Sizes its child to the largest 16:9 box that fits, centered.</summary>
+/// <summary>Sizes its child to the largest 16:9 box, or 9:16 when vertical, that fits, centered.</summary>
 public sealed class AspectBox : Decorator
 {
-    private const double Ratio = 16.0 / 9.0;
+    public static readonly DependencyProperty IsVerticalProperty = DependencyProperty.Register(nameof(IsVertical), typeof(bool), typeof(AspectBox),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+    public bool IsVertical
+    {
+        get => (bool)GetValue(IsVerticalProperty);
+        set => SetValue(IsVerticalProperty, value);
+    }
 
     protected override Size MeasureOverride(Size constraint)
     {
@@ -41,14 +48,15 @@ public sealed class AspectBox : Decorator
         return arrangeSize;
     }
 
-    private static Size Fit(Size available)
+    private Size Fit(Size available)
     {
+        var ratio = IsVertical ? 9.0 / 16.0 : 16.0 / 9.0;
         var width = double.IsInfinity(available.Width) ? 640 : available.Width;
-        var height = width / Ratio;
+        var height = width / ratio;
         if (height > available.Height)
         {
             height = available.Height;
-            width = height * Ratio;
+            width = height * ratio;
         }
 
         return new Size(width, height);
