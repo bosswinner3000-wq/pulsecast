@@ -141,10 +141,7 @@ public class MockHardwareRtmpsRecordingTests
                 var n = Interlocked.Increment(ref launch);
                 if (n == 1)
                 {
-                    return MockHardwareHarness.CreateRedirectedProcess(
-                        info,
-                        windowsCommand: "exit -10053",
-                        unixScript: "exit 7");
+                    return MockHardwareHarness.CreateExitProcess(info, FfmpegExitMessage.Wsaeconnaborted);
                 }
 
                 return MockHardwareHarness.CreateIdleProcess();
@@ -153,7 +150,6 @@ public class MockHardwareRtmpsRecordingTests
                 FfmpegPath = stub,
                 AutoRepublishOnRtmpDisconnect = true,
                 RepublishBackoff = TimeSpan.Zero,
-                TransientDisconnectOverride = OperatingSystem.IsWindows() ? null : code => code == 7,
                 GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
                 ForcedExitDeadline = TimeSpan.FromSeconds(2),
                 DrainDeadline = TimeSpan.FromMilliseconds(200)
@@ -172,7 +168,16 @@ public class MockHardwareRtmpsRecordingTests
                 resolved: "h264_mf",
                 serverUrl: "rtmps://ingest.example.com/app");
             var start = service.StartAsync(config);
-            await runningAgain.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            try
+            {
+                await runningAgain.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail(
+                    $"No reconnect within 10 s. launches={Volatile.Read(ref launch)} running={Volatile.Read(ref sawRunning)} " +
+                    $"status={service.Status} start={start.Status} failure={service.LastFailure} stderr={service.LastStderrRedacted}");
+            }
 
             Assert.Equal(2, launch);
             Assert.Equal(StreamStatus.Running, service.Status);

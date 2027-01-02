@@ -106,6 +106,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     /// <summary>For the unpaced performance harness. Call before <see cref="BeginAccept"/>.</summary>
     internal void DisableCatchUp(double frameRate) => _pacer = new CaptureFramePacer(frameRate, TimeSpan.Zero);
 
+    /// <summary>Test seam: a slow test reader must not cut a catch-up short. Call before <see cref="BeginAccept"/>.</summary>
+    internal void IgnoreSlowCatchUpWrites() => _pacer.IgnoreSlowWrites = true;
+
     /// <summary>Composes into the preview slots only. No pipes are opened and nothing is sent anywhere.</summary>
     internal void BeginPreview(double frameRate)
     {

@@ -18,6 +18,9 @@ public class EngineTimingTests
     {
         await using var session = new CaptureSession(null, null, null);
         await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 10);
+        // A scheduling delay in this reader would otherwise look like a slow encoder and
+        // end the burst early. CaptureFramePacerTests covers that cutoff on a simulated clock.
+        bridge.IgnoreSlowCatchUpWrites();
         bridge.BeginAccept();
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         session.VideoQueue.TryEnqueue(Sample(10));
