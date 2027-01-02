@@ -18,6 +18,7 @@ internal sealed class SessionHost
     public required Action<Action> Post { get; init; }
     public required Func<Task<PickedSource>> PickSource { get; init; }
     public Func<bool> CaptureSupported { get; init; } = WgcCapability.IsSupported;
+    public AdvancedHost Advanced { get; init; } = new();
     public bool SaveLayouts { get; init; }
     public bool OpenGuideOnFirstRun { get; init; }
 }
@@ -91,6 +92,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _session = new StreamSessionController(_service, _preferences, this, host.CaptureSupported);
         _events = new SessionEvents(_service, host.Post,
             status => ApplyStatus(_session.DescribeStatus(status, StreamKey)), ApplyHealth, RefreshLanes);
+        ConnectAdvanced(loaded.Preferences);
         _service.PreviewEnded += OnPreviewEnded;
         RefreshReadiness();
         RefreshLanes();
@@ -380,6 +382,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             return;
         }
 
+        Advanced.Commit();
         _notice = null;
         var generation = _session.Generation;
         var start = _session.StartAsync(BuildConfig(), _source,
@@ -472,11 +475,13 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _hidden = hidden;
         RaiseAll(nameof(IsHidden), nameof(PreviewMessage));
         HideEverything.RaiseCanExecuteChanged();
+        AdvancedSessionChanged();
     }
 
     internal Task ShutdownAsync()
     {
         if (_shutdown is not null) return _shutdown;
+        CloseAdvanced();
         _closed = true;
         _service.PreviewEnded -= OnPreviewEnded;
         _events.Dispose();
@@ -486,7 +491,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
 
     private void SaveSettings()
     {
-        var problem = IsRunning
+        Advanced.Commit();
+        var problem = SafeMode.IsActive ? SafeMode.ReadOnlyNotice
+            : IsRunning
             ? PreferencesSession.TrySaveAdvancedVisible(IsAdvancedOpen)
             : StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } invalid
                 ? $"Settings were not saved. {invalid}"
@@ -511,7 +518,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         ShowNotice(problem);
     }
 
-    private StreamConfig BuildConfig() => _settings.BuildConfig(_source, _sourceName);
+    private StreamConfig BuildConfig() => WithAdvanced(_settings.BuildConfig(_source, _sourceName));
 
     private void ChangeReuse(StreamKeySlot slot, bool value)
     {
@@ -635,6 +642,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         RaiseAll(nameof(IsEditing), nameof(IsRunning), nameof(GoLiveLabel), nameof(PreviewMessage));
         GoLive.RaiseCanExecuteChanged();
         PickScreen.RaiseCanExecuteChanged();
+        AdvancedSessionChanged();
     }
 
     private void UpdateStatus()

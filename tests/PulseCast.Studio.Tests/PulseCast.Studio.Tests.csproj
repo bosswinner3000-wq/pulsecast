@@ -25,5 +25,6 @@
     <Compile Include="..\PulseCast.App.Tests\Fakes\FakeVideoCaptureSource.cs" Link="Fakes\FakeVideoCaptureSource.cs" />
     <Compile Include="..\PulseCast.App.Tests\Fakes\FakeCameraCaptureSourceFactory.cs" Link="Fakes\FakeCameraCaptureSourceFactory.cs" />
     <Compile Include="..\PulseCast.App.Tests\Fakes\SyntheticFrames.cs" Link="Fakes\SyntheticFrames.cs" />
+    <Compile Include="..\PulseCast.App.Tests\StubReplayMp4Muxer.cs" Link="Fakes\StubReplayMp4Muxer.cs" />
   </ItemGroup>
 </Project>

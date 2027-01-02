@@ -168,7 +168,20 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
             if (value is null || value == Layout) return;
             _staged = Controller.ChooseLayout(value, _service.Studio.IsEnabled) ? value : null;
             Refresh();
+            LayoutChosen?.Invoke();
         }
+    }
+
+    internal event Action? LayoutChosen;
+
+    /// <summary>Follows a layout staged or cleared elsewhere.</summary>
+    internal void ShowStaged(NamedLayoutCatalog.Entry? staged)
+    {
+        if (staged is not null && staged.Kind == _service.Layouts.Current) staged = null;
+        if (staged == _staged) return;
+        _staged = staged;
+        Raise(nameof(Layout));
+        Raise(nameof(LayoutNote));
     }
 
     public string LayoutNote

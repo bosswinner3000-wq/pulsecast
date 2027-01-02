@@ -55,9 +55,9 @@ public class RemoteControlHostTests
         Assert.Contains("PulseCast is busy. Try again.", html, StringComparison.Ordinal);
         Assert.Contains("Request timed out", html, StringComparison.Ordinal);
         Assert.Contains("without replaying", html, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Privacy off", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(">Hide everything</button>", html, StringComparison.Ordinal);
         Assert.Contains("Save replay", html, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Take", html, StringComparison.Ordinal);
+        Assert.Contains(">Show this now</button>", html, StringComparison.Ordinal);
         Assert.Contains("prefers-reduced-motion", html, StringComparison.Ordinal);
         Assert.Contains("focus-visible", html, StringComparison.Ordinal);
         Assert.Contains("max-width: 360px", html, StringComparison.Ordinal);

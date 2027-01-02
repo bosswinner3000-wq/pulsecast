@@ -81,7 +81,12 @@ public sealed partial class ShellViewModel
             Input = ScreenInput;
             Destination = Guide.Destination;
             Microphone = Guide.Microphone;
-            SourcePanel.Layout = Guide.Layout;
+            // Setup chooses the starting layout, even when studio mode is on.
+            if (Guide.Layout is { } layout)
+            {
+                CameraLayout.ChooseLayout(layout, studioModeOn: false);
+                SourcePanel.Refresh();
+            }
         }
 
         // These saves leave reuse flags and saved keys alone, and never replace an unreadable file.

@@ -89,6 +89,12 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 - CI results are recorded on PRs #43 and #54.
 - Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
 
+## WPF remote, replay, studio mode, and app upkeep
+
+`PulseCast.Studio` now has remote pairing, replay, studio mode, and keyboard shortcuts on top of `SessionCommandController`, `RemoteHost`, and `CameraLayoutController`. `BoundedUiDispatcher` in Core gives remote commands the same bounded wait and 503 behavior as the WinForms dispatcher. Remote Hide everything and Stop take the same path as the window's buttons. The Remote page labels are now "Hide everything" and "Show this now". Replay, studio mode, and shortcuts sit under Settings > Advanced and are saved. Entries apply when the field is finished. An invalid shortcut shows an error and leaves the earlier set working. In studio mode, layout choices from the Sources panel, the remote, and the next-layout shortcut wait under Up next. Up next draws a diagram of the staged layout, because the engine has no second composed picture. Switching is instant, and no Fade choice is offered until timed Fade exists.
+
+`Program.cs` runs the Velopack hook, quiet updates, and local crash and session reports. Settings > About opens the reports folder. The licenses view shows the `ThirdPartyLicenses` notices from Core. 6.2 update safety is wired the same way as in WinForms: the staged self-check, Safe Mode, the list of passed checks, and a Go back button. Local run with a stub encoder, loopback remote, and fake update source: **PASS** (74 of 74). Real phone, installed update, real replay encode, and Dell checks: **NOT RUN**.
+
 ## RTMP streaming tests in CI
 
 The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press Go live in the WPF window and stream through the capture pipes and the bundled FFmpeg to receivers on 127.0.0.1 with dummy keys. The screen and microphone are simulated. They cover decoded video and audio, reconnect after a dropped connection, rejection of an untrusted RTMPS certificate, and two destinations at once. How to run them: `docs/FFMPEG.md`.
@@ -157,7 +163,7 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 
 ## Hide everything ends the stream
 
-Choosing Hide everything (still labeled "Privacy off" in the WinForms window and on Remote) hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
+Choosing Hide everything (still labeled "Privacy off" in the WinForms window; Remote now says "Hide everything") hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
 
 **Default decision:** ending the stream was chosen as the default on Jan 1, 2027, when Colin skipped the question. Colin can change it. Setting `StreamSessionController.EndStreamOnPrivacyOff` to `false` restores the earlier behavior, where the stream keeps running while hidden.
 
