@@ -64,7 +64,7 @@ public class ShellViewModelTests : IDisposable
     {
         var vm = _rig.Open();
         Assert.False(vm.GoLive.CanExecute(null));
-        Assert.False(vm.OpenRemote.CanExecute(null));
+        Assert.False(vm.SaveReplay.CanExecute(null));
         Assert.False(vm.ShowThisNow.CanExecute(null));
     }
 }

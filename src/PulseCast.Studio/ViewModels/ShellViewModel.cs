@@ -31,10 +31,7 @@ public sealed partial class ShellViewModel : ObservableObject
         });
 
         var notConnected = new RelayCommand(() => { }, () => false);
-        ShowThisNow = notConnected;
-        SaveReplay = notConnected;
         OpenSetupGuide = notConnected;
-        OpenRemote = notConnected;
         EditSources = notConnected;
         ToggleMute = notConnected;
     }
@@ -108,7 +105,7 @@ public sealed partial class ShellViewModel : ObservableObject
         set { if (Set(ref _isSettingsOpen, value)) Raise(nameof(IsShellEnabled)); }
     }
 
-    public bool IsShellEnabled => !IsSettingsOpen;
+    public bool IsShellEnabled => !IsSettingsOpen && !IsOverlayOpen;
 
     public bool IsAdvancedOpen
     {
@@ -128,13 +125,13 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsStudioModeOn
     {
         get => _isStudioModeOn;
-        set => Set(ref _isStudioModeOn, value);
+        set { if (Set(ref _isStudioModeOn, value)) StudioModeChanged(); }
     }
 
     public bool IsReplayOn
     {
         get => _isReplayOn;
-        set => Set(ref _isReplayOn, value);
+        set { if (Set(ref _isReplayOn, value)) ApplyAdvanced(); }
     }
 }
 

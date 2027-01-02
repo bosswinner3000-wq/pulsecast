@@ -58,6 +58,7 @@ public partial class MainWindow : Window
 
         Preview.Attach(viewModel.Preview);
         viewModel.PropertyChanged += OnViewModelChanged;
+        ConnectAdvanced(viewModel);
         Loaded += OnLoaded;
         Closing += OnClosing;
         Closed += (_, _) =>

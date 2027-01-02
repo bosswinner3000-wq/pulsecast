@@ -129,7 +129,14 @@ public sealed class LocalControlSurface : ILocalControlSurface
         _afterMuteChanged?.Invoke();
     }
 
-    public void SwitchLayout() => ApplyLayout(StudioHotkeys.NextLayout(_layouts.Current));
+    /// <summary>Optional handler for the next-layout hotkey.</summary>
+    public Func<Action?>? NextLayout { get; init; }
+
+    public void SwitchLayout()
+    {
+        if (NextLayout?.Invoke() is { } next) next();
+        else ApplyLayout(StudioHotkeys.NextLayout(_layouts.Current));
+    }
 
     public void ApplyLayout(NamedLayoutKind kind)
     {

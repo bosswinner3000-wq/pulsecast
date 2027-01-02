@@ -18,6 +18,7 @@ internal sealed class SessionHost
     public required Action<Action> Post { get; init; }
     public required Func<Task<PickedSource>> PickSource { get; init; }
     public Func<bool> CaptureSupported { get; init; } = WgcCapability.IsSupported;
+    public AdvancedHost Advanced { get; init; } = new();
 }
 
 public sealed record QualityChoice(int Kbps, string Label)
@@ -90,6 +91,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _session = new StreamSessionController(_service, _preferences, this, host.CaptureSupported);
         _events = new SessionEvents(_service, host.Post,
             status => ApplyStatus(_session.DescribeStatus(status, StreamKey)), ApplyHealth, RefreshLanes);
+        ConnectAdvanced(loaded.Preferences);
         RefreshReadiness();
         RefreshLanes();
     }
@@ -468,11 +470,13 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _hidden = hidden;
         RaiseAll(nameof(IsHidden), nameof(PreviewMessage));
         HideEverything.RaiseCanExecuteChanged();
+        AdvancedSessionChanged();
     }
 
     internal Task ShutdownAsync()
     {
         if (_shutdown is not null) return _shutdown;
+        CloseAdvanced();
         _closed = true;
         _events.Dispose();
         return _shutdown = SessionEvents.ShutdownAsync(_service, _session.StopInFlight);
@@ -505,7 +509,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         ShowNotice(problem);
     }
 
-    private StreamConfig BuildConfig() => _settings.BuildConfig(_source, _sourceName);
+    private StreamConfig BuildConfig() => WithAdvanced(_settings.BuildConfig(_source, _sourceName));
 
     private void ChangeReuse(StreamKeySlot slot, bool value)
     {
@@ -615,6 +619,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         RaiseAll(nameof(IsEditing), nameof(IsRunning), nameof(GoLiveLabel), nameof(PreviewMessage));
         GoLive.RaiseCanExecuteChanged();
         PickScreen.RaiseCanExecuteChanged();
+        AdvancedSessionChanged();
     }
 
     private void UpdateStatus()
