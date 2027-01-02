@@ -9,10 +9,12 @@ internal static class AppDataPaths
 {
     internal const string InstalledMarkerFileName = "pulsecast.installed";
     internal const string ConfigFileName = "pulsecast.json";
+    internal const string LayoutsFileName = "pulsecast-layouts.json";
 
     private static readonly string[] MigratedFiles =
     [
         ConfigFileName,
+        LayoutsFileName,
         StreamKeyStore.FileName(StreamKeySlot.Primary),
         StreamKeyStore.FileName(StreamKeySlot.Also)
     ];
