@@ -113,7 +113,7 @@ public sealed class QuietUpdaterTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => { _ = downloader.DownloadString("http://example.test/feed"); });
         Assert.Throws<InvalidOperationException>(() => { _ = downloader.DownloadBytes("http://example.test/feed"); });
         Assert.Throws<InvalidOperationException>(() => { _ = downloader.DownloadFile("http://example.test/a", "a", _ => { }); });
-        Assert.StartsWith("https://", VelopackUpdateSource.FeedUrl);
+        Assert.Equal("https://github.com/bosswinner3000-wq/pulsecast-releases", VelopackUpdateSource.FeedUrl);
     }
 
     [Fact]

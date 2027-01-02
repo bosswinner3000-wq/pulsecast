@@ -6,10 +6,10 @@ using Velopack.Sources;
 
 namespace PulseCast.App.Services;
 
-/// <summary>Velopack updates from this project's public GitHub Releases.</summary>
+/// <summary>Velopack updates from the separate public releases repository. No token is used.</summary>
 internal sealed class VelopackUpdateSource : IAppUpdateSource, IUpdateRollbackSource
 {
-    internal const string FeedUrl = "https://github.com/bosswinner3000-wq/pulsecast";
+    internal const string FeedUrl = "https://github.com/bosswinner3000-wq/pulsecast-releases";
     internal const string VerifiedFileName = "update-verified.txt";
 
     /// <summary>Local feed folder for the installer smoke test. Honored only in simulated-camera mode.</summary>
