@@ -151,12 +151,12 @@ public class FakeCaptureCameraPipelineTests
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         using var audio = PipeTestIo.Connect(bridge.AudioPipePath);
 
-        var deadline = DateTime.UtcNow.AddSeconds(4);
+        var budget = new PipeTestIo.ReadBudget(TimeSpan.FromSeconds(4));
         byte[]? portrait = null;
-        while (DateTime.UtcNow < deadline)
+        while (true)
         {
             var landscape = new byte[16 * 8 * 4];
-            var remaining = deadline - DateTime.UtcNow;
+            var remaining = budget.Next();
             if (remaining <= TimeSpan.Zero)
             {
                 break;
@@ -215,12 +215,12 @@ public class FakeCaptureCameraPipelineTests
 
     private static async Task<byte[]> ReadUntilAsync(Stream client, Func<byte[], bool> predicate)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(4);
+        var budget = new PipeTestIo.ReadBudget(TimeSpan.FromSeconds(4));
         byte[]? last = null;
-        while (DateTime.UtcNow < deadline)
+        while (true)
         {
             var frame = new byte[8 * 8 * 4];
-            var remaining = deadline - DateTime.UtcNow;
+            var remaining = budget.Next();
             if (remaining <= TimeSpan.Zero)
             {
                 break;

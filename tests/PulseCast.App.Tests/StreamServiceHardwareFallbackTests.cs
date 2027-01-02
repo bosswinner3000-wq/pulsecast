@@ -79,9 +79,9 @@ public class StreamServiceHardwareFallbackTests
             Assert.NotEqual(firstVideoPipe, secondVideoPipe);
             Assert.NotNull(service.LastEncoderSelection);
             Assert.True(service.LastEncoderSelection!.FellBack);
-            Assert.Equal("libx264", service.LastEncoderSelection.FfmpegId);
+            Assert.Equal("h264_mf", service.LastEncoderSelection.FfmpegId);
             var relaunch = string.Join(" ", secondArgs ?? Array.Empty<string>());
-            Assert.Contains("libx264", relaunch, StringComparison.Ordinal);
+            Assert.Contains("h264_mf", relaunch, StringComparison.Ordinal);
             Assert.DoesNotContain("h264_nvenc", relaunch, StringComparison.Ordinal);
 
             var stop = service.StopAsync();

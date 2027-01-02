@@ -11,7 +11,7 @@ public class EncoderSelectionPolicyTests
     [Fact]
     public void Auto_PrefersNvencWhenPresent()
     {
-        var probe = ProbeWith("libx264", "h264_nvenc", "h264_qsv");
+        var probe = ProbeWith("h264_mf", "h264_nvenc", "h264_qsv");
         var result = EncoderSelectionPolicy.Select("Auto", probe);
 
         Assert.Equal("NVENC", result.SelectedLabel);
@@ -21,56 +21,57 @@ public class EncoderSelectionPolicyTests
     }
 
     [Fact]
-    public void Auto_FallsBackToX264WhenNoHardware()
+    public void Auto_FallsBackToWindowsWhenNoHardware()
     {
-        var probe = ProbeWith("libx264", "aac");
+        var probe = ProbeWith("h264_mf", "aac");
         var result = EncoderSelectionPolicy.Select("Auto", probe);
 
-        Assert.Equal("x264", result.SelectedLabel);
-        Assert.Equal("libx264", result.FfmpegId);
+        Assert.Equal("Windows", result.SelectedLabel);
+        Assert.Equal("h264_mf", result.FfmpegId);
         Assert.True(result.FellBack);
     }
 
     [Fact]
-    public void BlankOrUnknown_SelectsX264_NotAuto()
+    public void BlankOrUnknown_SelectsWindows_NotAuto()
     {
-        var probe = ProbeWith("libx264", "h264_nvenc");
+        var probe = ProbeWith("h264_mf", "h264_nvenc");
         var blank = EncoderSelectionPolicy.Select("  ", probe);
-        Assert.Equal("x264", blank.SelectedLabel);
-        Assert.Equal("libx264", blank.FfmpegId);
+        Assert.Equal("Windows", blank.SelectedLabel);
+        Assert.Equal("h264_mf", blank.FfmpegId);
 
         var unknown = EncoderSelectionPolicy.Select("mystery-encoder", probe);
-        Assert.Equal("x264", unknown.SelectedLabel);
-        Assert.Equal(EncoderLabels.X264, EncoderLabels.NormalizeSaved(null));
-        Assert.Equal(EncoderLabels.X264, EncoderLabels.NormalizeSaved("nope"));
+        Assert.Equal("Windows", unknown.SelectedLabel);
+        Assert.Equal(EncoderLabels.Windows, EncoderLabels.NormalizeSaved(null));
+        Assert.Equal(EncoderLabels.Windows, EncoderLabels.NormalizeSaved("nope"));
+        Assert.Equal(EncoderLabels.Windows, EncoderLabels.NormalizeSaved("x264"));
         Assert.Equal(EncoderLabels.Auto, EncoderLabels.NormalizeSaved("Auto"));
     }
 
     [Fact]
     public void ManualNvenc_FallsBackWhenUnavailable()
     {
-        var probe = ProbeWith("libx264");
+        var probe = ProbeWith("h264_mf");
         var result = EncoderSelectionPolicy.Select("NVENC", probe, allowFallback: true);
 
-        Assert.Equal("x264", result.SelectedLabel);
+        Assert.Equal("Windows", result.SelectedLabel);
         Assert.True(result.FellBack);
         Assert.Contains("unavailable", result.Explanation, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void ManualNvenc_FailsWhenLibx264AlsoMissing()
+    public void ManualNvenc_FailsWhenH264MfAlsoMissing()
     {
         var probe = ProbeWith("aac");
         var result = EncoderSelectionPolicy.Select("NVENC", probe, allowFallback: true);
 
         Assert.True(string.IsNullOrEmpty(result.FfmpegId));
-        Assert.Contains("libx264 also unavailable", result.Explanation, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("h264_mf also unavailable", result.Explanation, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
     public void ManualNvenc_FailsClosedWithoutFallback()
     {
-        var probe = ProbeWith("libx264");
+        var probe = ProbeWith("h264_mf");
         var result = EncoderSelectionPolicy.Select("NVENC", probe, allowFallback: false);
 
         Assert.True(string.IsNullOrEmpty(result.FfmpegId));
@@ -80,12 +81,12 @@ public class EncoderSelectionPolicyTests
     [Fact]
     public void AdvertisedLabels_OmitsUnsupportedHardware()
     {
-        var probe = ProbeWith("libx264", "h264_qsv");
+        var probe = ProbeWith("h264_mf", "h264_qsv");
         var labels = EncoderSelectionPolicy.AdvertisedLabels(probe);
 
         Assert.Contains("Auto", labels);
         Assert.Contains("QSV", labels);
-        Assert.Contains("x264", labels);
+        Assert.Contains("Windows", labels);
         Assert.DoesNotContain("NVENC", labels);
         Assert.DoesNotContain("AMF", labels);
     }
@@ -93,12 +94,12 @@ public class EncoderSelectionPolicyTests
     [Fact]
     public void BuildCapabilities_MarksAvailabilityFromProbe()
     {
-        var probe = ProbeWith("h264_amf", "libx264");
+        var probe = ProbeWith("h264_amf", "h264_mf");
         var caps = EncoderSelectionPolicy.BuildCapabilities(probe);
 
         Assert.False(caps.Single(c => c.Label == "NVENC").Available);
         Assert.False(caps.Single(c => c.Label == "QSV").Available);
         Assert.True(caps.Single(c => c.Label == "AMF").Available);
-        Assert.True(caps.Single(c => c.Label == "x264").Available);
+        Assert.True(caps.Single(c => c.Label == "Windows").Available);
     }
 }

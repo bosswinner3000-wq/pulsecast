@@ -19,11 +19,16 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574de58880cc2c2d5d129f3480738734f837`) |
 | **Engine separation, slice 4: remote and hotkey commands (PR #35)** | **Merged** (`c607c8bf7e426d9d2ba2db1eb37ed6a396aac786`) |
 | **Engine separation, slice 5: cameras and layouts** | **In review on `cursor/core-cameras-layouts-8a28`** |
-| **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
+| **6.1 phase 3: quiet updates (PR #36)** | **Merged** (`3699045`) |
+| **6.1 phase 5: local reports (PR #44)** | **In review on `cursor/local-reports-a6f9`** |
 
 ## Frame processing (PR #30)
 
 `CapturePipeBridge` reads back and composes only the newest screen frame in each output slot. `WgcCaptureSource` holds that frame until the slot and reuses its staging texture and frame buffers. `StreamService` skips the per-frame copy when replay, virtual camera, and studio are off. Privacy off discards the held frame. Automated tests: **PASS** in Windows CI on `5bff297`; results for the final head are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
+
+## Engine timing and overload detection
+
+`CaptureFramePacer` keeps output slots on the wall clock. `CapturePipeBridge` fills missed slots by repeating the latest frame, up to 1 second per catch-up (skipped while the encoder reads too slowly), and repaints overlays on every slot so the camera keeps moving on a static screen. Frames from before privacy off are never repeated. `StreamHealthMonitor` scores the last 3 seconds, excludes repeated frames from the frame rate, and records trigger details in `pipeline-last.json`. Step-down stays click-only with the 500 kbps floor. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## Engine separation
 
@@ -61,8 +66,10 @@ Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (ma
 
 Phase 3 adds quiet updates from GitHub Releases. They download in the background and apply when the app closes while idle, or on the next launch if it was closed during a session. `scripts/Test-Installer.ps1 -UpdateFeed` passed on a Windows Server 2022 cloud VM (0.6.1 to 0.6.2 from a local feed; settings and a dummy saved key survived). Updating from a real GitHub release: **NOT RUN** (no release is published). Dell check: **NOT RUN**.
 
+Phase 5 adds local crash and per-session performance reports in `%LOCALAPPDATA%\PulseCast\telemetry\reports`, opened from a link in Advanced. Reports hold allowlisted fields only and never leave the PC. Dell check: **NOT RUN**.
+
 ### Exact next step
-- 6.1 phase 5 (local crash and performance reports). Phase 4 (bundled FFmpeg) is handled separately.
+- Phase 4 (bundled FFmpeg) is handled separately. 6.2 update safety follows.
 
 ## Live camera capture (PR #22)
 
@@ -76,6 +83,10 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 
 `CameraLayerCapturePump` hands pooled camera frames to `PreviewLayer` without copying. `LayerOverlayCompositor` reads that frame in place, scales it with precomputed offsets in `LayerScaleCache`, and reuses the result until the frame, size, or crop changes. Output pixels match the previous scaler. Landscape and vertical keep separate caches, and clearing a layer (including privacy off) drops both. The default camera mode is unchanged. In one synthetic `tools/engine-perf` run each on a cloud VM, compared with `d61f707`, the camera overlay case went from 7.45 to 6.10 ms median per frame and from 7.03 to 0.00 MiB allocated per frame. Automated test results are recorded on [PR #42](https://github.com/bosswinner3000-wq/pulsecast/pull/42). Dell hardware check and speed measurement: **NOT RUN**.
 
+### Camera mode labels and background listing
+
+`CameraLayoutController.ListModes` gives every mode its own label. Modes that would look alike add the fractional frame rate or the format. The Windows `CameraDeviceHub` starts hot-plug watching and lists devices off the startup thread, retries a failed first listing once, and then selects the first camera. Simulated hubs still list immediately. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
 ### Next hardware step
 - Colin-approved camera check in the app UI, then the batched hardware pass.
 
@@ -83,6 +94,14 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 - Camera in the app UI and capture-card frames on the Dell — **NOT RUN**
 - Hardware / on-screen / DPI soak — deferred to the batched hardware pass
 - Payments, pricing
+
+## Hide everything ends the stream
+
+Choosing Hide everything (still labeled "Privacy off" in the WinForms window and on Remote) hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
+
+**Default decision:** ending the stream was chosen as the default on Jan 1, 2027, when Colin skipped the question. Colin can change it. Setting `StreamSessionController.EndStreamOnPrivacyOff` to `false` restores the earlier behavior, where the stream keeps running while hidden.
+
+Automated tests with a stub encoder cover hiding first, ending the stream, graceful encoder quit while recording, and hiding during startup. CI results are recorded on the PR. Real recording and Dell hardware check: **NOT RUN**.
 
 ## Leftover saved-key and remote fixes
 
@@ -107,6 +126,10 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 - `ff31876e92908978bf274ae4c372f2ba3adbac2a`: push run 52866810740 **PASS**; PR run 52866819731 **PASS**. These runs exercised the real first-run guide OK/Cancel paths.
 - `273038556a8ca5accd1ac59f272bb01d6adf74d0`: push run 52868466547 **PASS**; PR run 52868474160 **PASS**. Temporary stage diagnostics and 20 extra stalled-client attempts ran in each job: 42 attempts total, all passed. The temporary instrumentation was removed afterward.
 - Final-head push and PR checks remain required and are recorded on PR #20. A green rerun alone is not treated as proof of the original failure's root cause.
+
+## Logo and release wording
+
+The PulseCast logo lives in `assets/brand` as SVG sources with PNG and `.ico` exports. It appears in the WinForms and WPF headers, window and taskbar icons, both `.exe` files, the installer, the WinForms first-run guide, an About section in WPF Settings, the phone remote and phone camera pages (with favicon), and the README. "Early build" wording is gone from the app. The WPF setup guide and the licenses view are not built yet; `Controls/BrandLogo.cs` is ready for them. CI results are recorded on the PR. Dell check: **NOT RUN**.
 
 ## Milestone 5.5 notes
 

@@ -71,6 +71,43 @@ public class CameraLayoutControllerTests : IAsyncLifetime
         Assert.Equal(0, _controller.ListDevices(first.Items[0]).SelectedIndex);
     }
 
+    [Fact(Timeout = 20000)]
+    public async Task ListDevices_SelectsFirstCameraAfterBackgroundListing()
+    {
+        using var gate = new ManualResetEventSlim();
+        var enumerator = new CameraListingTests.ScriptedEnumerator(() => gate.Wait(TimeSpan.FromSeconds(10)));
+        var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher(), null, TimeSpan.Zero);
+        await using var service = new StreamService(_ => throw new InvalidOperationException("No FFmpeg in this test."), hub);
+        var controller = new CameraLayoutController(service);
+
+        var waiting = controller.ListDevices(null);
+        var placeholder = Assert.Single(waiting.Items);
+        Assert.True(controller.ListDevices(placeholder).Items[0].AwaitingDevices);
+
+        gate.Set();
+        await hub.InitialListing.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var listed = controller.ListDevices(placeholder);
+        Assert.Equal("cam", listed.Items[listed.SelectedIndex].Id);
+        Assert.Equal(0, controller.ListDevices(listed.Items[0]).SelectedIndex);
+    }
+
+    [Fact]
+    public void ListModes_GivesCollidingModesDistinctLabels_AndKeepsTheChoice()
+    {
+        var fractional = new CameraCaptureMode(1920, 1080, 30, "MJPG", 30000, 1001);
+        var exact = new CameraCaptureMode(1920, 1080, 30, "MJPG", 30, 1);
+        var raw = new CameraCaptureMode(1920, 1080, 30, "YUY2", 30, 1);
+        _devices.Add(CameraListingTests.Device(fractional, exact, raw));
+        _hub.Refresh();
+
+        _controller.ApplyCamera("cam", raw);
+        var modes = _controller.ListModes("cam");
+
+        Assert.Equal(3, modes.Items.Select(i => i.Label).Distinct().Count());
+        Assert.Equal(raw, modes.Items[modes.SelectedIndex].Mode);
+    }
+
     [Fact]
     public void ApplyCamera_RemembersMode_AndReappliesCameraLayouts()
     {

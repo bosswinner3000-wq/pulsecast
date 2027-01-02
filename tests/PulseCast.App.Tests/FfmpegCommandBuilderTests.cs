@@ -10,7 +10,7 @@ public class FfmpegCommandBuilderTests
     {
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
-        Encoder = "x264",
+        Encoder = "Windows",
         BitrateKbps = 2500
     };
 
@@ -27,7 +27,7 @@ public class FfmpegCommandBuilderTests
         Assert.Contains("1:a:0", args);
         Assert.Contains("testsrc2=size=1280x720:rate=30", args);
         Assert.Contains("sine=frequency=1000:sample_rate=44100", args);
-        Assert.Contains("libx264", args);
+        Assert.Contains("h264_mf", args);
         Assert.Contains("aac", args);
         Assert.Contains("flv", args);
         Assert.DoesNotContain("-nostdin", args);
@@ -61,12 +61,19 @@ public class FfmpegCommandBuilderTests
     }
 
     [Fact]
-    public void BuildArgumentList_AutoWithoutResolvedId_UsesLibx264()
+    public void ResolveEncoder_MapsRetiredLibx264ToH264Mf()
+    {
+        var config = new PulseCast.App.Models.StreamConfig { ResolvedFfmpegEncoder = "libx264" };
+        Assert.Equal("h264_mf", FfmpegCommandBuilder.ResolveEncoder(config));
+    }
+
+    [Fact]
+    public void BuildArgumentList_AutoWithoutResolvedId_UsesH264Mf()
     {
         var auto = ValidConfig();
         auto.Encoder = "Auto";
         auto.ResolvedFfmpegEncoder = null;
-        Assert.Contains("libx264", FfmpegCommandBuilder.BuildArgumentList(auto));
+        Assert.Contains("h264_mf", FfmpegCommandBuilder.BuildArgumentList(auto));
         Assert.DoesNotContain("h264_nvenc", FfmpegCommandBuilder.BuildArgumentList(auto));
     }
 

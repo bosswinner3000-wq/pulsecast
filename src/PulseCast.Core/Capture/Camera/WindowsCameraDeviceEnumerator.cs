@@ -8,7 +8,7 @@ namespace PulseCast.App.Capture.Camera;
 /// Listing never opens a camera; <see cref="CameraDeviceHub"/> probes modes in the background.
 /// </summary>
 [SupportedOSPlatform("windows10.0.19041")]
-public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
+public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator, ICameraListingStatus
 {
     private static readonly Guid MfDevsourceAttributeSourceType = new("C60AC5FE-252A-478F-A0EF-BC8FA5F7CAD3");
     private static readonly Guid MfDevsourceAttributeSourceTypeVidcapGuid = new("8AC3587A-4AE7-42D8-99E0-0A6013EEF90F");
@@ -19,6 +19,8 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
     private string _backend = "Media Foundation / Windows.Media.Capture (not probed yet).";
 
     public string BackendDescription => _backend;
+
+    public bool LastListingFailed { get; private set; }
 
     private static readonly object EnumerateGate = new();
     private static int _mfStuck;
@@ -49,6 +51,7 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
                     ? "Media Foundation video capture devices (none connected)."
                     : "Media Foundation video capture devices.";
                 _lastKnown = devices;
+                LastListingFailed = false;
                 return devices;
             }
             catch (Exception ex) when (ex is TypeLoadException or COMException or DllNotFoundException
@@ -57,6 +60,7 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
             {
                 // Keep the last Media Foundation list so IDs stay MF symbolic links.
                 _backend = "Media Foundation camera enumeration is unavailable; showing the last known list.";
+                LastListingFailed = true;
                 return _lastKnown;
             }
         }

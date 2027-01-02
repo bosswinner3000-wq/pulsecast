@@ -49,12 +49,15 @@ Status: implemented in `QuietUpdater` (policy) and `VelopackUpdateSource` (GitHu
 - Keep the updater behind an interface so 6.2 can add staging and rollback.
 - Done when an automated test updates version N to N+1 and settings and a dummy saved key survive.
 
-### 4. Bundled FFmpeg (blocked on Colin's license decision)
-- Write a checklist of required encoders, muxers, and protocols, plus a script that verifies a candidate build against it.
-- After approval, pin the build by version and SHA-256 in the release workflow and include its license notices. The app itself still never downloads FFmpeg.
-- `libx264` is GPL-licensed. An LGPL-only build would drop it, which means adding another software encoder (for example `h264_mf` or OpenH264) and reworking fallback, replay, and overload thresholds. H.264 patent licensing is a separate question for review.
+### 4. Bundled FFmpeg
+Status: `h264_mf` has replaced `libx264` (see `docs/FFMPEG.md`). FFmpeg is not bundled yet.
+- Build a minimal LGPL FFmpeg in CI with only the libraries the app needs, and archive every pinned input in the same job.
+- Attach source archives to each release, include per-dependency notices, and add an in-app licenses view.
+- Bundle that build in the installer. The app itself still never downloads FFmpeg.
 
 ### 5. Redacted crash and performance reports
+Status: implemented in `LocalReports` and `SessionReportRecorder` in `PulseCast.Core`. Reports go to `%LOCALAPPDATA%\PulseCast\telemetry\reports`, and the newest 20 of each kind are kept. A performance report is written for each session that reached Running. Its outcome is `partial` when one of two destinations failed and the other kept going. P95 latency and capture drops are empty for sessions without screen capture. UI-thread errors are recorded and then show the usual WinForms error dialog. Native crashes that bypass .NET handlers leave no report.
+
 - Catch unhandled exceptions in `Program.cs` and write a crash report under `%LOCALAPPDATA%\PulseCast\telemetry`.
 - Write one small performance summary per session: version, encoder, fps, dropped frames, P95 latency, duration.
 - Use an allowlist of fields. For crashes, record exception types, HRESULTs, and method names, and leave out free-text messages and file paths. Run everything through `DiagnosticRedactor` as a second layer.
@@ -67,7 +70,7 @@ Status: implemented in `QuietUpdater` (policy) and `VelopackUpdateSource` (GitHu
 |---|---|---|---|
 | Installer tool and update host | Phase 2 | Velopack + GitHub Releases | Approved |
 | Code signing certificate | Before public release | Unsigned for internal testing | Open |
-| FFmpeg distribution license | Phase 4 | None; needs review | Open |
+| FFmpeg distribution license | Phase 4 | Minimal LGPL build with `h264_mf` | Approved; patent review open |
 | Whether reports leave the PC | Phase 5 | Local only | Open |
 
 ## Out of scope (6.2)

@@ -22,7 +22,8 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
 
     public static IReadOnlyList<string> BuildArgumentList(string framesPattern, double frameRate, string outputPath)
     {
-        var fps = frameRate > 0 ? frameRate : 30.0;
+        // h264_mf rejects very high frame rates.
+        var fps = frameRate > 0 ? Math.Min(frameRate, 120.0) : 30.0;
         return
         [
             "-y",
@@ -31,7 +32,11 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
             "-f", "image2",
             "-framerate", fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
             "-i", framesPattern,
-            "-c:v", "libx264",
+            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2" + FfmpegCommandBuilder.MediaFoundationPad,
+            "-c:v", EncoderLabels.FallbackFfmpegId,
+            "-profile:v", FfmpegCommandBuilder.MediaFoundationHighProfile,
+            // Without an explicit rate h264_mf falls back to a low default.
+            "-b:v", "4000k",
             "-pix_fmt", "yuv420p",
             "-movflags", "+faststart",
             outputPath
@@ -98,11 +103,12 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
                 return false;
             }
 
-            try { stderrTask.GetAwaiter().GetResult(); } catch { /* stderr is diagnostic only */ }
+            var stderr = string.Empty;
+            try { stderr = stderrTask.GetAwaiter().GetResult(); } catch { /* stderr is diagnostic only */ }
 
             if (process.ExitCode != 0 || !File.Exists(outputPath) || new FileInfo(outputPath).Length < 32)
             {
-                error = "FFmpeg could not write a playable replay MP4.";
+                error = DescribeFailure(stderr);
                 TryDelete(outputPath);
                 return false;
             }
@@ -128,6 +134,13 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
             try { Directory.Delete(tempDir, recursive: true); } catch { /* temp cleanup */ }
         }
     }
+
+    internal static string DescribeFailure(string? stderr)
+        => stderr is not null &&
+           (stderr.Contains("could not find any MFT", StringComparison.OrdinalIgnoreCase) ||
+            stderr.Contains("Unknown encoder", StringComparison.OrdinalIgnoreCase))
+            ? "Could not save the replay. " + EncoderLabels.FallbackUnavailableHelp
+            : "FFmpeg could not write a playable replay MP4.";
 
     internal static bool LooksLikeMp4(string path)
     {
