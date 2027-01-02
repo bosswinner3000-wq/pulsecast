@@ -67,6 +67,10 @@ public sealed class CaptureSession : IAsyncDisposable
     internal AudioMixPipeline AudioPipeline { get; }
     /// <summary>Only real capture opens a playback device for monitoring.</summary>
     internal bool MonitorPlaybackEnabled { get; set; }
+    /// <summary>Browser phone feed whose microphone joins the mix. Set before start.</summary>
+    internal Phone.PhoneCameraFeed? PhoneAudio { get; set; }
+    /// <summary>Replaces <see cref="Clock"/> for phone audio arrival times in tests.</summary>
+    internal Func<long>? PhoneAudioClock { get; set; }
     public int Generation => Volatile.Read(ref _generation);
     public bool HasFatalFault => Volatile.Read(ref _fatal) != 0;
 

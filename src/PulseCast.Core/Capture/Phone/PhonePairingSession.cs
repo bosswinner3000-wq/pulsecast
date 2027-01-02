@@ -10,7 +10,7 @@ public sealed class PhonePairingSession
     public const string WindowsMobileDevicesSettingsUri = "ms-settings:mobile-devices";
 
     public const string DefaultIngestHonesty =
-        "The Wi-Fi browser camera sends video over local HTTPS once the phone connects. "
+        "The Wi-Fi browser camera sends video and microphone sound over local HTTPS once the phone connects. "
         + "Android USB webcam mode and Windows connected camera still work as normal cameras when Windows lists them. "
         + "Phone-as-camera and PulseCast Remote can run together on the same phone. "
         + PulseCastRemote.CombinedHonesty;

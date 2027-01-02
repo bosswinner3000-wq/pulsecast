@@ -707,6 +707,7 @@ public sealed class StreamService : IAsyncDisposable
         config.CaptureAudioPipePath = bridge.AudioPipePath;
         _captureBridge = bridge;
 
+        captureSession.PhoneAudio = PhoneCamera.Feed;
         captureSession.CaptureFaulted += OnCaptureFaulted;
         await captureSession.StartAsync(sessionToken).ConfigureAwait(false);
         ThrowIfPrivacyEnding();

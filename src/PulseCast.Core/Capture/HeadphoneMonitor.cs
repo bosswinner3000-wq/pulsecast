@@ -64,7 +64,8 @@ public sealed class HeadphoneMonitor
         set => Volatile.Write(ref _deviceId, string.IsNullOrWhiteSpace(value) ? null : value);
     }
 
-    public bool IsRequested => _mixer.Microphone.MonitoringEnabled || _mixer.Desktop.MonitoringEnabled;
+    public bool IsRequested => _mixer.Microphone.MonitoringEnabled || _mixer.Desktop.MonitoringEnabled
+        || _mixer.Phone.MonitoringEnabled;
 
     /// <summary>Plain status line for the UI.</summary>
     public string Status => !IsRequested ? IdleStatus : Volatile.Read(ref _sessionStatus) ?? WaitingStatus;
