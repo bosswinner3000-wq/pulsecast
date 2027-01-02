@@ -466,6 +466,9 @@ public sealed class StreamService : IAsyncDisposable
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
+                // A later stop must not clean this process up again and re-redact stderr without the keys.
+                _process = null;
+                _alsoProcess = null;
                 VirtualCamera.Stop();
                 DetachPreviewOutputs();
                 ClearSessionLaunchState();
@@ -487,6 +490,9 @@ public sealed class StreamService : IAsyncDisposable
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
+                // A later stop must not clean this process up again and re-redact stderr without the keys.
+                _process = null;
+                _alsoProcess = null;
                 VirtualCamera.Stop();
                 DetachPreviewOutputs();
                 ClearSessionLaunchState();

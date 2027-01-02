@@ -447,6 +447,61 @@ public class StreamSessionControllerTests : IAsyncLifetime
         }
     }
 
+    [Theory(Timeout = 20000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedSecondLaneLaunch_KeepsStreamKeyMasked(bool privacy)
+    {
+        var launches = 0;
+        StreamSessionController? session = null;
+        var service = new StreamService(_ =>
+        {
+            if (Interlocked.Increment(ref launches) > 1)
+            {
+                if (!privacy) throw new InvalidOperationException("second lane failed");
+                session!.TurnPrivacyOff();
+                throw new OperationCanceledException();
+            }
+
+            return new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c \"echo oops {MockHardwareHarness.SecretStreamKey} 1>&2 & pause > nul\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                }
+            };
+        })
+        {
+            FfmpegPath = Path.Combine(_dir, "ffmpeg.exe")
+        };
+        try
+        {
+            session = new StreamSessionController(service, new PreferencesSession(), _view, () => true);
+            var config = Config();
+            config.Destination = OutputDestination.LocalTest;
+            config.AlsoSendTo = OutputDestination.YouTube;
+            config.AlsoServerUrl = "rtmps://a.rtmps.youtube.com/live2";
+            config.AlsoStreamKey = "also-dummy-key";
+
+            await session.StartAsync(config, null, default);
+            await session.StopAsync();
+
+            Assert.Equal(2, launches);
+            Assert.Contains("oops", service.LastStderrRedacted);
+            Assert.DoesNotContain(MockHardwareHarness.SecretStreamKey, service.LastStderrRedacted);
+        }
+        finally
+        {
+            await MockHardwareHarness.DisposeQuietly(service);
+        }
+    }
+
     internal sealed class HeldProbe : IProcessOutputRunner
     {
         private readonly FakeFfmpegProbeRunner _inner = new(["libx264"]);
