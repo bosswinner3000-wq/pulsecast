@@ -19,14 +19,16 @@ public sealed partial class ShellViewModel
         if (IsRunning) _recordedChoice = chosen;
         if (chosen == _recordedChoice && launched.Count > 0)
         {
-            var written = launched.Where(File.Exists).ToArray();
+            // FFmpeg may not have created the newest file yet.
+            var written = launched
+                .Where((path, i) => File.Exists(path) || (IsRunning && i == launched.Count - 1))
+                .ToArray();
             if (written.Length > 1)
             {
                 return $"Recording file: {written[^1]} (part {written.Length})";
             }
 
             if (written.Length == 1) return $"Recording file: {written[0]}";
-            if (IsRunning) return $"Recording file: {launched[^1]}";
         }
 
         return LocalRecordingPaths.IsDefault(chosen) || (chosen.Length > 0 && File.Exists(chosen))

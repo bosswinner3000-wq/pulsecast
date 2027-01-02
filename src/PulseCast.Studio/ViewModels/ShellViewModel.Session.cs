@@ -440,6 +440,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             new StartSaveOptions(IsAdvancedOpen, _rememberKey, _rememberAlsoKey));
         if (_session.Generation != generation)
         {
+            _settings.RememberSrtEncryption();
             SetHidden(false);
         }
 
@@ -548,7 +549,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             ? PreferencesSession.TrySaveAdvancedVisible(IsAdvancedOpen)
             : StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } invalid
                 ? $"Settings were not saved. {invalid}"
-                : _preferences.SaveSettings(BuildConfig(), IsAdvancedOpen);
+                : SaveOutputSettings();
 
         var showingSaveNotice = _saveNotice is not null && _notice == _saveNotice;
         if (problem is null)

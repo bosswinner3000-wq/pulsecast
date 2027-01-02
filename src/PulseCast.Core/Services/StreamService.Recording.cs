@@ -28,12 +28,23 @@ public sealed partial class StreamService
 
         LocalRecordingPaths.EnsureParentDirectory(config.LocalRecordingPath);
         var launch = CloneConfig(config);
-        launch.LocalRecordingPath = LocalRecordingPaths.NewFilePath(config.LocalRecordingPath, DateTime.Now);
+        launch.LocalRecordingPath = LocalRecordingPaths.NewFilePath(config.LocalRecordingPath, DateTime.Now, LastVerticalRecordingPath);
         if (!_recordingPaths.Contains(launch.LocalRecordingPath, StringComparer.OrdinalIgnoreCase))
         {
             _recordingPaths = [.. _recordingPaths, launch.LocalRecordingPath];
         }
 
         return launch;
+    }
+
+    /// <summary>The vertical file must avoid the primary file even before FFmpeg creates it.</summary>
+    private StreamConfig WithLaunchedRecording(StreamConfig primary) =>
+        _recordingPaths is [.., var launched] ? WithPath(primary, launched) : primary;
+
+    private static StreamConfig WithPath(StreamConfig config, string path)
+    {
+        var copy = CloneConfig(config);
+        copy.LocalRecordingPath = path;
+        return copy;
     }
 }

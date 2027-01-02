@@ -34,9 +34,13 @@ public static class LocalRecordingPaths
     /// The file one launch writes. The default name always gets the date and time. A custom
     /// name is used as is while it is free; after that it gets the date and time too.
     /// </summary>
-    public static string NewFilePath(string chosen, DateTime now)
+    public static string NewFilePath(string chosen, DateTime now, string? reserved = null)
     {
-        if (!IsDefault(chosen) && !IsTaken(chosen))
+        bool Taken(string path) => IsTaken(path)
+            || (reserved is not null && string.Equals(
+                Path.GetFullPath(path), Path.GetFullPath(reserved), StringComparison.OrdinalIgnoreCase));
+
+        if (!IsDefault(chosen) && !Taken(chosen))
         {
             return chosen;
         }
@@ -46,7 +50,7 @@ public static class LocalRecordingPaths
         var stem = Path.GetFileNameWithoutExtension(chosen) + "-"
                    + now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         var candidate = Path.Combine(folder, stem + extension);
-        for (var n = 2; IsTaken(candidate); n++)
+        for (var n = 2; Taken(candidate); n++)
         {
             candidate = Path.Combine(folder, $"{stem}-{n}{extension}");
         }

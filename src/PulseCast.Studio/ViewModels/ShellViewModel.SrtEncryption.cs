@@ -26,6 +26,12 @@ public sealed partial class ShellViewModel
         SaveSettings();
     }
 
+    private string? SaveOutputSettings()
+    {
+        _settings.RememberSrtEncryption();
+        return _preferences.SaveSettings(BuildConfig(), IsAdvancedOpen);
+    }
+
     private void RefreshSrtEncryption()
     {
         var config = _settings.BuildConfig();

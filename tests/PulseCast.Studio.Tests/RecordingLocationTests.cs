@@ -1,7 +1,10 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
+using PulseCast.App.Tests.Fakes;
+using PulseCast.Studio.ViewModels;
 using Xunit;
 
 namespace PulseCast.Studio.Tests;
@@ -53,6 +56,98 @@ public class RecordingLocationTests
         again.StreamKey = Rig.Key;
         Assert.Contains(SrtEncryption.RequiredMessage, again.Status);
     });
+
+    [Fact]
+    public void Summary_ShowsTheReconnectedFileBeforeItExists() => Sta.Run(() =>
+    {
+        using var rig = new Rig();
+        Process? first = null;
+        var service = new StreamService(info =>
+        {
+            var process = MockHardwareHarness.CreateIdleProcess();
+            if (first is null)
+            {
+                var target = info.ArgumentList[^1];
+                File.WriteAllText(target[(target.LastIndexOf(']') + 1)..], "video");
+                first = process;
+            }
+
+            return process;
+        })
+        {
+            FfmpegPath = Path.Combine(rig.Dir, "ffmpeg.exe"),
+            TransientDisconnectOverride = _ => true,
+            RepublishBackoff = TimeSpan.Zero,
+            GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
+            ForcedExitDeadline = TimeSpan.FromSeconds(2),
+            DrainDeadline = TimeSpan.FromMilliseconds(200)
+        };
+        var vm = rig.Open(service: service);
+        vm.Destination = OutputDestination.LocalTest;
+        vm.Input = ShellViewModel.TestInput;
+        vm.StreamKey = Rig.Key;
+        vm.SaveCopy = true;
+        vm.RecordingPath = Path.Combine(rig.Dir, "show.mp4");
+
+        Rig.Wait(vm.ToggleSessionAsync());
+        Assert.True(vm.IsRunning, vm.Status);
+        first!.Kill(entireProcessTree: true);
+        Rig.Until(() => service.RecordingPaths.Count == 2 && service.Status == StreamStatus.Running, () => vm.Status);
+        Rig.Until(() => vm.Summary.Contains(service.RecordingPaths[1]), () => vm.Summary);
+
+        service.TransientDisconnectOverride = _ => false;
+        Rig.Wait(vm.ToggleSessionAsync());
+        Rig.Until(() => vm.Summary == "Recording file: " + vm.RecordingPath, () => vm.Summary);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SrtEncryption_SavedInThisWindow_StaysRequired(bool start)
+    {
+        Sta.Run(() =>
+        {
+            const string server = "srt://127.0.0.1:9000";
+            const string encrypted = server + "?passphrase=dummy-passphrase";
+            using var rig = new Rig();
+            var vm = rig.OpenReady();
+            void Save()
+            {
+                vm.OpenSettings.Execute(null);
+                vm.CloseSettings.Execute(null);
+            }
+
+            vm.Destination = OutputDestination.CustomSrt;
+            vm.ServerUrl = encrypted;
+            vm.AlsoSendTo = OutputDestination.CustomSrt;
+            vm.AlsoServerUrl = encrypted;
+            vm.AlsoStreamKey = Rig.Key;
+            if (start)
+            {
+                Rig.Wait(vm.ToggleSessionAsync());
+                Assert.True(vm.IsRunning, vm.Status);
+                Rig.Wait(vm.ToggleSessionAsync());
+                Rig.Until(() => vm.IsEditing, () => vm.Status);
+            }
+            else Save();
+
+            vm.Destination = OutputDestination.RecordToThisPc;
+            vm.Destination = OutputDestination.CustomSrt;
+            vm.AlsoServerUrl = server;
+            Assert.Equal(server, vm.ServerUrl);
+            Assert.True(vm.NeedsSrtPassphrase);
+            Assert.True(vm.AlsoNeedsSrtPassphrase);
+
+            Save();
+            Assert.True(ConfigurationService.Load().SrtEncryptionRequired);
+            Assert.True(ConfigurationService.Load().AlsoSrtEncryptionRequired);
+
+            vm.SendWithoutEncryption.Execute(null);
+            vm.SendAlsoWithoutEncryption.Execute(null);
+            Assert.False(ConfigurationService.Load().SrtEncryptionRequired);
+            Assert.False(ConfigurationService.Load().AlsoSrtEncryptionRequired);
+        });
+    }
 
     [Fact]
     public void SendWithoutEncryption_ShowsOnlyWhileBlocked_AndIsRemembered() => Sta.Run(() =>

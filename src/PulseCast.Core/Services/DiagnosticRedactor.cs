@@ -51,8 +51,14 @@ public static class DiagnosticRedactor
                 {
                     result = ReplaceAllOrdinal(result, escaped, Mask);
                 }
+            }
 
-                if (secret.Contains("://", StringComparison.Ordinal)) continue;
+            foreach (var secret in secrets)
+            {
+                if (string.IsNullOrEmpty(secret) || !secret.Contains('?')
+                    || secret.Contains("://", StringComparison.Ordinal)) continue;
+                // A key part such as "rtmp" must not break an address before it is masked.
+                result = DestinationUriPattern.Replace(result, DestinationMask);
                 foreach (var part in StreamKeyQuery.SecretParts(secret))
                 {
                     result = ReplaceAllOrdinal(result, part, Mask);
