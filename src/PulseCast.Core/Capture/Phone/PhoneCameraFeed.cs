@@ -37,6 +37,9 @@ internal sealed class PhoneCameraFeed
         get { lock (_gate) { return _epoch; } }
     }
 
+    /// <summary>Whether the PC has muted the phone microphone.</summary>
+    internal Func<bool>? IsMicrophoneMuted { get; init; }
+
     public bool IsInUse
     {
         get { lock (_gate) { return _sources.Count > 0; } }

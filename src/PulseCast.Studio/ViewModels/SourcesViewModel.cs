@@ -295,6 +295,11 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
         _qrKey = key;
         PhoneQr = null;
         if (key is null || Controller.CreatePhoneQrPng() is not { } png) return;
+        PhoneQr = QrImage(png);
+    }
+
+    internal static System.Windows.Media.ImageSource QrImage(byte[] png)
+    {
         using var stream = new System.IO.MemoryStream(png);
         var image = new System.Windows.Media.Imaging.BitmapImage();
         image.BeginInit();
@@ -302,7 +307,7 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
         image.StreamSource = stream;
         image.EndInit();
         image.Freeze();
-        PhoneQr = image;
+        return image;
     }
 
     // Layers

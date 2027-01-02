@@ -7,7 +7,7 @@ namespace PulseCast.Studio.ViewModels;
 /// <summary>Opt-in phone remote. The address holds the pairing code, so it is never logged.</summary>
 public sealed class RemoteViewModel : ObservableObject
 {
-    internal const string StartFailed = "Remote control could not start. Close any other copy of PulseCast and try again.";
+    internal const string StartFailed = "Remote control could not start. Another app may be using its network connection. Close that app or restart your PC, then try again.";
     internal const string ExpiredMessage = "Remote control expired. Turn it on again to get a new address.";
     internal const string Masked = "••••••";
 
@@ -19,6 +19,7 @@ public sealed class RemoteViewModel : ObservableObject
     private bool _live;
     private bool _revealed;
     private string _shownExpiry = string.Empty;
+    private string? _qrKey;
 
     internal RemoteViewModel(RemoteHost host, Action<string> notify, Func<string, bool> copy)
     {
@@ -46,7 +47,10 @@ public sealed class RemoteViewModel : ObservableObject
     public string RevealLabel => _revealed ? "Hide address and code" : "Show anyway";
     public string MaskNote => !CanReveal ? string.Empty
         : _revealed ? "Viewers may be able to see your address and code now."
-        : "Hidden while you are live. If you share this screen, viewers could see them and try to control PulseCast. Copy still works.";
+        : "Hidden while you are streaming or recording. If you share this screen, viewers could see them and try to control PulseCast. Next time, connect your phone before you start.";
+
+    public System.Windows.Media.ImageSource? Qr { get; private set; }
+    public bool HasQr => Qr is not null;
 
     public string Address => !IsOn ? string.Empty : IsMasked ? "Hidden while live" : _host.Pairing!.RemoteUrl;
     public string Code => !IsOn ? string.Empty : IsMasked ? Masked : _host.Pairing!.PairingCode;
@@ -111,7 +115,14 @@ public sealed class RemoteViewModel : ObservableObject
     private void RaiseState()
     {
         _shownExpiry = Expiry;
-        foreach (var name in new[] { nameof(IsOn), nameof(ToggleLabel), nameof(HeaderLabel), nameof(Address), nameof(Code), nameof(Expiry), nameof(Message), nameof(CanReveal), nameof(RevealLabel), nameof(MaskNote) })
+        var key = IsOn && !IsMasked ? _host.Pairing!.RemoteQrPayload : null;
+        if (key != _qrKey)
+        {
+            _qrKey = key;
+            Qr = key is null ? null : SourcesViewModel.QrImage(PhoneCameraHost.RenderQr(key));
+        }
+
+        foreach (var name in new[] { nameof(Qr), nameof(HasQr), nameof(IsOn), nameof(ToggleLabel), nameof(HeaderLabel), nameof(Address), nameof(Code), nameof(Expiry), nameof(Message), nameof(CanReveal), nameof(RevealLabel), nameof(MaskNote) })
         {
             Raise(name);
         }

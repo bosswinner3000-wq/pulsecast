@@ -18,6 +18,7 @@
   <ItemGroup>
     <Using Include="System.Drawing" />
     <None Include="phone-page-harness.js" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="remote-page-harness.js" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\..\tools\engine-perf\FrameStats.cs" Link="FrameStats.cs" />
     <ProjectReference Include="..\..\src\PulseCast.Core\PulseCast.Core.csproj" />
   </ItemGroup>

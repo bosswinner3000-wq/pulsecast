@@ -47,7 +47,13 @@ public sealed record RemoteSessionStatus(
     bool VirtualCameraEnabled = false,
     string? AlsoSendToPlain = null,
     string? UpNextPlain = null,
-    bool? PhoneMicrophoneMuted = null);
+    bool? PhoneMicrophoneMuted = null,
+    bool RecordOnly = false,
+    string? ServiceName = null,
+    IReadOnlyList<RemoteOutput>? Outputs = null);
+
+/// <summary>State of one output. Both values are fixed words.</summary>
+public sealed record RemoteOutput(string Name, string State);
 
 /// <summary>Default PC-side control surface backed by mixer, layouts, and session start/stop.</summary>
 public sealed class LocalControlSurface : ILocalControlSurface
@@ -178,6 +184,9 @@ public sealed class LocalControlSurface : ILocalControlSurface
 
     public void SetPrivacyOff(bool privacyOff) => _setPrivacyOff?.Invoke(privacyOff);
 
+    /// <summary>Optional host additions to each snapshot.</summary>
+    public Func<RemoteSessionStatus, RemoteSessionStatus>? Describe { get; init; }
+
     public RemoteSessionStatus SnapshotStatus()
     {
         var status = _status();
@@ -191,7 +200,7 @@ public sealed class LocalControlSurface : ILocalControlSurface
             _ => "Not streaming"
         };
 
-        return new RemoteSessionStatus(
+        var snapshot = new RemoteSessionStatus(
             IsStreaming: streaming,
             StreamStatusPlain: streamPlain,
             LoadWarningPlain: _loadWarningPlain(),
@@ -207,5 +216,6 @@ public sealed class LocalControlSurface : ILocalControlSurface
             AlsoSendToPlain: _alsoSendToPlain?.Invoke(),
             UpNextPlain: UpNext?.Invoke(),
             PhoneMicrophoneMuted: PhoneInUse ? _mixer.Phone.IsMuted : null);
+        return Describe?.Invoke(snapshot) ?? snapshot;
     }
 }

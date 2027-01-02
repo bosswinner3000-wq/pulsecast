@@ -5,7 +5,7 @@ const assert = require('assert');
 
 const html = fs.readFileSync(process.argv[2], 'utf8');
 const deny = process.argv[3] === 'deny';
-let down = false, hang = false;
+let down = false, hang = false, rejectAudio = false;
 const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
 
 const els = {};
@@ -58,6 +58,7 @@ const sandbox = {
     if (hang) return new Promise(() => {});
     if (down) throw new Error('unreachable');
     posts.push({ path: url.split('/').pop(), headers: o.headers, body: o.body });
+    if (rejectAudio && url.endsWith('/audio')) return { ok: false, status: 400, text: async () => 'no' };
     const data = Object.assign({}, state);
     return { ok: true, status: 200, json: async () => data };
   }
@@ -111,6 +112,24 @@ async function speak() { clock += 21; node.port.onmessage({ data: new Float32Arr
   el('mic').handlers.click();
   await settle();
   assert.strictEqual(el('mic').textContent, 'Mute mic');
+
+  if (process.argv[3] === 'pc-mute') {
+    state.micMuted = true;
+    await tick();
+    assert.match(el('micStatus').textContent, /Muted on your PC/);
+    state.micMuted = false;
+    await speak();
+    assert.strictEqual(el('micStatus').textContent, 'Your mic is on.');
+    rejectAudio = true;
+    await speak();
+    assert.strictEqual(el('micStatus').textContent, 'Your mic is on.', 'one rejection is ignored');
+    for (let i = 0; i < 10; i++) await speak();
+    assert.match(el('micStatus').textContent, /not receiving/);
+    rejectAudio = false;
+    await speak();
+    assert.strictEqual(el('micStatus').textContent, 'Your mic is on.');
+    return;
+  }
 
   if (process.argv[3] === 'drift') {
     // The audio clock runs 500 ppm slow for two minutes.

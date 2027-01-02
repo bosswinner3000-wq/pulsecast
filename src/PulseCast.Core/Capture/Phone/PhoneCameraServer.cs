@@ -230,7 +230,7 @@ internal sealed class PhoneCameraRouter
             }
         }
 
-        return Json(new { hidden = _feed.IsHidden, inUse = _feed.IsInUse, epoch = _feed.Epoch });
+        return Json(new { hidden = _feed.IsHidden, inUse = _feed.IsInUse, epoch = _feed.Epoch, micMuted = _feed.IsMicrophoneMuted?.Invoke() == true });
     }
 
     private void StopFrames(byte[] token)
