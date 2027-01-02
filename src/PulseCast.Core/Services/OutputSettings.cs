@@ -143,7 +143,7 @@ internal sealed record CapturePickResult(bool Keep, string? Label, string Notice
 /// Editable output settings for hosts without WinForms controls. Holds keys in memory only,
 /// so this is a class without a generated ToString.
 /// </summary>
-internal sealed class OutputSettings
+internal sealed partial class OutputSettings
 {
     private readonly StreamPreferences _loaded;
 
@@ -217,6 +217,7 @@ internal sealed class OutputSettings
         config.AlsoSendTo = AlsoSendTo;
         config.AlsoServerUrl = AlsoServerUrl.Trim();
         config.AlsoStreamKey = AlsoStreamKey;
+        ApplySrtEncryption(config);
         return config;
     }
 }

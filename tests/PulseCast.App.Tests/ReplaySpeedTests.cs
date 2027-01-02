@@ -74,7 +74,9 @@ public sealed class ReplaySpeedTests : IDisposable
         Assert.False(_buffer.TrySaveReplay(out _, out _));
 
         Queue(Blue);
-        Assert.True(_buffer.TrySaveReplay(out _, out _));
+        // Saving waits only briefly for encoding, which a busy test run can exceed.
+        Assert.True(_buffer.WaitForPendingEncodes(Wait));
+        Assert.True(_buffer.TrySaveReplay(out _, out var error), error);
         Assert.All(_muxer.Frames, f => Assert.True(Center(f).B > 200 && Center(f).R < 50));
     }
 

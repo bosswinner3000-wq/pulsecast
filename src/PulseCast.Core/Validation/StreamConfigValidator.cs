@@ -40,7 +40,9 @@ public static class StreamConfigValidator
             return error is null;
         }
 
-        error = ValidateUrl(config.ServerUrl, config.Protocol);
+        error = ValidateUrl(config.ServerUrl, config.Protocol)
+                ?? SrtEncryption.Validate(
+                    config.ServerUrl, config.SrtEncryptionRequired, config.AlsoSendTo, config.AlsoServerUrl);
         if (error is not null) return false;
 
         if (config.Protocol is OutputProtocol.Rtmp or OutputProtocol.Srt)
@@ -109,7 +111,9 @@ public static class StreamConfigValidator
         }
 
         var protocol = OutputDestination.ResolveProtocol(config.AlsoSendTo);
-        var urlError = ValidateUrl(config.AlsoServerUrl, protocol);
+        var urlError = ValidateUrl(config.AlsoServerUrl, protocol)
+                       ?? SrtEncryption.Validate(
+                           config.AlsoServerUrl, config.AlsoSrtEncryptionRequired, config.Destination, config.ServerUrl);
         if (urlError is not null)
         {
             return "Also send to: " + urlError;
@@ -240,7 +244,7 @@ public static class StreamConfigValidator
 
         if (protocol == OutputProtocol.Srt)
         {
-            var passphraseError = ValidateSrtPassphraseQuery(uri);
+            var passphraseError = ValidateSrtPassphraseQuery(uri, rawUrl);
             if (passphraseError is not null)
             {
                 return passphraseError;
@@ -355,15 +359,38 @@ public static class StreamConfigValidator
             throw new ArgumentException("Stream key is required.", nameof(streamKey));
         }
 
-        var escapedKey = Uri.EscapeDataString(streamKey);
+        StreamKeyQuery.TrySplit(streamKey, out var keyName, out var keyQuery);
+        var escapedKey = Uri.EscapeDataString(keyName);
         var rtmpBuilder = new UriBuilder(uri) { Fragment = string.Empty };
+        if (keyQuery.Length > 0)
+        {
+            var existing = TrimQuery(rtmpBuilder.Query);
+            var added = StreamKeyQuery.Encode(keyQuery);
+            rtmpBuilder.Query = existing.Length > 0 ? existing + "&" + added : added;
+        }
+
         var basePath = rtmpBuilder.Path.TrimEnd('/');
         rtmpBuilder.Path = string.IsNullOrEmpty(basePath) ? "/" + escapedKey : basePath + "/" + escapedKey;
         return rtmpBuilder.Uri.AbsoluteUri;
     }
 
-    private static string? ValidateSrtPassphraseQuery(Uri uri)
+    private static string? ValidateSrtPassphraseQuery(Uri uri, string rawUrl)
     {
+        // Uri decodes some escapes, so check the spelling as typed.
+        var at = rawUrl.IndexOf('?');
+        if (at >= 0)
+        {
+            foreach (var pair in rawUrl[(at + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var raw = pair.Split('=')[0];
+                if (raw != SrtEncryption.Key
+                    && Uri.UnescapeDataString(raw).Equals(SrtEncryption.Key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return SrtEncryption.SpellingMessage;
+                }
+            }
+        }
+
         if (string.IsNullOrEmpty(uri.Query))
         {
             return null;
@@ -373,7 +400,7 @@ public static class StreamConfigValidator
         {
             var eq = pair.IndexOf('=');
             var name = eq >= 0 ? pair[..eq] : pair;
-            if (!string.Equals(Uri.UnescapeDataString(name), "passphrase", StringComparison.OrdinalIgnoreCase))
+            if (name != SrtEncryption.Key)
             {
                 continue;
             }

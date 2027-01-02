@@ -147,14 +147,14 @@ internal sealed partial class PreferencesSession
         return notice is null && enabled && !string.IsNullOrEmpty(key) ? SaveTarget(slot, State(slot).Shown) : notice;
     }
 
-    private static string? SaveTarget(StreamKeySlot slot, StreamKeyTarget target)
+    private string? SaveTarget(StreamKeySlot slot, StreamKeyTarget target, bool? required = null)
     {
         try
         {
             // An unreadable file stays as it is; the binding alone remembers the server.
             if (!ConfigurationService.TryLoad(out var prefs)) return null;
             if (StreamKeyTarget.Of(slot, prefs) == target) return null;
-            target.ApplyTo(slot, prefs);
+            WriteTarget(slot, target, prefs, required ?? RequiresSrt(target, prefs));
             ConfigurationService.Save(prefs);
             return null;
         }
@@ -177,8 +177,10 @@ internal sealed partial class PreferencesSession
             if (!SyncPending(slot)) notice ??= BindingRetryNotice;
             if (HeldTarget(slot, StreamKeyTarget.Of(slot, config)) is not { } held) continue;
             notice = DestinationHeldNotice;
-            if (slot == StreamKeySlot.Also) (config.AlsoSendTo, config.AlsoServerUrl) = (held.Destination, held.ServerUrl);
-            else (config.Destination, config.ServerUrl) = (held.Destination, held.ServerUrl);
+            var required = StoredSrtRequirement(held);
+            if (slot == StreamKeySlot.Also)
+                (config.AlsoSendTo, config.AlsoServerUrl, config.AlsoSrtEncryptionRequired) = (held.Destination, held.ServerUrl, required);
+            else (config.Destination, config.ServerUrl, config.SrtEncryptionRequired) = (held.Destination, held.ServerUrl, required);
         }
 
         return TrySaveSettings(config, advancedVisible) ?? notice;
@@ -192,7 +194,9 @@ internal sealed partial class PreferencesSession
             SyncPending(slot);
             var shown = State(slot).Shown = StreamKeyTarget.Of(slot, config);
             if (HeldTarget(slot, shown) is not { } held) continue;
-            held.ApplyTo(slot, prefs);
+            _startRequired[slot] = SrtEncryption.Remember(shown.ServerUrl,
+                slot == StreamKeySlot.Also ? config.AlsoSrtEncryptionRequired : config.SrtEncryptionRequired);
+            WriteTarget(slot, held, prefs, StoredSrtRequirement(held));
             _heldAtStart.Add(slot);
         }
     }
@@ -204,7 +208,7 @@ internal sealed partial class PreferencesSession
         foreach (var slot in _heldAtStart)
         {
             var state = State(slot);
-            var problem = state.Legacy ? DestinationHeldNotice : SaveTarget(slot, state.Shown);
+            var problem = state.Legacy ? DestinationHeldNotice : SaveTarget(slot, state.Shown, _startRequired[slot]);
             if (problem != notice) notice = JoinNotices(notice, problem);
         }
 
