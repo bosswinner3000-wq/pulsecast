@@ -323,11 +323,14 @@ internal sealed partial class PreferencesSession
         if (!enabled || string.IsNullOrEmpty(key))
         {
             state.RestoreUnresolved = false;
+            var cleared = StreamKeyStore.Delete(slot);
+            // Ciphertext that survived a failed delete still belongs to its server.
+            if (!cleared && StreamKeyStore.MayExist(slot)) return ClearFailedNotice(slot);
             state.Saved = null;
             state.Legacy = false;
             state.OwnerUnknown = false;
             state.Pending = null;
-            return StreamKeyStore.Delete(slot) ? null : ClearFailedNotice(slot);
+            return cleared ? null : ClearFailedNotice(slot);
         }
 
         var target = state.Shelf?.Owner;

@@ -1,0 +1,65 @@
+using PulseCast.App.Models;
+using PulseCast.App.Services;
+using Xunit;
+using static PulseCast.Studio.Tests.Ported;
+
+namespace PulseCast.Studio.Tests;
+
+[Collection("WPF")]
+public class StreamKeyOwnershipFailureTests
+{
+    private const string Key = "ownership-dummy-key";
+    private const StreamKeySlot Primary = StreamKeySlot.Primary;
+    private static string Blob => StreamKeyStore.FilePath(Primary);
+    private static string Binding => Path.Combine(StreamKeyStore.StorageDirectory, StreamKeyBinding.FileName(Primary));
+
+    [Fact]
+    public void FailedDelete_KeepsTheOlderKeysDestination() => Run(rig =>
+    {
+        ConfigurationService.Save(new StreamPreferences
+        {
+            FirstRunCompleted = true,
+            Destination = OutputDestination.Twitch,
+            Platform = StreamingPlatform.Twitch,
+            ServerUrl = OutputDestination.SuggestedServerUrl(OutputDestination.Twitch)!,
+            SaveKeyForReuse = true
+        });
+        Assert.True(StreamKeyStore.TrySave(Primary, Key, out _));
+        var vm = rig.Open(developer: false);
+        using (new FileStream(Blob, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            vm.StreamKey = string.Empty;
+            vm.Destination = OutputDestination.YouTube;
+            vm.OpenSettings.Execute(null);
+            vm.CloseSettings.Execute(null);
+        }
+
+        Assert.Equal(OutputDestination.Twitch, ConfigurationService.Load().Destination);
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void FailedReplacement_KeepsUnknownOwnershipUnknown(int attempts) => Run(rig =>
+    {
+        var vm = rig.Open(developer: false);
+        vm.StreamKey = Key;
+        vm.RememberKey = true;
+        vm.Destination = OutputDestination.YouTube;
+        vm.OpenSettings.Execute(null);
+        vm.CloseSettings.Execute(null);
+        File.WriteAllText(Binding, "garbage");
+
+        var again = rig.Open(developer: false);
+        Directory.CreateDirectory(Blob + ".tmp");
+        for (var i = 0; i < attempts; i++) again.StreamKey = "replacement-dummy-" + i;
+        Directory.Delete(Blob + ".tmp");
+
+        Assert.False(StreamKeyBinding.TryRead(Primary, out _));
+        var next = rig.Open(developer: false);
+        Assert.Equal(string.Empty, next.StreamKey);
+
+        next.StreamKey = "replacement-dummy-ok";
+        Assert.Equal("replacement-dummy-ok", rig.Open(developer: false).StreamKey);
+    });
+}
