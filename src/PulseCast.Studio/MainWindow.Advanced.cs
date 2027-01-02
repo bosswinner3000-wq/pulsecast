@@ -81,6 +81,10 @@ public partial class MainWindow
         viewModel.PropertyChanged += OnOverlayChanged;
         Closed += (_, _) => viewModel.PropertyChanged -= OnOverlayChanged;
         viewModel.Maintenance.CloseRequested += Close;
+        var remoteClock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        remoteClock.Tick += (_, _) => viewModel.Remote.Refresh();
+        remoteClock.Start();
+        Closed += (_, _) => remoteClock.Stop();
         _ = viewModel.Maintenance.CheckForUpdatesAsync();
     }
 

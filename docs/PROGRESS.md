@@ -226,6 +226,16 @@ Choosing Hide everything (still labeled "Privacy off" in the WinForms window; Re
 
 Automated tests with a stub encoder cover hiding first, ending the stream, graceful encoder quit while recording, and hiding during startup. CI results are recorded on the PR. Real recording and Dell hardware check: **NOT RUN**.
 
+## Remote lifetime, masking, and limits
+
+- Remote now lasts while it is used: each valid request extends it by 30 minutes, up to 12 hours in total. Lockouts are unchanged. The app updates the expiry time and shows "Remote expired" when it ends.
+- The remote page stops polling after a 403. Missing codes and codes from recent sessions are refused without counting toward a lockout.
+- Remote has a phone microphone mute, and the mute shortcut covers both microphones while the phone camera is on. Pressing it again restores only the microphones it muted. Slower commands report their final result in later status.
+- While live, the app hides the remote address and code and the phone QR code until the user chooses to show them after a warning.
+- Remote listens only on the local network address the phone camera would choose, accepts only local clients, and allows 8 connections per device.
+
+Regression tests failed before the fixes and **PASS** after them. CI results are recorded on the PR. Dell and real phone check: **NOT RUN**.
+
 ## Leftover saved-key and remote fixes
 
 - Saved keys: both restore notices (and an unreadable-preferences notice) are shown together. A failed re-save says the previously saved key will come back on the next launch, and that notice survives Go live. Key presence checks treat access errors as "may exist".

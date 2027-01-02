@@ -1,6 +1,4 @@
 using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using PulseCast.App.Services;
 
 namespace PulseCast.App.Capture.Phone;
@@ -17,19 +15,21 @@ internal sealed class RemoteHostView(string buttonText, string pairingText, stri
 internal sealed class RemoteHost
 {
     public const string StartLabel = "PulseCast Remote";
+    public const string NoNetworkMessage = "Connect this PC to Wi-Fi or your home network, then turn remote on again.";
 
     private readonly ILocalControlSurface _surface;
     private readonly Func<IUiThreadDispatcher> _createDispatcher;
-    private readonly string _bindAddress;
+    private const int MaxRetiredCodes = 8;
+    private readonly List<string> _retiredCodes = new();
+    private readonly string? _bindAddress;
     private readonly int _port;
     private PhonePairingSession? _pairing;
 
-    // Bind all interfaces so a phone on the same Wi-Fi can reach the LAN URL.
-    // Host-header checks still reject unexpected names.
+    // Without an address, the listener binds only the PC's local network address.
     public RemoteHost(
         ILocalControlSurface surface,
         Func<IUiThreadDispatcher> createDispatcher,
-        string bindAddress = "0.0.0.0",
+        string? bindAddress = null,
         int port = LocalLanHttpServer.DefaultPort)
     {
         _surface = surface;
@@ -37,6 +37,12 @@ internal sealed class RemoteHost
         _bindAddress = bindAddress;
         _port = port;
     }
+
+    internal Func<IPAddress?> FindAddress { get; init; } = PhoneCameraHost.FindLanAddress;
+    internal Func<DateTimeOffset>? UtcNow { get; set; }
+
+    /// <summary>True when the last start found no local network to listen on.</summary>
+    internal bool NoLocalNetwork { get; private set; }
 
     public LocalLanControlRouter? Router { get; private set; }
     public LocalLanHttpServer? Server { get; private set; }
@@ -51,12 +57,20 @@ internal sealed class RemoteHost
             return new RemoteHostView(StartLabel, PulseCastRemote.CombinedHonesty + " Remote is off.", "PulseCast Remote stopped.");
         }
 
-        var pairing = _pairing = PhonePairingSession.Start(TryGetLanIPv4() ?? "127.0.0.1", port: _port);
-        var router = CreateRouter(pairing);
+        var address = _bindAddress ?? FindAddress()?.ToString();
+        NoLocalNetwork = address is null;
+        if (address is null)
+        {
+            return new RemoteHostView(StartLabel, NoNetworkMessage, "PulseCast Remote did not start.");
+        }
+
+        var pairing = _pairing = PhonePairingSession.Start(address, port: _port, utcNow: UtcNow);
+        pairing.ExtendWhileUsed(PairingSecrets.DefaultLifetime, PairingSecrets.MaxRemoteLifetime);
+        var router = CreateRouter(pairing, address);
         try
         {
             Server ??= new LocalLanHttpServer();
-            Server.Start(router, _bindAddress, _port);
+            Server.Start(router, address, _port);
         }
         catch (Exception ex)
         {
@@ -81,14 +95,20 @@ internal sealed class RemoteHost
         Dispatcher?.Detach();
         Dispatcher = null;
         try { Server?.Stop(); } catch { /* ignore */ }
+        if (_pairing is { IsRevoked: false })
+        {
+            _retiredCodes.Add(_pairing.PairingCode);
+            if (_retiredCodes.Count > MaxRetiredCodes) _retiredCodes.RemoveAt(0);
+        }
+
         _pairing?.Revoke();
         Router = null;
     }
 
-    private LocalLanControlRouter CreateRouter(PhonePairingSession pairing)
+    private LocalLanControlRouter CreateRouter(PhonePairingSession pairing, string address)
     {
         var layoutLabels = NamedLayoutCatalog.Entries.Select(e => e.DisplayName).ToArray();
-        var hosts = new List<string> { "127.0.0.1", "localhost", PairingHost(pairing) };
+        var hosts = new List<string> { "127.0.0.1", "localhost", address };
         Dispatcher?.Detach();
         var dispatcher = _createDispatcher();
         Dispatcher = dispatcher;
@@ -100,48 +120,9 @@ internal sealed class RemoteHost
                 pairing.PairingCode,
                 layoutLabels)),
             allowedHosts: hosts,
-            dispatch: work => dispatcher.Invoke(work));
-    }
-
-    private static string PairingHost(PhonePairingSession session)
-    {
-        try
+            dispatch: work => dispatcher.Invoke(work))
         {
-            return new Uri(session.RemoteUrl).Host;
-        }
-        catch (UriFormatException)
-        {
-            return "127.0.0.1";
-        }
-    }
-
-    private static string? TryGetLanIPv4()
-    {
-        try
-        {
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (nic.OperationalStatus != OperationalStatus.Up
-                    || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback)
-                {
-                    continue;
-                }
-
-                foreach (var addr in nic.GetIPProperties().UnicastAddresses)
-                {
-                    if (addr.Address.AddressFamily == AddressFamily.InterNetwork
-                        && !IPAddress.IsLoopback(addr.Address))
-                    {
-                        return addr.Address.ToString();
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // Honesty: fall back to loopback for pairing URL in constrained environments.
-        }
-
-        return null;
+            RetiredCodes = _retiredCodes.ToArray()
+        };
     }
 }
