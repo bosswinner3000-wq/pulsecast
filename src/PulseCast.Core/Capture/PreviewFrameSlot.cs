@@ -12,14 +12,26 @@ public sealed class PreviewFrameSlot
     private byte[]? _latest;
     private int _width;
     private int _height;
-    private int _privacyCover; // 0 = live allowed, 1 = cover
+    // Odd while covered. Each change adds one, so the flag and the epoch move together.
+    private long _coverState;
 
-    public bool IsPrivacyCoverVisible => Volatile.Read(ref _privacyCover) != 0;
-
-    private long _coverEpoch;
+    public bool IsPrivacyCoverVisible => (Volatile.Read(ref _coverState) & 1) != 0;
 
     /// <summary>Changes each time the cover goes up, so work held across it can be rejected.</summary>
-    internal long CoverEpoch => Interlocked.Read(ref _coverEpoch);
+    internal long CoverEpoch => (Volatile.Read(ref _coverState) + 1) / 2;
+
+    private bool SetCover(bool covered)
+    {
+        var state = Volatile.Read(ref _coverState);
+        while (((state & 1) != 0) != covered)
+        {
+            var seen = Interlocked.CompareExchange(ref _coverState, state + 1, state);
+            if (seen == state) return true;
+            state = seen;
+        }
+
+        return false;
+    }
 
     public event Action? Changed;
 
@@ -114,12 +126,10 @@ public sealed class PreviewFrameSlot
 
     public void ShowPrivacyCover()
     {
-        if (Interlocked.Exchange(ref _privacyCover, 1) != 0)
+        if (!SetCover(true))
         {
             return;
         }
-
-        Interlocked.Increment(ref _coverEpoch);
 
         lock (_gate)
         {
@@ -133,7 +143,7 @@ public sealed class PreviewFrameSlot
 
     public void ClearPrivacyCover()
     {
-        Interlocked.Exchange(ref _privacyCover, 0);
+        SetCover(false);
         Changed?.Invoke();
     }
 
@@ -155,7 +165,7 @@ public sealed class PreviewFrameSlot
 
     public void ResetIdle()
     {
-        Interlocked.Exchange(ref _privacyCover, 0);
+        SetCover(false);
         lock (_gate)
         {
             _latest = null;

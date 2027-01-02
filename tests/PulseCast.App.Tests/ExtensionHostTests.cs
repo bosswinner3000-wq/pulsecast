@@ -216,6 +216,21 @@ public sealed class ExtensionHostTests : IDisposable
     }
 
     [Fact]
+    public void CoverEpoch_ChangesOnlyWhenTheCoverGoesUp()
+    {
+        _preview.ShowPrivacyCover();
+        _preview.ShowPrivacyCover();
+        Assert.Equal(1, _preview.CoverEpoch);
+        _preview.ClearPrivacyCover();
+        Assert.False(_preview.IsPrivacyCoverVisible);
+        Assert.Equal(1, _preview.CoverEpoch);
+        _preview.ShowPrivacyCover();
+        _preview.ResetIdle();
+        Assert.False(_preview.IsPrivacyCoverVisible);
+        Assert.Equal(2, _preview.CoverEpoch);
+    }
+
+    [Fact]
     public void Contracts_AreInternal_AndPassOnlyPixels()
     {
         Type[] contracts = [typeof(IExtension), typeof(IExtensionSource), typeof(IExtensionFilter), typeof(IExtensionOutput)];
