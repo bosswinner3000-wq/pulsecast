@@ -19,7 +19,8 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574de58880cc2c2d5d129f3480738734f837`) |
 | **Engine separation, slice 4: remote and hotkey commands (PR #35)** | **Merged** (`c607c8bf7e426d9d2ba2db1eb37ed6a396aac786`) |
 | **Engine separation, slice 5: cameras and layouts** | **In review on `cursor/core-cameras-layouts-8a28`** |
-| **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
+| **6.1 phase 3: quiet updates (PR #36)** | **Merged** (`3699045`) |
+| **6.1 phase 5: local reports (PR #44)** | **In review on `cursor/local-reports-a6f9`** |
 
 ## Frame processing (PR #30)
 
@@ -43,16 +44,6 @@ Next WPF slice: preview.
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
 
-## 6.1 phase 4: LGPL FFmpeg and the Windows encoder
-
-Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. FFmpeg is not bundled yet. A minimal LGPL build made in CI follows separately. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
-
-- Windows N and KN editions need the Media Feature Pack for `h264_mf`. Without it there is no fallback encoder and replay saving fails.
-- On busy synthetic content `h264_mf` produced more than a 500 kbps request. Real screen content: **NEEDS CONFIRMATION**.
-- Open for Colin: storage for the custom build and its sources, and patent review.
-- CI results are recorded on PR #43.
-- Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
-
 ## Background replay encoding
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
@@ -71,8 +62,10 @@ Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (ma
 
 Phase 3 adds quiet updates from GitHub Releases. They download in the background and apply when the app closes while idle, or on the next launch if it was closed during a session. `scripts/Test-Installer.ps1 -UpdateFeed` passed on a Windows Server 2022 cloud VM (0.6.1 to 0.6.2 from a local feed; settings and a dummy saved key survived). Updating from a real GitHub release: **NOT RUN** (no release is published). Dell check: **NOT RUN**.
 
+Phase 5 adds local crash and per-session performance reports in `%LOCALAPPDATA%\PulseCast\telemetry\reports`, opened from a link in Advanced. Reports hold allowlisted fields only and never leave the PC. Dell check: **NOT RUN**.
+
 ### Exact next step
-- 6.1 phase 5 (local crash and performance reports). Phase 4 continues with a minimal LGPL FFmpeg build.
+- Phase 4 (bundled FFmpeg) is handled separately. 6.2 update safety follows.
 
 ## Live camera capture (PR #22)
 
@@ -85,6 +78,10 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 ### Cheaper camera compositing
 
 `CameraLayerCapturePump` hands pooled camera frames to `PreviewLayer` without copying. `LayerOverlayCompositor` reads that frame in place, scales it with precomputed offsets in `LayerScaleCache`, and reuses the result until the frame, size, or crop changes. Output pixels match the previous scaler. Landscape and vertical keep separate caches, and clearing a layer (including privacy off) drops both. The default camera mode is unchanged. In one synthetic `tools/engine-perf` run each on a cloud VM, compared with `d61f707`, the camera overlay case went from 7.45 to 6.10 ms median per frame and from 7.03 to 0.00 MiB allocated per frame. Automated test results are recorded on [PR #42](https://github.com/bosswinner3000-wq/pulsecast/pull/42). Dell hardware check and speed measurement: **NOT RUN**.
+
+### Camera mode labels and background listing
+
+`CameraLayoutController.ListModes` gives every mode its own label. Modes that would look alike add the fractional frame rate or the format. The Windows `CameraDeviceHub` starts hot-plug watching and lists devices off the startup thread, retries a failed first listing once, and then selects the first camera. Simulated hubs still list immediately. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ### Next hardware step
 - Colin-approved camera check in the app UI, then the batched hardware pass.
