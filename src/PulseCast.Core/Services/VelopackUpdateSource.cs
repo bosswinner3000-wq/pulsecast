@@ -46,7 +46,7 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource, IUpdateRollbackSo
             var state = QuietUpdater.DefaultStateDirectory;
             var data = AppDataPaths.InstalledDataDirectory(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
-            var safety = new UpdateRollbackStore(Path.Combine(Path.GetDirectoryName(data)!, "updates"), data);
+            var safety = new UpdateRollbackStore(SafetyDirectory, data);
             var source = new VelopackUpdateSource(CreateFeed(), VelopackLocator.Current, state, safety);
             return source.IsSupported ? new QuietUpdater(source, state, OtherInstanceRunning, source) : null;
         }
@@ -55,6 +55,9 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource, IUpdateRollbackSo
             return null;
         }
     }
+
+    private static string SafetyDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PulseCast", "updates");
 
     private static IUpdateSource CreateFeed()
     {
@@ -76,11 +79,24 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource, IUpdateRollbackSo
         var others = Process.GetProcessesByName(self.ProcessName);
         try
         {
-            return others.Any(p => p.Id != self.Id);
+            return others.Any(p => p.Id != self.Id && !IsStagedCheck(p));
         }
         finally
         {
             foreach (var p in others) p.Dispose();
+        }
+    }
+
+    private static bool IsStagedCheck(Process process)
+    {
+        try
+        {
+            return process.MainModule?.FileName.StartsWith(Path.Combine(SafetyDirectory, "staging") + "\\",
+                StringComparison.OrdinalIgnoreCase) == true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
         }
     }
 
@@ -158,7 +174,11 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource, IUpdateRollbackSo
         return record?.From;
     }
 
-    public void RollbackAfterExit()
+    public bool RestorePending => _safety?.RestorePending(CurrentVersion) == true;
+
+    public void ValidateRollback() => ValidatedRollback();
+
+    private (RollbackRecord Record, VelopackAsset Asset) ValidatedRollback()
     {
         var record = _safety?.Read();
         if (record is null || record.To != CurrentVersion)
@@ -174,6 +194,13 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource, IUpdateRollbackSo
             throw new InvalidDataException("The kept package is not the earlier version.");
         }
 
+        return (record, asset);
+    }
+
+    public void RollbackAfterExit()
+    {
+        var (record, asset) = ValidatedRollback();
+        var kept = _safety!.PackagePath(record);
         Directory.CreateDirectory(_locator.PackagesDir!);
         File.Copy(kept, PackagePath(asset), overwrite: true);
         // A newer download must not be waiting when the earlier version starts.

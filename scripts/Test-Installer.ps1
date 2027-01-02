@@ -150,7 +150,7 @@ public static class RollbackClicker {
 }
 finally {
     if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
-    Get-Process PulseCast.App -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:LOCALAPPDATA\PulseCast*" } | ForEach-Object { $_.Kill(); $_.WaitForExit() }
+    Get-Process PulseCast.App -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$installRoot\*" -or $_.Path -like "$updates\*" } | ForEach-Object { $_.Kill(); $_.WaitForExit() }
     $env:PULSECAST_CAMERA_BACKEND = $previousBackend
     if ($UpdateFeed) {
         $env:PULSECAST_TEST_UPDATE_FEED = $null

@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace PulseCast.App.Services;
 
 /// <summary>The version to go back to and the update that replaced it.</summary>
-internal sealed record RollbackRecord(string From, string To, string PackageFile, string Sha256, bool Requested = false);
+internal sealed record RollbackRecord(string From, string To, string PackageFile, string Sha256, bool Requested = false, string? Between = null);
 
 /// <summary>
 /// Keeps the previous app package and a copy of the settings files until the new version has
@@ -23,6 +23,8 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
     public string DataDirectory => dataDirectory;
 
     public string? SkippedVersion => File.Exists(SkippedPath) ? File.ReadAllText(SkippedPath).Trim() : null;
+
+        public bool RestorePending(string current) => Read() is { Requested: true } record && record.From == current;
 
     public void Skip(string version)
     {
@@ -69,7 +71,7 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
         if (Read() is { } earlier && earlier.To == from && !earlier.Requested)
         {
             // This version never ran a clean session, so keep the last one that did.
-            Write(earlier with { To = to });
+            Write(earlier with { To = to, Between = from });
             return;
         }
 
@@ -101,9 +103,11 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
             return null;
         }
 
+        if (record.Between == current) Write(record = record with { To = current, Between = null }); // a chained update did not apply
+
         if (record.To == current)
         {
-            if (record.Requested) Write(record = record with { Requested = false }); // the downgrade did not happen
+            if (record.Requested || record.Between is not null) Write(record = record with { Requested = false, Between = null }); // the downgrade did not happen, or the chained update did
             return record;
         }
 

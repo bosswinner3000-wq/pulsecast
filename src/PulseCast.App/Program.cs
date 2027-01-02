@@ -17,16 +17,21 @@ internal static class Program
         // Handles installer hooks and exits during install/uninstall, so it must run first.
         Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
         var updater = VelopackUpdateSource.CreateForInstalledApp();
-        updater?.BeginLaunch();
-        if (updater?.TryApplyAtStartup() == true)
+        if (updater is not null)
         {
-            return 0;
-        }
+            updater.BeginLaunch();
+            if (!VelopackUpdateSource.OtherInstanceRunning()
+                && SafeMode.Begin(QuietUpdater.DefaultStateDirectory,
+                    updater.RestoreFailed || Control.ModifierKeys.HasFlag(Keys.Shift)))
+            {
+                updater.PauseUpdates();
+            }
 
-        if (updater is not null && !VelopackUpdateSource.OtherInstanceRunning()
-            && SafeMode.Begin(QuietUpdater.DefaultStateDirectory, Control.ModifierKeys.HasFlag(Keys.Shift)))
-        {
-            updater.PauseUpdates();
+            if (updater.TryApplyAtStartup())
+            {
+                SafeMode.MarkStarted();
+                return 0;
+            }
         }
 
         ApplicationConfiguration.Initialize();
@@ -55,6 +60,12 @@ internal static class Program
         SafeMode.MarkStarted();
         recorder.Flush(TimeSpan.FromSeconds(2));
         updates?.Finish();
+        if (updater?.RollbackNotScheduled == true)
+        {
+            MessageBox.Show(
+                "PulseCast couldn't go back to the previous version. Your settings were not changed. Open PulseCast to try again.",
+                "PulseCast", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
         return 0;
     }
 }

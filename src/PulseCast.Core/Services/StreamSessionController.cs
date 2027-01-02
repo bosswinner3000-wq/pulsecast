@@ -105,10 +105,12 @@ internal sealed class StreamSessionController
     public event Action? CleanSessionCompleted;
 
     private volatile bool _sessionTroubled;
+    private volatile bool _lanesStale;
 
     private void WatchForCleanSession()
     {
         _sessionTroubled = false;
+        _lanesStale = _service.Lanes.Primary.Status == StreamStatus.Failed;
         _service.StatusChanged -= NoteTrouble;
         _service.StatusChanged += NoteTrouble;
         _service.Lanes.Changed -= NoteLaneTrouble;
@@ -122,6 +124,13 @@ internal sealed class StreamSessionController
 
     private void NoteLaneTrouble()
     {
+        if (_lanesStale)
+        {
+            // A failure left from the previous session does not count against this one.
+            if (_service.Lanes.Primary.Status == StreamStatus.Failed) return;
+            _lanesStale = false;
+        }
+
         NoteTrouble(_service.Lanes.Primary.Status);
         if (_service.Lanes.Also is { } also) NoteTrouble(also.Status);
     }
@@ -262,7 +271,7 @@ internal sealed class StreamSessionController
     private async Task StopCoreAsync()
     {
         var generation = ++Generation;
-        var clean = CleanSessionCompleted is not null && !_sessionTroubled && _service.Status == StreamStatus.Running
+        var clean = CleanSessionCompleted is not null && !_sessionTroubled && _service.Status == StreamStatus.Running && !_service.EncoderExited
                     && (_service.Lanes.Also is null || _service.Lanes.Also.Status == StreamStatus.Running);
         SetCanStop(false);
         _view.ShowStatusText("Stopping…");

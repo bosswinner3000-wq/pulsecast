@@ -559,6 +559,15 @@ public sealed class StreamService : IAsyncDisposable
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
     }
 
+    /// <summary>True when an encoder process has exited before its exit was reported as a status.</summary>
+    internal bool EncoderExited => HasExited(_process) || HasExited(_alsoProcess);
+
+    private static bool HasExited(Process? process)
+    {
+        try { return process?.HasExited == true; }
+        catch (InvalidOperationException) { return true; }
+    }
+
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);

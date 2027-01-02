@@ -10,6 +10,12 @@ internal interface IUpdateRollbackSource
     void RollbackAfterExit();
 
     void DiscardRollback();
+
+    /// <summary>Throws when the kept version cannot be installed.</summary>
+    void ValidateRollback();
+
+    /// <summary>True when the earlier version is running but its settings are not restored yet.</summary>
+    bool RestorePending { get; }
 }
 
 /// <summary>Finds, downloads, and applies app updates.</summary>
@@ -38,6 +44,7 @@ internal sealed class QuietUpdater
     internal const string CheckedStatus = "Update checked and ready. It installs when you close PulseCast.";
     internal const string RollbackButtonText = "Go back";
     internal const string RollbackFailedStatus = "Couldn't go back to the previous version. Close other copies of PulseCast and try again.";
+    internal const string RestoreFailedStatus = "PulseCast couldn't restore your earlier settings. It will try again next time you open it.";
     internal const string LogFileName = "updates.log";
     internal const string AttemptFileName = "update-attempt.txt";
     private const long MaxLogBytes = 64 * 1024;
@@ -58,6 +65,12 @@ internal sealed class QuietUpdater
     private bool _rollbackFailed;
     private bool _updatesPaused;
 
+    /// <summary>True when a finished rollback could not restore settings. The host should not save settings this launch.</summary>
+    public bool RestoreFailed { get; private set; }
+
+    /// <summary>True when the user asked to roll back and it was not scheduled.</summary>
+    public bool RollbackNotScheduled => _rollbackRequested && !_applied;
+
     public QuietUpdater(IAppUpdateSource source, string stateDirectory, Func<bool> otherInstanceRunning,
         IUpdateRollbackSource? rollback = null)
     {
@@ -73,8 +86,10 @@ internal sealed class QuietUpdater
     public string? StatusFor(bool sessionBusy)
     {
         if (sessionBusy) return null;
-        if (_rollbackFailed) return RollbackFailedStatus;
-        if (_rollbackVersion is { } previous) return $"Go back to PulseCast {previous} and the settings you had before this update.";
+        if (RestoreFailed) return RestoreFailedStatus + " " + SafeMode.Status;
+        var prefix = _updatesPaused ? SafeMode.Status + " " : string.Empty;
+        if (_rollbackFailed) return prefix + RollbackFailedStatus;
+        if (_rollbackVersion is { } previous) return prefix + $"Go back to PulseCast {previous} and the settings you had before this update.";
         if (_updatesPaused) return SafeMode.Status;
         return _readyVersion is null ? null : _rollback is null ? ReadyStatus : CheckedStatus;
     }
@@ -82,7 +97,7 @@ internal sealed class QuietUpdater
     /// <summary>The plain list of checks a ready update passed. Empty when none is ready.</summary>
     public IReadOnlyList<string> PassedChecks => _readyVersion is null || _rollback is null
         ? []
-        : ["The download is complete and unchanged.", "The new version started on its own.", "The new version can read your settings."];
+        : ["The download is complete and unchanged.", "The new version started on its own.", "The new version can read settings."];
 
     public bool CanRollback(bool sessionBusy) => !sessionBusy && _rollbackVersion is not null && !_rollbackRequested;
 
@@ -91,11 +106,34 @@ internal sealed class QuietUpdater
     {
         try
         {
-            if (_rollback is not null && !_otherInstanceRunning()) _rollbackVersion = _rollback.ReconcileRollback();
+            if (_rollback is null || _otherInstanceRunning()) return;
         }
         catch (Exception ex)
         {
             Log("rollback start", ex);
+            return;
+        }
+
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                _rollbackVersion = _rollback.ReconcileRollback();
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (attempt < 2)
+                {
+                    Thread.Sleep(200);
+                    continue;
+                }
+
+                Log("rollback start", ex);
+                try { RestoreFailed = _rollback.RestorePending; }
+                catch { RestoreFailed = false; }
+                return;
+            }
         }
     }
 
@@ -109,6 +147,7 @@ internal sealed class QuietUpdater
         try
         {
             _rollbackFailed = _otherInstanceRunning();
+            if (!_rollbackFailed) _rollback!.ValidateRollback();
         }
         catch (Exception ex)
         {
@@ -145,7 +184,7 @@ internal sealed class QuietUpdater
     {
         try
         {
-            if (_updatesPaused || !_source.IsSupported || _source.PendingVersion is not { } version || _otherInstanceRunning())
+            if (_updatesPaused || RestoreFailed || !_source.IsSupported || _source.PendingVersion is not { } version || _otherInstanceRunning())
             {
                 return false;
             }

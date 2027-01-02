@@ -75,7 +75,7 @@ internal sealed class QuietUpdateHost : IDisposable
 
     private void AddBar()
     {
-        _bar = new Panel { Name = "updateSafetyBar", Dock = DockStyle.Top, Height = 44, Padding = new Padding(AppTheme.SpaceLg, 6, AppTheme.SpaceLg, 6), Tag = "surface" };
+        _bar = new Panel { Name = "updateSafetyBar", Dock = DockStyle.Top, Height = SafeMode.IsActive ? 60 : 44, Padding = new Padding(AppTheme.SpaceLg, 6, AppTheme.SpaceLg, 6), Tag = "surface" };
         _barText = new Label { Name = "updateSafetyText", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, AutoEllipsis = true };
         _rollback = new Button { Name = "rollbackButton", Dock = DockStyle.Right, Width = 120, Text = QuietUpdater.RollbackButtonText, AccessibleName = "Go back to the previous version", Tag = "secondary" };
         _rollback.Click += (_, _) =>

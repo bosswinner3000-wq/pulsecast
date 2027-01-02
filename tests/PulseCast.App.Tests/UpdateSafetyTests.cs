@@ -37,9 +37,12 @@ public sealed class UpdateSafetyTests : IDisposable
         public string? Previous = "1.0.0";
         public int Rollbacks;
         public bool Discarded;
-        public string? ReconcileRollback() => Previous;
+        public string? ReconcileRollback() => RestorePending ? throw new IOException() : Previous;
         public void RollbackAfterExit() => Rollbacks++;
         public void DiscardRollback() => Discarded = true;
+        public bool Broken;
+        public bool RestorePending { get; set; }
+        public void ValidateRollback() { if (Broken) throw new InvalidDataException(); }
     }
 
     private QuietUpdater Updater(QuietUpdaterTests.FakeSource source, FakeRollback rollback, bool other = false)
@@ -92,6 +95,7 @@ public sealed class UpdateSafetyTests : IDisposable
         updater.NoteCleanSession();
         Assert.Equal(0, source.Checks);
         Assert.True(updater.CanRollback(false));
+        Assert.StartsWith(SafeMode.Status, updater.StatusFor(false));
         updater.NoteCloseRequested(false);
         Assert.False(updater.TryApplyAtExit(false));
     }
@@ -105,6 +109,20 @@ public sealed class UpdateSafetyTests : IDisposable
         other = true;
         Assert.False(updater.RequestRollback(false));
         Assert.Equal(QuietUpdater.RollbackFailedStatus, updater.StatusFor(false));
+    }
+
+    [Fact]
+    public void RollbackFailures_AreReported()
+    {
+        var updater = Updater(new QuietUpdaterTests.FakeSource(), new FakeRollback { Broken = true });
+        Assert.False(updater.RequestRollback(false));
+        Assert.Equal(QuietUpdater.RollbackFailedStatus, updater.StatusFor(false));
+
+        var source = new QuietUpdaterTests.FakeSource { PendingVersion = "1.0.1" };
+        var restoring = Updater(source, new FakeRollback { RestorePending = true });
+        Assert.True(restoring.RestoreFailed);
+        Assert.StartsWith(QuietUpdater.RestoreFailedStatus, restoring.StatusFor(false));
+        Assert.False(restoring.TryApplyAtStartup());
     }
 
     private string FakePackage()
@@ -141,6 +159,8 @@ public sealed class UpdateSafetyTests : IDisposable
     public void Store_KeepsLastGoodVersionAcrossUnprovenUpdates()
     {
         _store.Prepare("1.0.0", "1.1.0", FakePackage());
+        _store.Prepare("1.1.0", "1.2.0", FakePackage());
+        Assert.Equal("1.0.0", _store.Reconcile("1.1.0")!.From); // the chained update did not apply
         _store.Prepare("1.1.0", "1.2.0", FakePackage());
         Assert.Equal("1.0.0", _store.Reconcile("1.2.0")!.From);
         Assert.Null(_store.Reconcile("9.0.0"));
@@ -374,6 +394,19 @@ public class UpdateSafetyHostTests : IDisposable
     });
 
     [Fact]
+    public void StopRightAfterEncoderExit_KeepsRollback() => WithForm("1.0.0", (form, _, service, rollback) =>
+    {
+        GoLive(form, service);
+        _process!.Kill(entireProcessTree: true);
+        _process.WaitForExit();
+        var stop = form.Session.StopAsync();
+        Pump(() => stop.IsCompleted);
+        Assert.False(rollback.Discarded);
+    });
+
+    private Process? _process;
+
+    [Fact]
     public void ClosingDuringReconnectBackoff_DefersUpdate() => WithForm(null, (form, host, service, _) =>
     {
         service.AutoRepublishOnRtmpDisconnect = true;
@@ -392,7 +425,7 @@ public class UpdateSafetyHostTests : IDisposable
     {
         var service = new StreamService(info => disconnects
             ? MockHardwareHarness.CreateRedirectedProcess(info, "exit -10053", "exit 1")
-            : MockHardwareHarness.CreateIdleProcess())
+            : _process = MockHardwareHarness.CreateIdleProcess())
         {
             FfmpegPath = MockHardwareHarness.CreateStubFfmpeg(out var stubDir),
             GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
