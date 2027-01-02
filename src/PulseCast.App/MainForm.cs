@@ -74,6 +74,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     private Label _cameraHonestyLabel = null!;
     private Button _useMyPhoneButton = null!;
     private Label _phonePairingLabel = null!;
+    private PhoneQrForm? _phoneQrForm;
     private Button _pulseCastRemoteButton = null!;
     private Label _remotePairingLabel = null!;
     private ComboBox _platformBox = null!;
@@ -475,6 +476,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             _streamService.HealthChanged -= OnHealthChanged;
             _streamService.Layouts.Changed -= OnLayoutSessionChanged;
             _streamService.Cameras.Changed -= OnCameraHubChanged;
+            _streamService.PhoneCamera.Changed -= OnPhoneCameraChanged;
             _commands.DisableHotkeys();
             StopLanRemote();
             foreach (var font in _fontCache.Values)
@@ -1310,9 +1312,10 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             Margin = new Padding(0, 8, 8, 4),
             AccessibleName = "Use my phone",
             AccessibleDescription =
-                "Select a plugged-in or Windows-connected phone. Wi-Fi browser pairing is not wired yet."
+                "Select a plugged-in or Windows-connected phone, or connect one through its browser over Wi-Fi."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
+        _streamService.PhoneCamera.Changed += OnPhoneCameraChanged;
         layout.Controls.Add(_useMyPhoneButton, 0, 32);
 
         _phonePairingLabel = CreateLabel(
@@ -1812,7 +1815,51 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     {
         var view = _cameraLayout.UseMyPhone(SelectCameraDevice);
         _phonePairingLabel.Text = view.PairingText;
+        _useMyPhoneButton.Text = _useMyPhoneButton.AccessibleName = _cameraLayout.PhoneButtonText;
         _activityLabel.Text = view.Activity;
+        RefreshPhoneQr(open: true);
+    }
+
+    private void RefreshPhoneQr(bool open)
+    {
+        var key = _cameraLayout.PhoneQrKey;
+        if (_phoneQrForm is { IsDisposed: false } shown)
+        {
+            if (shown.Key == key)
+            {
+                return;
+            }
+
+            shown.Dismiss();
+        }
+
+        _phoneQrForm = null;
+        if (open && key is not null && _cameraLayout.CreatePhoneQrPng() is { } png)
+        {
+            var dialog = new PhoneQrForm(key, png, _phonePairingLabel.Text, AppTheme.Current(_isLightTheme));
+            // Cancelling stops pairing, so the next click on Use my phone shows a fresh code.
+            dialog.FormClosed += (_, _) =>
+            {
+                if (!dialog.Dismissed && _cameraLayout.PhoneQrKey == key)
+                {
+                    _phoneQrForm = null;
+                    OnUseMyPhoneClicked();
+                }
+            };
+            _phoneQrForm = dialog;
+            dialog.Show(this);
+        }
+    }
+
+    private void OnPhoneCameraChanged()
+    {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+
+        try { BeginInvoke(RefreshPhonePairingHonesty); }
+        catch (InvalidOperationException) { /* closing */ }
     }
 
     private void OnPulseCastRemoteClicked()
@@ -1826,6 +1873,9 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     private void StopLanRemote()
     {
         _remote.Stop();
+        _streamService.PhoneCamera.Stop();
+        _phoneQrForm?.Dismiss();
+        _phoneQrForm = null;
         if (_pulseCastRemoteButton is not null)
         {
             _pulseCastRemoteButton.Text = RemoteHost.StartLabel;
@@ -1868,6 +1918,8 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
 
         _phonePairingLabel.Text = _cameraLayout.DescribePhone();
+        _useMyPhoneButton.Text = _useMyPhoneButton.AccessibleName = _cameraLayout.PhoneButtonText;
+        RefreshPhoneQr(open: false);
     }
 
     private void OnPlatformChanged()

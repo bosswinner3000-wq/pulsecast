@@ -66,6 +66,9 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Pumps bound camera / capture-card frames onto preview layers during a session.</summary>
     public CameraLayerCapturePump CameraFrames { get; }
 
+    /// <summary>Browser phone camera over local HTTPS. Off until started.</summary>
+    internal PulseCast.App.Capture.Phone.PhoneCameraHost PhoneCamera { get; set; }
+
     /// <summary>Portrait second canvas (Milestone 2.3) — own crop/layout; not Studio Mode.</summary>
     public VerticalCanvas Vertical { get; } = new();
 
@@ -111,7 +114,10 @@ public sealed class StreamService : IAsyncDisposable
         Cameras = cameras ?? throw new ArgumentNullException(nameof(cameras));
         _cameraFactory = cameraFactory ?? throw new ArgumentNullException(nameof(cameraFactory));
         Layouts = new LayoutSession(Layers, Cameras);
-        CameraFrames = new CameraLayerCapturePump(Layers, Cameras, _cameraFactory);
+        var phoneFeed = new PulseCast.App.Capture.Phone.PhoneCameraFeed();
+        PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(phoneFeed, Cameras);
+        CameraFrames = new CameraLayerCapturePump(
+            Layers, Cameras, new PulseCast.App.Capture.Phone.PhoneCameraSourceFactory(_cameraFactory, phoneFeed));
         Lanes.Changed += () => ReportRecorder?.ObserveLanes(Lanes.Primary.Status, Lanes.Also?.Status ?? StreamStatus.Stopped);
         _progressParser.ProgressUpdated += snapshot =>
         {
@@ -572,6 +578,7 @@ public sealed class StreamService : IAsyncDisposable
     public void PrivacyOff()
     {
         // Preview cover first so the UI never shows a stale composite after the click.
+        PhoneCamera.SetHidden(true);
         Preview.ShowPrivacyCover();
         VerticalPreview.ShowPrivacyCover();
         Studio.SetPrivacyCover(true);
@@ -602,6 +609,7 @@ public sealed class StreamService : IAsyncDisposable
         if (Preview.IsPrivacyCoverVisible) Preview.ClearPrivacyCover();
         if (VerticalPreview.IsPrivacyCoverVisible) VerticalPreview.ClearPrivacyCover();
         if (Studio.IsPrivacyCoverVisible) Studio.SetPrivacyCover(false);
+        PhoneCamera.SetHidden(false);
     }
 
     private void ThrowIfPrivacyEnding()
@@ -675,6 +683,11 @@ public sealed class StreamService : IAsyncDisposable
             Preview.ClearPrivacyCover();
             VerticalPreview.ClearPrivacyCover();
             Studio.SetPrivacyCover(false);
+            PhoneCamera.SetHidden(false);
+            if (_privacyEnding)
+            {
+                PhoneCamera.SetHidden(true);
+            }
         }
 
         AttachPreviewOutputs();
@@ -811,6 +824,7 @@ public sealed class StreamService : IAsyncDisposable
         }
 
         _disposed = true;
+        PhoneCamera.Stop();
         // Always take the gate via StopAsync so an in-flight Start cannot orphan a child.
         try
         {
