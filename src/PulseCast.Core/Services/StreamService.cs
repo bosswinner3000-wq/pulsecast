@@ -341,6 +341,10 @@ public sealed class StreamService : IAsyncDisposable
             LastPostStreamSummary = string.Empty;
             var targetFps = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30.0;
             _healthMonitor = new StreamHealthMonitor(targetFps);
+            _healthMonitor.UsePacedFrames(() => _captureBridge?.Compositor.Telemetry is { } t
+                ? new PacedFrameCounts(t.FreshFrames, t.RepeatedFrames, t.SkippedFrames)
+                : null);
+            _healthMonitor.UseDiagnostics(detail => _captureBridge?.Compositor.Telemetry.RecordHealthEvent(detail));
             lock (_stderrGate)
             {
                 _stderrCapture.Clear();

@@ -5,19 +5,34 @@ namespace PulseCast.App.Capture;
 /// WGC often delivers fewer than the nominal frames per second. Each due slot
 /// still emits one frame (the latest captured image) so FFmpeg's <c>-framerate</c>
 /// timeline stays on the wall clock instead of counting sparse arrivals.
-/// A late caller emits once and waits a full period; it does not burst to catch up.
+/// Slots stay on a fixed grid. A late caller is told how many slots it missed so it
+/// can fill them, up to <see cref="MaxCatchUpFrames"/> per call. Slots beyond that
+/// cap are given up and the grid moves forward.
 /// </summary>
 public sealed class CaptureFramePacer
 {
+    /// <summary>Longest stretch of missed output filled in one catch-up.</summary>
+    public static readonly TimeSpan DefaultMaxCatchUp = TimeSpan.FromSeconds(1);
+
     private readonly TimeSpan _period;
     private TimeSpan _next;
     private bool _started;
 
     public CaptureFramePacer(double framesPerSecond)
+        : this(framesPerSecond, DefaultMaxCatchUp)
+    {
+    }
+
+    public CaptureFramePacer(double framesPerSecond, TimeSpan maxCatchUp)
     {
         if (framesPerSecond <= 0 || double.IsNaN(framesPerSecond) || double.IsInfinity(framesPerSecond))
         {
             throw new ArgumentOutOfRangeException(nameof(framesPerSecond));
+        }
+
+        if (maxCatchUp < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxCatchUp));
         }
 
         _period = TimeSpan.FromSeconds(1.0 / framesPerSecond);
@@ -25,7 +40,17 @@ public sealed class CaptureFramePacer
         {
             throw new ArgumentOutOfRangeException(nameof(framesPerSecond));
         }
+
+        MaxCatchUpFrames = (int)Math.Min(int.MaxValue, Math.Round(maxCatchUp.TotalSeconds * framesPerSecond));
     }
+
+    public int MaxCatchUpFrames { get; }
+
+    /// <summary>Missed slots to fill before the slot just claimed.</summary>
+    public int CatchUpFrames { get; private set; }
+
+    /// <summary>Missed slots beyond the cap, given up when the slot was just claimed.</summary>
+    public long SkippedFrames { get; private set; }
 
     /// <summary>
     /// Zero means emit now and the next slot was scheduled.
@@ -46,13 +71,20 @@ public sealed class CaptureFramePacer
 
         if (now >= _next)
         {
-            var scheduled = _next + _period;
-            _next = scheduled > now ? scheduled : now + _period;
+            var missed = (now - _next).Ticks / _period.Ticks;
+            CatchUpFrames = (int)Math.Min(missed, MaxCatchUpFrames);
+            SkippedFrames = missed - CatchUpFrames;
+            _next += TimeSpan.FromTicks((missed + 1) * _period.Ticks);
             return TimeSpan.Zero;
         }
 
         return _next - now;
     }
 
-    public void Reset() => _started = false;
+    public void Reset()
+    {
+        _started = false;
+        CatchUpFrames = 0;
+        SkippedFrames = 0;
+    }
 }

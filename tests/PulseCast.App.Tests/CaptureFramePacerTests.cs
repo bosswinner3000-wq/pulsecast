@@ -25,16 +25,50 @@ public class CaptureFramePacerTests
     }
 
     [Fact]
-    public void LateCaller_EmitsOnce_ThenWaitsFullPeriod()
+    public void LateCaller_FillsMissedSlots_AndStaysOnGrid()
+    {
+        var pacer = new CaptureFramePacer(10);
+        Assert.Equal(TimeSpan.Zero, pacer.DelayUntilEmit(TimeSpan.Zero));
+        Assert.Equal(TimeSpan.Zero, pacer.DelayUntilEmit(TimeSpan.FromMilliseconds(110)));
+        Assert.Equal(0, pacer.CatchUpFrames);
+
+        Assert.Equal(TimeSpan.Zero, pacer.DelayUntilEmit(TimeSpan.FromMilliseconds(520)));
+        Assert.Equal(3, pacer.CatchUpFrames); // 200, 300, 400
+        Assert.Equal(0, pacer.SkippedFrames);
+        Assert.Equal(TimeSpan.FromMilliseconds(80), pacer.DelayUntilEmit(TimeSpan.FromMilliseconds(520)));
+    }
+
+    [Fact]
+    public void SlowCaller_KeepsTimelineOnWallClock()
     {
         var pacer = new CaptureFramePacer(30);
-        Assert.Equal(TimeSpan.Zero, pacer.DelayUntilEmit(TimeSpan.Zero));
-        Assert.Equal(TimeSpan.Zero, pacer.DelayUntilEmit(TimeSpan.FromMilliseconds(34)));
+        long emitted = 0;
+        for (var ms = 0; ms <= 30_000; ms += 45)
+        {
+            if (pacer.DelayUntilEmit(TimeSpan.FromMilliseconds(ms)) == TimeSpan.Zero)
+            {
+                emitted += 1 + pacer.CatchUpFrames;
+                Assert.Equal(0, pacer.SkippedFrames);
+            }
+        }
 
-        Assert.Equal(TimeSpan.Zero, pacer.DelayUntilEmit(TimeSpan.FromMilliseconds(200)));
-        var wait = pacer.DelayUntilEmit(TimeSpan.FromMilliseconds(200));
+        Assert.InRange(emitted, 898, 901);
+    }
 
-        Assert.InRange(wait.TotalMilliseconds, 30, 36);
+    [Fact]
+    public void LongStall_CapsCatchUp_AndSkipsTheRest()
+    {
+        var pacer = new CaptureFramePacer(10);
+        pacer.DelayUntilEmit(TimeSpan.Zero);
+
+        Assert.Equal(TimeSpan.Zero, pacer.DelayUntilEmit(TimeSpan.FromSeconds(5)));
+        Assert.Equal(10, pacer.CatchUpFrames);
+        Assert.Equal(39, pacer.SkippedFrames);
+        Assert.Equal(TimeSpan.FromMilliseconds(100), pacer.DelayUntilEmit(TimeSpan.FromSeconds(5)));
+
+        pacer.Reset();
+        Assert.Equal(TimeSpan.Zero, pacer.DelayUntilEmit(TimeSpan.FromSeconds(60)));
+        Assert.Equal(0, pacer.CatchUpFrames);
     }
 
     [Fact]

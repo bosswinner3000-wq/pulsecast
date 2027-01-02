@@ -111,7 +111,8 @@ public class FrameProcessingTests
         bridge.BeginAccept();
         source.Offer(new FakeFrame(1));
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
-        for (var i = 0; i < 4; i++)
+        // Catch-up repeats add output frames, so keep reading until four were composed.
+        for (var i = 0; i < 4 || (i < 40 && bridge.Compositor.Telemetry.ComposeSamples < 4); i++)
         {
             await ReadAsync(client);
         }
