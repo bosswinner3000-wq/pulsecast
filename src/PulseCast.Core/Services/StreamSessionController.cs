@@ -80,6 +80,12 @@ internal sealed class StreamSessionController
 
     public bool StartRequested { get; private set; }
 
+    /// <summary>Whether Go live is currently offered.</summary>
+    public bool CanStart { get; private set; } = true;
+
+    /// <summary>Whether Stop is currently offered.</summary>
+    public bool CanStop { get; private set; }
+
     /// <summary>Changes on every accepted start or stop, so older work can tell it was superseded.</summary>
     public int Generation { get; private set; }
 
@@ -93,6 +99,13 @@ internal sealed class StreamSessionController
     public bool IsBusy => StartRequested || IsActive || _service.Lanes.AnyBusy;
 
     public SessionReadiness CheckReadiness(StreamConfig config, bool hasCaptureSource)
+    {
+        var readiness = EvaluateReadiness(config, hasCaptureSource);
+        CanStart = readiness.CanStart;
+        return readiness;
+    }
+
+    private SessionReadiness EvaluateReadiness(StreamConfig config, bool hasCaptureSource)
     {
         if (!StreamConfigValidator.TryValidate(config, out var problem))
         {
@@ -123,7 +136,7 @@ internal sealed class StreamSessionController
         if (!StreamConfigValidator.TryValidate(config, out var problem))
         {
             _view.ShowStatusText(problem);
-            _view.SetStartEnabled(false);
+            SetCanStart(false);
             return;
         }
 
@@ -158,8 +171,8 @@ internal sealed class StreamSessionController
         StartRequested = true;
         var generation = ++Generation;
         _view.SetEditingEnabled(false);
-        _view.SetStartEnabled(false);
-        _view.SetStopEnabled(true);
+        SetCanStart(false);
+        SetCanStop(true);
         _view.ShowStatusText("Starting…");
         _view.ActivityText = "Launch requested (arguments redacted).";
         string? keyNotice = null;
@@ -188,7 +201,7 @@ internal sealed class StreamSessionController
             _view.ShowStatusText(DiagnosticRedactor.RedactException(ex, config.StreamKey, config.AlsoStreamKey));
             _view.ActivityText = "Start failed.";
             _view.SetEditingEnabled(true);
-            _view.SetStopEnabled(false);
+            SetCanStop(false);
             _view.RefreshReadiness();
         }
         finally
@@ -220,7 +233,7 @@ internal sealed class StreamSessionController
     private async Task StopCoreAsync()
     {
         var generation = ++Generation;
-        _view.SetStopEnabled(false);
+        SetCanStop(false);
         _view.ShowStatusText("Stopping…");
 
         try
@@ -238,6 +251,7 @@ internal sealed class StreamSessionController
         _view.ShowStatus(DescribeStatus(StreamStatus.Stopped, _view.CurrentStreamKey));
     }
 
+    /// <summary>Describes a status and records whether Stop is offered.</summary>
     public SessionStatusView DescribeStatus(StreamStatus status, string? streamKey)
     {
         var failure = DiagnosticRedactor.Redact(_service.LastFailure, streamKey, _view.CurrentAlsoStreamKey);
@@ -291,6 +305,7 @@ internal sealed class StreamSessionController
             health = new HealthView(DescribeWarning(warning), true, true);
         }
 
+        CanStop = stopEnabled;
         return new SessionStatusView(status, text, badge, !busy, stopEnabled, health, activity);
     }
 
@@ -347,6 +362,18 @@ internal sealed class StreamSessionController
             + (string.IsNullOrWhiteSpace(_service.LastCaptureBridgeSummary)
                 ? string.Empty
                 : " " + _service.LastCaptureBridgeSummary);
+    }
+
+    private void SetCanStart(bool enabled)
+    {
+        CanStart = enabled;
+        _view.SetStartEnabled(enabled);
+    }
+
+    private void SetCanStop(bool enabled)
+    {
+        CanStop = enabled;
+        _view.SetStopEnabled(enabled);
     }
 
     private static string DescribeWarning(StreamHealthWarning warning) =>
