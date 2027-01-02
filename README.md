@@ -23,6 +23,10 @@ The former GitLab project and older GitHub mirrors are historical; do not treat 
 - **OBS complaints mapping:** [`docs/OBS-Complaints-Mapped-to-PulseCast.pdf`](docs/OBS-Complaints-Mapped-to-PulseCast.pdf) — the eight OBS pain points driving the roadmap
 - **Live progress and architecture:** [`docs/PROGRESS.md`](docs/PROGRESS.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
+## Installer
+
+`scripts/Build-Installer.ps1` builds an unsigned Windows installer with Velopack, and the manual `PulseCast Installer` workflow does the same in CI. It bundles .NET but not FFmpeg yet. See `docs/MILESTONE-6.1.md`.
+
 ## MVP Goals
 - RTMP/RTMPS streaming
 - Hardware encoding (NVENC/QSV/AMF)

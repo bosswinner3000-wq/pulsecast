@@ -7,6 +7,8 @@ internal static class Program
     [STAThread]
     static void Main()
     {
+        // Handles installer hooks and exits during install/uninstall, so it must run first.
+        Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
         ApplicationConfiguration.Initialize();
         if (!Services.AppDataPaths.Initialize())
         {

@@ -24,6 +24,7 @@ Milestone 5.5 polishes first-run, session copy, and the Remote/phone pages. Stre
 CurrentUser ciphertext beside the preferences file.
 `AppDataPaths` keeps both beside the executable unless `pulsecast.installed` is present there;
 installed builds use `%LOCALAPPDATA%\PulseCast\data`, created once with a copy of any earlier files.
+The Velopack installer (`scripts/Build-Installer.ps1`) ships that marker and installs to `%LOCALAPPDATA%\PulseCastApp`.
 Remote Go live, Stop, and Save replay start on the UI thread; the router then waits briefly off
 that thread and reports the outcome, or 202 while the command is still running.
 Live camera capture (PR #22, in progress) opens Windows Media Foundation BGRA frames through an

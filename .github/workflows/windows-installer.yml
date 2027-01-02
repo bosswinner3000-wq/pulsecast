@@ -1,0 +1,45 @@
+name: PulseCast Installer
+
+# Builds and smoke-tests an unsigned installer. It never creates a GitHub release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (blank uses the project version)"
+        required: false
+        type: string
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/windows-installer.yml
+      - scripts/Build-Installer.ps1
+      - scripts/Test-Installer.ps1
+      - src/PulseCast.App/Program.cs
+      - src/PulseCast.App/PulseCast.App.csproj
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build installer
+        shell: pwsh
+        env:
+          INSTALLER_VERSION: ${{ inputs.version }}
+        run: ./scripts/Build-Installer.ps1 -Version $env:INSTALLER_VERSION
+      - name: Test install, launch, and uninstall
+        shell: pwsh
+        run: ./scripts/Test-Installer.ps1 -Setup artifacts/installer/releases/PulseCastApp-win-Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PulseCast-installer-win-x64
+          path: artifacts/installer/releases
+          if-no-files-found: error
