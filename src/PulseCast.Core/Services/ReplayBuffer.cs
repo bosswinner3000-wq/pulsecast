@@ -4,7 +4,7 @@ namespace PulseCast.App.Services;
 /// Milestone 5.3 replay buffer — off until enabled. Circular window of recent output seconds
 /// storing JPEG frames under a hard memory cap. Save muxes a playable MP4 through FFmpeg.
 /// </summary>
-public sealed class ReplayBuffer : IDisposable
+public sealed partial class ReplayBuffer : IDisposable
 {
     public const bool IsEnabledByDefault = false;
     public const int DefaultSeconds = 30;
@@ -31,7 +31,7 @@ public sealed class ReplayBuffer : IDisposable
     };
 
     private readonly object _gate = new();
-    private readonly Queue<ReplayJpegFrame> _chunks = new();
+    private readonly List<ReplayJpegFrame> _chunks = new();
     private readonly IReplayMp4Muxer _defaultMuxer = new FfmpegReplayMp4Muxer();
     private double _bufferedSeconds;
     private int _bufferedBytes;
@@ -93,6 +93,11 @@ public sealed class ReplayBuffer : IDisposable
         {
             Seconds = ClampSeconds(seconds);
             IsEnabled = true;
+            if (_hasTimedFrames && _chunks.Count > 0 && _chunks[^1].Duration.TotalSeconds > Seconds)
+            {
+                SetTailDurationUnlocked(_chunks[^1].Duration);
+            }
+
             TrimUnlocked();
         }
     }
@@ -161,15 +166,8 @@ public sealed class ReplayBuffer : IDisposable
                 return;
             }
 
-            if (jpeg.Length > MaxBufferedBytes)
-            {
-                return;
-            }
-
-            _chunks.Enqueue(new ReplayJpegFrame(jpeg, duration, width, height));
-            _bufferedBytes += jpeg.Length;
-            _bufferedSeconds += duration.TotalSeconds;
-            TrimUnlocked();
+            _tailOpen = false;
+            AppendUnlocked(new ReplayJpegFrame(jpeg, duration, width, height));
         }
     }
 
@@ -209,8 +207,13 @@ public sealed class ReplayBuffer : IDisposable
         }
 
         ReplayJpegFrame[] snapshot;
+        int epoch;
+        var timed = false;
+        double frameRate;
         lock (_gate)
         {
+            WaitForPendingEncodesUnlocked(SaveDrainTimeout);
+            ExtendTailUnlocked(Now());
             if (_chunks.Count == 0 || _bufferedSeconds <= 0)
             {
                 error = "Replay buffer is empty — wait for content before saving.";
@@ -218,6 +221,14 @@ public sealed class ReplayBuffer : IDisposable
             }
 
             snapshot = _chunks.ToArray();
+            epoch = _epoch;
+            timed = _hasTimedFrames;
+            frameRate = _timedFrameRate;
+        }
+
+        if (timed)
+        {
+            snapshot = ResampleToConstantRate(snapshot, frameRate);
         }
 
         if (!TryResolveSavePath(requestedPath, out var resolved, out error))
@@ -255,10 +266,20 @@ public sealed class ReplayBuffer : IDisposable
 
         lock (_gate)
         {
-            _lastSavedPath = resolved;
+            if (epoch == _epoch)
+            {
+                _lastSavedPath = resolved;
+                path = resolved;
+            }
         }
 
-        path = resolved;
+        if (path is null)
+        {
+            TryDelete(resolved);
+            error = "The replay was cleared while saving, so nothing was saved.";
+            return false;
+        }
+
         error = null;
         return true;
     }
@@ -280,6 +301,10 @@ public sealed class ReplayBuffer : IDisposable
             IsEnabled = false;
             _epoch++;
             ClearUnlocked();
+            if (!_encoding)
+            {
+                ReleaseEncoderUnlocked();
+            }
         }
     }
 
@@ -393,14 +418,31 @@ public sealed class ReplayBuffer : IDisposable
     private void TrimUnlocked()
     {
         var maxSeconds = Seconds;
-        while (_chunks.Count > 0
+        var drop = 0;
+        while (drop < _chunks.Count
                && (_bufferedSeconds > maxSeconds + 1e-9 || _bufferedBytes > MaxBufferedBytes))
         {
-            var oldest = _chunks.Dequeue();
+            var excess = _bufferedSeconds - maxSeconds;
+            if (_hasTimedFrames && _bufferedBytes <= MaxBufferedBytes
+                && _chunks[drop].Duration.TotalSeconds - excess >= 0.001)
+            {
+                // A timed frame can span seconds, so keep the part still inside the window.
+                var kept = _chunks[drop];
+                _chunks[drop] = kept with { Duration = TimeSpan.FromSeconds(kept.Duration.TotalSeconds - excess) };
+                _bufferedSeconds += _chunks[drop].Duration.TotalSeconds - kept.Duration.TotalSeconds;
+                break;
+            }
+
+            var oldest = _chunks[drop++];
             _bufferedBytes -= oldest.Jpeg.Length;
             _bufferedSeconds -= oldest.Duration.TotalSeconds;
             if (_bufferedBytes < 0) _bufferedBytes = 0;
             if (_bufferedSeconds < 0) _bufferedSeconds = 0;
+        }
+
+        if (drop > 0)
+        {
+            _chunks.RemoveRange(0, drop);
         }
     }
 
@@ -409,6 +451,7 @@ public sealed class ReplayBuffer : IDisposable
         _chunks.Clear();
         _bufferedSeconds = 0;
         _bufferedBytes = 0;
+        ClearPendingUnlocked();
     }
 
     private static void TryDelete(string path)
