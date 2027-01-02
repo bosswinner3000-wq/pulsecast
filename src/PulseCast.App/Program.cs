@@ -8,6 +8,7 @@ internal static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
+        Services.AppDataPaths.Initialize();
         Application.Run(new MainForm());
     }
 }

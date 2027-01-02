@@ -11,24 +11,31 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **5.5 stabilization follow-up (PR #20)** | **Merged** (`7b72347ed0a0719318580d0f971b3f3d1953792a`) |
 | **Agent safety rules and planning docs (PR #21)** | **Merged** (`4aa9694a7be0566d974721d87044598af4f233c6`) |
 | **5.5 leftover saved-key and remote fixes (PR #23)** | **Merged** (`e8896b5de16cecc165ffd89460c126f3acc9c41a`) |
-| **Live camera capture (PR #22)** | **In progress on `feat/live-camera-capture`** |
-| Phase 6 | Not started |
+| **Live camera capture (PR #22)** | **Merged** (`710ff5d862ddbfa226eca6e2c1210aa999b32570`) |
+| **6.1 phase 1: user data location** | **In progress on `cursor/m61-app-data-paths-c975`** |
+
+## Milestone 6.1
+
+Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. No installer writes the marker until phase 2.
+
+### Exact next step
+- With Colin's approval, 6.1 phase 2 (installer), after choosing the installer tool and update host.
 
 ## Live camera capture (PR #22)
 
-Windows Media Foundation BGRA source-reader capture is on `feat/live-camera-capture` for [PR #22](https://github.com/bosswinner3000-wq/pulsecast/pull/22). Simulated capture remains the CI backend (`PULSECAST_CAMERA_BACKEND=sim`). Live webcam tests still run only when `PULSECAST_LIVE_CAMERA_TEST=1`.
+Windows Media Foundation BGRA source-reader capture is merged from [PR #22](https://github.com/bosswinner3000-wq/pulsecast/pull/22). Simulated capture remains the CI backend (`PULSECAST_CAMERA_BACKEND=sim`). Live webcam tests still run only when `PULSECAST_LIVE_CAMERA_TEST=1`.
 
 This head hardens camera close/reopen, keeps intentional stops from looking like disconnects, releases each `MFEnumDeviceSources` activate pointer, and applies the still-valid PR #22 review fixes (exact mode identity, probe HRESULT honesty, empty-mode refresh, teardown tracking, first-frame inspector refresh).
 
 PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a background worker and cached per device, cameras in use are never probed, device IDs are always MF symbolic links (a failed listing keeps the last MF list), privacy off releases the camera, unplug HRESULTs are mapped, `MFStartup`/`MFShutdown` are paired, camera frame buffers are reused, and a timed-out Flush defers reader release.
 
-### Exact next step
+### Next hardware step
 - Colin-approved Dell live camera test (`PULSECAST_LIVE_CAMERA_TEST=1` and a real UI camera check), then the batched hardware pass.
 
 ### Not claimed
 - Live webcam / capture-card frames on the Dell — **NOT RUN**
 - Hardware / on-screen / DPI soak — deferred to the batched hardware pass
-- Phase 6, payments, pricing
+- Payments, pricing
 
 ## Leftover saved-key and remote fixes
 
