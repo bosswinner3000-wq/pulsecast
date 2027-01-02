@@ -131,7 +131,7 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
                 Marshal.StructureToPtr(desired, formatPtr, false);
                 hr = client.Initialize(
                     AudClntShareMode.Shared,
-                    streamFlags,
+                    (AudClntStreamFlags)PreferredStreamFlags(_loopback, mix.nChannels),
                     10_000_000, // 1s buffer
                     0,
                     formatPtr,
@@ -182,6 +182,8 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
                 var sourceRate = useMix ? (int)mix.nSamplesPerSec : AudioFormatConverter.TargetSampleRate;
                 var sourceChannels = useMix ? (int)mix.nChannels : AudioFormatConverter.TargetChannels;
                 var sourceBits = useMix ? (int)mix.wBitsPerSample : 16;
+                var downmix = DownmixFor(
+                    _loopback, sourceChannels, mix.wFormatTag == 0xFFFE && mix.cbSize >= 22 ? mix.dwChannelMask : 0);
 
                 void EmitExcluding(byte[] pcm)
                 {
@@ -286,12 +288,12 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
 
                             if (sourceBits == 16)
                             {
-                                stereo = AudioFormatConverter.ToS16InterleavedStereo(raw, sourceChannels, 16);
+                                stereo = downmix?.FromS16(raw) ?? AudioFormatConverter.ToS16InterleavedStereo(raw, sourceChannels, 16);
                             }
                             else if (sourceBits == 32)
                             {
                                 // Treat as IEEE float mix format (common WASAPI mix).
-                                stereo = Float32ToS16Stereo(raw, sourceChannels);
+                                stereo = downmix?.FromFloat32(raw) ?? Float32ToS16Stereo(raw, sourceChannels);
                             }
                             else
                             {
@@ -369,6 +371,18 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
             DeviceLost?.Invoke();
         }
     }
+
+    /// <summary>For a surround output, Windows is asked to downmix. The mix format stays the fallback.</summary>
+    internal static int PreferredStreamFlags(bool loopback, int mixChannels)
+    {
+        if (!loopback) return (int)AudClntStreamFlags.None;
+        var flags = (int)AudClntStreamFlags.Loopback;
+        return mixChannels > 2 ? flags | AutoConvertPcm | SrcDefaultQuality : flags;
+    }
+
+    /// <summary>Multichannel inputs are often separate microphones, so only outputs are downmixed.</summary>
+    internal static SurroundDownmix? DownmixFor(bool loopback, int channels, uint channelMask)
+        => loopback && channels > 2 ? new SurroundDownmix(channels, channelMask) : null;
 
     private static byte[] Float32ToS16Stereo(ReadOnlySpan<byte> source, int channels)
     {

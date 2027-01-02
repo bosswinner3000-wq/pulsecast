@@ -309,6 +309,11 @@ internal sealed partial class StreamSessionController
         }
 
         _view.ShowStatus(DescribeStatus(_service.Status, config.StreamKey));
+        if (IsActive && (previewed ?? _service.ActiveCapture)?.MissingAudioNotice is { } audioNotice)
+        {
+            keyNotice = keyNotice is null ? audioNotice : keyNotice + " " + audioNotice;
+        }
+
         _view.ActivityText = PreferencesSession.KeepKeyNoticeVisible(keyNotice, _view.ActivityText);
     }
 
