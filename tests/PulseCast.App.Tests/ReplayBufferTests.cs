@@ -179,18 +179,15 @@ public class ReplayBufferTests
         Assert.DoesNotContain("Media Feature Pack", FfmpegReplayMp4Muxer.DescribeFailure("disk full"));
     }
 
-    [Theory]
-    [InlineData(16, 16)]
-    [InlineData(321, 181)]
-    public async Task FfmpegMuxer_RealH264Mf_WritesMp4(int width, int height)
-    {
-        // Runs only where a real FFmpeg with a working h264_mf is installed.
-        if (!FfmpegLocator.TryResolve(null, out var ffmpeg) ||
-            !await new FfmpegProbe().TryRuntimeEncodeAsync(ffmpeg, "h264_mf"))
-        {
-            return;
-        }
+    [RealH264MfFact]
+    public void FfmpegMuxer_RealH264Mf_WritesMp4ForTinyFrames() => AssertRealMux(16, 16);
 
+    [RealH264MfFact]
+    public void FfmpegMuxer_RealH264Mf_WritesMp4ForOddFrames() => AssertRealMux(321, 181);
+
+    private static void AssertRealMux(int width, int height)
+    {
+        var ffmpeg = RealH264MfFactAttribute.FfmpegPath;
         var jpeg = ReplayJpeg.EncodeBgra(ReplayJpeg.SolidBgra(width, height, 32, 64, 96), width, height);
         var frames = Enumerable.Repeat(new ReplayJpegFrame(jpeg, TimeSpan.FromMilliseconds(33), width, height), 10).ToList();
         var output = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".mp4");
