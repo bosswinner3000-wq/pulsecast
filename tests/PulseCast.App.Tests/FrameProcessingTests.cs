@@ -88,6 +88,40 @@ public class FrameProcessingTests
     }
 
     [Fact]
+    public async Task Pump_SlowProcessing_DoesNotAddIdlePeriod()
+    {
+        await using var session = new CaptureSession(null, null, null);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var gaps = new List<double>();
+        double? finished = null;
+        DeferredFrameReadback<FakeFrame>? source = null;
+        source = Source(session.VideoQueue, session.Privacy, session.Copies, () =>
+        {
+            if (finished is { } end)
+            {
+                gaps.Add(clock.Elapsed.TotalMilliseconds - end);
+            }
+
+            Thread.Sleep(450); // Longer than the 400 ms output period.
+            finished = clock.Elapsed.TotalMilliseconds;
+            source!.Offer(new FakeFrame(2));
+        });
+
+        await using var bridge = new CapturePipeBridge(session, W, H, frameRate: 2.5);
+        bridge.BeginAccept();
+        source.Offer(new FakeFrame(1));
+        using var client = PipeTestIo.Connect(bridge.VideoPipePath);
+        for (var i = 0; i < 4; i++)
+        {
+            await ReadAsync(client);
+        }
+
+        source.Dispose(); // Waits for any in-flight read, so gaps is safe to inspect.
+        Assert.True(gaps.Count >= 3);
+        Assert.True(gaps.Min() < 300, $"Pump idled {gaps.Min():F0} ms after a slow frame.");
+    }
+
+    [Fact]
     public async Task Pump_PrivacyOffDuringCompose_DoesNotWriteFrame()
     {
         await using var session = new CaptureSession(null, null, null);

@@ -341,9 +341,10 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 continue;
             }
 
-            // Wait for the output slot first, then read back and compose only the newest frame.
+            // Claim the output slot first, so processing time counts toward its period,
+            // then read back and compose only the newest frame.
             // Frames that arrive while waiting stay held for that slot.
-            var wait = _pacer.TimeUntilDue(clock.Elapsed);
+            var wait = _pacer.DelayUntilEmit(clock.Elapsed);
             if (wait > TimeSpan.Zero)
             {
                 var slice = wait > TimeSpan.FromMilliseconds(15) ? TimeSpan.FromMilliseconds(15) : wait;
@@ -385,6 +386,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
             if (latest is null)
             {
+                // Nothing to send yet; give the slot back so the first frame is not delayed.
+                _pacer.Reset();
                 await Task.Delay(2, token).ConfigureAwait(false);
                 continue;
             }
@@ -396,8 +399,6 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 _pacer.Reset();
                 continue;
             }
-
-            _pacer.DelayUntilEmit(clock.Elapsed);
 
             try
             {
