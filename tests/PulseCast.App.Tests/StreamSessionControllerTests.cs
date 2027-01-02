@@ -324,6 +324,8 @@ public class StreamSessionControllerTests : IAsyncLifetime
             probe.Release.TrySetResult();
             await session.StopInFlight;
             await start;
+            Assert.False(session.IsBusy);
+            Assert.Equal(1, _view.Refreshes);
 
             Assert.Equal(0, launches);
             Assert.Equal(StreamStatus.Stopped, service.Status);
@@ -334,6 +336,63 @@ public class StreamSessionControllerTests : IAsyncLifetime
         {
             probe.Release.TrySetResult();
             await MockHardwareHarness.DisposeQuietly(service);
+        }
+    }
+
+    [Theory(Timeout = 20000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Start_IsRefused_UntilStopFinishesOnTheUiThread(bool privacy)
+    {
+        await _session.StartAsync(Config(), null, default);
+        var ui = new HeldContext();
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(ui);
+        try
+        {
+            if (privacy) _session.TurnPrivacyOff();
+            else _ = _session.StopAsync();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        // The service has stopped, but the controller has not finished stopping on the UI thread.
+        await ui.Posted.Task;
+        Assert.Equal(StreamStatus.Stopped, _service.Status);
+        Assert.True(_session.IsBusy);
+        var generation = _session.Generation;
+        await _session.StartAsync(Config(), null, default);
+        Assert.Same(_session.StopInFlight, _session.StopAsync());
+        Assert.Equal(generation, _session.Generation);
+        Assert.Equal(StreamStatus.Stopped, _service.Status);
+        Assert.Equal(privacy, _service.Preview.IsPrivacyCoverVisible);
+
+        ui.RunAll();
+        await _session.StopInFlight;
+        Assert.False(_session.IsBusy);
+        Assert.Equal(StreamStatus.Stopped, _view.Status!.Status);
+
+        await _session.StartAsync(Config(), null, default);
+        Assert.True(_session.IsActive);
+        Assert.Equal(StreamStatus.Running, _view.Status.Status);
+    }
+
+    private sealed class HeldContext : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _work = new();
+        public TaskCompletionSource Posted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            _work.Enqueue(() => d(state));
+            Posted.TrySetResult();
+        }
+
+        public void RunAll()
+        {
+            while (_work.TryDequeue(out var work)) work();
         }
     }
 
@@ -376,6 +435,7 @@ public class StreamSessionControllerTests : IAsyncLifetime
         public void SetStopEnabled(bool enabled) => StopEnabled = enabled;
         public void SetEditingEnabled(bool enabled) => EditingEnabled = enabled;
         public void ShowStatus(SessionStatusView view) => Status = view;
-        public void RefreshReadiness() { }
+        public int Refreshes { get; private set; }
+        public void RefreshReadiness() => Refreshes++;
     }
 }

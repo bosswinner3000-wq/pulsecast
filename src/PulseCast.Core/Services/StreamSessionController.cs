@@ -71,7 +71,7 @@ internal sealed class StreamSessionController
     private readonly IStreamSessionView _view;
     private readonly Func<bool> _captureSupported;
     private bool _privacyEnded;
-    private bool _privacyStopping;
+    private bool _stopping;
     private string? _privacyStopError;
     private bool _recordOnly;
 
@@ -98,8 +98,11 @@ internal sealed class StreamSessionController
 
     public bool IsActive => IsActiveStatus(_service.Status);
 
-    /// <summary>True while a start is pending or any lane is busy.</summary>
-    public bool IsBusy => StartRequested || IsActive || _service.Lanes.AnyBusy || _privacyStopping;
+    /// <summary>
+    /// True while a start is pending, any lane is busy, or a stop has not finished on the UI thread.
+    /// The service reports Stopped before that, so no new start may begin in between.
+    /// </summary>
+    public bool IsBusy => StartRequested || IsActive || _service.Lanes.AnyBusy || _stopping;
 
     public SessionReadiness CheckReadiness(StreamConfig config, bool hasCaptureSource)
     {
@@ -218,7 +221,12 @@ internal sealed class StreamSessionController
             StartRequested = false;
         }
 
-        if (generation != Generation) return;
+        if (generation != Generation)
+        {
+            // A stop that finished first could not refresh readiness while this start was pending.
+            if (!IsBusy) _view.RefreshReadiness();
+            return;
+        }
 
         if (!string.IsNullOrWhiteSpace(_service.LaunchArgumentsRedacted))
         {
@@ -232,7 +240,13 @@ internal sealed class StreamSessionController
         _view.ActivityText = PreferencesSession.KeepKeyNoticeVisible(keyNotice, _view.ActivityText);
     }
 
-    public Task StopAsync() => StopInFlight = StopCoreAsync();
+    /// <summary>Stops the session, or joins the stop already in progress.</summary>
+    public Task StopAsync()
+    {
+        if (_stopping) return StopInFlight;
+        _stopping = true;
+        return StopInFlight = StopCoreAsync();
+    }
 
     private async Task StopCoreAsync()
     {
@@ -246,6 +260,7 @@ internal sealed class StreamSessionController
         }
         catch (Exception ex)
         {
+            _stopping = false;
             if (generation != Generation) return;
             var error = DiagnosticRedactor.RedactException(
                 ex, _view.CurrentStreamKey, _view.CurrentAlsoStreamKey);
@@ -253,7 +268,7 @@ internal sealed class StreamSessionController
             _view.ShowStatusText(error);
         }
 
-        _privacyStopping = false;
+        _stopping = false;
         if (generation != Generation) return;
         _view.ShowStatus(DescribeStatus(StreamStatus.Stopped, _view.CurrentStreamKey));
     }
@@ -372,16 +387,11 @@ internal sealed class StreamSessionController
     {
         if (EndStreamOnPrivacyOff && IsBusy)
         {
-            var alreadyStopping = _privacyStopping;
             _privacyEnded = true;
-            _privacyStopping = true;
             _privacyStopError = null;
             _service.PrivacyOffForStop();
             var summary = _service.LastCaptureBridgeSummary;
-            if (!alreadyStopping)
-            {
-                _ = StopAsync();
-            }
+            _ = StopAsync();
 
             return "Privacy off — everything is hidden and replay is cleared."
                 + (string.IsNullOrWhiteSpace(summary) ? string.Empty : " " + summary);
