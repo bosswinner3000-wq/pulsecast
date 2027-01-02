@@ -1,0 +1,82 @@
+{
+  "build": "9.0.2-pulsecast1",
+  "components": [
+    {
+      "id": "ffmpeg",
+      "name": "FFmpeg",
+      "version": "9.0.2",
+      "license": "LGPL-3.0-or-later",
+      "homepage": "https://ffmpeg.org",
+      "notice": "ffmpeg.txt",
+      "file": "ffmpeg-9.0.2.tar.xz",
+      "url": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
+      "sha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e"
+    },
+    {
+      "id": "opus",
+      "name": "Opus",
+      "version": "1.6.1",
+      "license": "BSD-3-Clause",
+      "homepage": "https://opus-codec.org",
+      "notice": "opus.txt",
+      "file": "opus-1.6.1.tar.gz",
+      "url": "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz",
+      "sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"
+    },
+    {
+      "id": "openssl",
+      "name": "OpenSSL",
+      "version": "3.5.10",
+      "license": "Apache-2.0",
+      "homepage": "https://openssl-library.org",
+      "notice": "openssl.txt",
+      "file": "openssl-3.5.10.tar.gz",
+      "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+      "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+    },
+    {
+      "id": "srt",
+      "name": "SRT",
+      "version": "1.5.7",
+      "license": "MPL-2.0",
+      "homepage": "https://github.com/Haivision/srt",
+      "notice": "srt.txt",
+      "file": "srt-1.5.7.tar.gz",
+      "url": "https://github.com/Haivision/srt/archive/refs/tags/v1.5.7.tar.gz",
+      "sha256": "017cd1e437ef2073a4dd10ddf7b55e86bc3d6ebac0393d13bd22f6a57055d32b"
+    },
+    {
+      "id": "nv-codec-headers",
+      "name": "nv-codec-headers",
+      "version": "13.0.19.1",
+      "license": "MIT",
+      "homepage": "https://github.com/FFmpeg/nv-codec-headers",
+      "notice": "nv-codec-headers.txt",
+      "file": "nv-codec-headers-13.0.19.1.tar.gz",
+      "url": "https://github.com/FFmpeg/nv-codec-headers/releases/download/n13.0.19.1/nv-codec-headers-13.0.19.1.tar.gz",
+      "sha256": "eab9d02d461035a4baded23d4f2e2834e5b17934820b79cea45baaf0c85383eb"
+    },
+    {
+      "id": "libvpl",
+      "name": "Intel VPL dispatcher",
+      "version": "2.17.0",
+      "license": "MIT",
+      "homepage": "https://github.com/intel/libvpl",
+      "notice": "libvpl.txt",
+      "file": "libvpl-2.17.0.tar.gz",
+      "url": "https://github.com/intel/libvpl/archive/refs/tags/v2.17.0.tar.gz",
+      "sha256": "4de3e2faf1e8307fb282e4a43f443191810f6a6b0a484fffa7995ba1c814c6ec"
+    },
+    {
+      "id": "amf",
+      "name": "AMD AMF headers",
+      "version": "1.5.3",
+      "license": "MIT",
+      "homepage": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF",
+      "notice": "amf.txt",
+      "file": "AMF-headers-v1.5.3.tar.gz",
+      "url": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz",
+      "sha256": "0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be"
+    }
+  ]
+}
