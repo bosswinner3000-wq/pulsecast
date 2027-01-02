@@ -1,0 +1,666 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using PulseCast.App.Capture;
+using PulseCast.App.Capture.Wgc;
+using PulseCast.App.Models;
+using PulseCast.App.Services;
+using PulseCast.App.Validation;
+using PulseCast.Studio.Mvvm;
+
+namespace PulseCast.Studio.ViewModels;
+
+internal sealed record PickedSource(CaptureSourceSelection Selection, CaptureSourceChoice? Source);
+
+/// <summary>What the window supplies to the view model.</summary>
+internal sealed class SessionHost
+{
+    public required Action<Action> Post { get; init; }
+    public required Func<Task<PickedSource>> PickSource { get; init; }
+    public Func<bool> CaptureSupported { get; init; } = WgcCapability.IsSupported;
+}
+
+public sealed record QualityChoice(int Kbps, string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed partial class ShellViewModel : IStreamSessionView
+{
+    internal const string ScreenInput = "Your screen";
+    internal const string TestInput = "Test pattern";
+
+    private readonly StreamService _service;
+    private readonly SessionHost _host;
+    private readonly PreferencesSession _preferences = new();
+    private readonly StreamSessionController _session;
+    private readonly OutputSettings _settings;
+    private readonly SessionEvents _events;
+
+    private CaptureSourceChoice? _source;
+    private string? _sourceName;
+    private string _sourceLabel = "No screen chosen";
+    private bool _picking;
+    private bool _rememberKey;
+    private bool _rememberAlsoKey;
+    private string _bitrateText;
+    private bool _canStart;
+    private bool _canStop;
+    private bool _editing = true;
+    private bool _stopping;
+    private bool _hidden;
+    private bool _endedByHiding;
+    private bool _closed;
+    private string _statusCore = string.Empty;
+    private string? _notice;
+    private string _activity = string.Empty;
+    private string _badge = string.Empty;
+    private string _laneStatus = string.Empty;
+    private HealthView _health = HealthView.Clear;
+    private Task? _shutdown;
+
+    internal ShellViewModel(StreamService service, SessionHost host)
+    {
+        _service = service;
+        _host = host;
+        CreateShellCommands();
+        GoLive = RelayCommand.Async(ToggleSessionAsync, () => IsRunning ? _canStop && !_stopping : _canStart && !_stopping);
+        HideEverything = new RelayCommand(Hide, () => !_hidden);
+        PickScreen = RelayCommand.Async(PickScreenAsync, () => _editing && !_picking && UsesScreen);
+        LowerQuality = new RelayCommand(ApplyStepDown, () => _health.StepDownEnabled);
+
+        var loaded = _preferences.Load();
+        _settings = new OutputSettings(loaded.Preferences);
+        _bitrateText = _settings.BitrateKbps.ToString(CultureInfo.InvariantCulture);
+        _isAdvancedOpen = loaded.Preferences.AdvancedSettingsVisible;
+        _rememberKey = loaded.Preferences.SaveKeyForReuse;
+        _rememberAlsoKey = loaded.Preferences.SaveAlsoKeyForReuse;
+        var restored = _preferences.RestoreKeys(loaded);
+        _settings.StreamKey = restored.PrimaryKey ?? string.Empty;
+        _settings.AlsoStreamKey = restored.AlsoKey ?? string.Empty;
+        var restoredNotice = restored.Notice?.StartsWith("Loaded preferences", StringComparison.Ordinal) == true ? null : restored.Notice;
+        _notice = restoredNotice ?? loaded.Notice;
+
+        Layouts = [_service.Layouts.CurrentDisplayName];
+        Sources = _service.Layers.Layers.Select(l => l.DisplayName).Reverse().ToList();
+        EnsureQualityChoice();
+
+        _session = new StreamSessionController(_service, _preferences, this, host.CaptureSupported);
+        _events = new SessionEvents(_service, host.Post,
+            status => ApplyStatus(_session.DescribeStatus(status, StreamKey)), ApplyHealth, RefreshLanes);
+        RefreshReadiness();
+        RefreshLanes();
+    }
+
+    public RelayCommand GoLive { get; }
+    public RelayCommand HideEverything { get; }
+    public RelayCommand PickScreen { get; }
+    public RelayCommand LowerQuality { get; }
+
+    internal PreviewFrameSlot Preview => _service.Preview;
+    internal Task StopInFlight => _session.StopInFlight;
+
+    public IReadOnlyList<string> Layouts { get; }
+    public IReadOnlyList<string> Sources { get; }
+    public IReadOnlyList<string> Destinations => OutputDestination.All;
+    public IReadOnlyList<string> AlsoDestinations => DualOutput.AlsoSendToChoices;
+    public IReadOnlyList<string> Inputs { get; } = [ScreenInput, TestInput];
+    public IReadOnlyList<string> Encoders { get; private set; } = EncoderLabels.AllSelectable;
+    public ObservableCollection<QualityChoice> Qualities { get; } =
+    [
+        new(8000, "Highest (8 Mbps)"),
+        new(6000, "High (6 Mbps)"),
+        new(4500, "Medium (4.5 Mbps)"),
+        new(2500, "Low (2.5 Mbps)"),
+        new(1000, "Lowest (1 Mbps)")
+    ];
+
+    public IReadOnlyList<AudioEndpointChoice> Microphones { get; private set; } = [AudioEndpointChoices.DefaultMicrophone];
+    public IReadOnlyList<AudioEndpointChoice> Loopbacks { get; private set; } = [AudioEndpointChoices.DefaultLoopback];
+
+    // Output settings
+
+    public string Destination
+    {
+        get => _settings.Destination;
+        set
+        {
+            if (value is null || value == _settings.Destination) return;
+            _settings.ChangeDestination(value);
+            Edited(nameof(Destination), nameof(ServerUrl), nameof(SaveCopy), nameof(IsStreaming),
+                nameof(IsServerUrlVisible), nameof(KeyLabel), nameof(ProtocolNote), nameof(HasProtocolNote),
+                nameof(GoLiveLabel), nameof(Summary), nameof(PreviewMessage));
+        }
+    }
+
+    public string ServerUrl
+    {
+        get => _settings.ServerUrl;
+        set { if (value != _settings.ServerUrl) { _settings.ServerUrl = value; Edited(); } }
+    }
+
+    public string StreamKey
+    {
+        get => _settings.StreamKey;
+        set
+        {
+            if (value == _settings.StreamKey) return;
+            _settings.StreamKey = value;
+            var notice = _preferences.KeyEdited(StreamKeySlot.Primary, _rememberKey, value);
+            Edited();
+            ShowNotice(notice);
+        }
+    }
+
+    public bool RememberKey
+    {
+        get => _rememberKey;
+        set => ChangeReuse(StreamKeySlot.Primary, value);
+    }
+
+    public bool SaveCopy
+    {
+        get => _settings.SaveCopy;
+        set { if (value != _settings.SaveCopy) { _settings.SaveCopy = value; Edited(nameof(SaveCopy), nameof(Summary)); } }
+    }
+
+    public string RecordingPath
+    {
+        get => _settings.RecordingPath;
+        set { if (value != _settings.RecordingPath) { _settings.RecordingPath = value; Edited(nameof(RecordingPath), nameof(Summary)); } }
+    }
+
+    public QualityChoice? Quality
+    {
+        get => Qualities.FirstOrDefault(q => q.Kbps == _settings.BitrateKbps);
+        set { if (value is not null && value.Kbps != _settings.BitrateKbps) SetBitrate(value.Kbps); }
+    }
+
+    public string BitrateText
+    {
+        get => _bitrateText;
+        set
+        {
+            if (value == _bitrateText) return;
+            _bitrateText = value;
+            // An unreadable number fails validation instead of silently keeping the old one.
+            _settings.BitrateKbps = int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var kbps) ? kbps : 0;
+            if (StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is null) EnsureQualityChoice();
+            Edited(nameof(BitrateText), nameof(Quality));
+        }
+    }
+
+    public string Encoder
+    {
+        get => _settings.Encoder;
+        set { if (value is not null && value != _settings.Encoder) { _settings.Encoder = value; Edited(); } }
+    }
+
+    public string Input
+    {
+        get => UsesScreen ? ScreenInput : TestInput;
+        set
+        {
+            if (value is null || value == Input) return;
+            _settings.InputKind = value == TestInput ? CaptureInputKind.Synthetic : CaptureInputKind.WindowsCapture;
+            PickScreen.RaiseCanExecuteChanged();
+            Edited(nameof(Input), nameof(UsesScreen), nameof(PreviewMessage));
+        }
+    }
+
+    public AudioEndpointChoice Microphone
+    {
+        get => Microphones.FirstOrDefault(m => m.Id == _settings.MicrophoneId) ?? Microphones[0];
+        set { if (value is not null) { _settings.MicrophoneId = value.Id; Raise(); } }
+    }
+
+    public AudioEndpointChoice Loopback
+    {
+        get => Loopbacks.FirstOrDefault(m => m.Id == _settings.LoopbackId) ?? Loopbacks[0];
+        set { if (value is not null) { _settings.LoopbackId = value.Id; Raise(); } }
+    }
+
+    public bool TlsVerify
+    {
+        get => _settings.TlsVerify;
+        set { if (value != _settings.TlsVerify) { _settings.TlsVerify = value; Edited(); } }
+    }
+
+    public string TlsCaFilePath
+    {
+        get => _settings.TlsCaFilePath;
+        set { if (value != _settings.TlsCaFilePath) { _settings.TlsCaFilePath = value; Edited(); } }
+    }
+
+    public string AlsoSendTo
+    {
+        get => _settings.AlsoSendTo;
+        set
+        {
+            if (value is null || value == _settings.AlsoSendTo) return;
+            _settings.ChangeAlsoSendTo(value);
+            Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(AlsoKeyLabel), nameof(Summary));
+            RefreshLanes();
+        }
+    }
+
+    public string AlsoServerUrl
+    {
+        get => _settings.AlsoServerUrl;
+        set { if (value != _settings.AlsoServerUrl) { _settings.AlsoServerUrl = value; Edited(); } }
+    }
+
+    public string AlsoStreamKey
+    {
+        get => _settings.AlsoStreamKey;
+        set
+        {
+            if (value == _settings.AlsoStreamKey) return;
+            _settings.AlsoStreamKey = value;
+            var notice = _preferences.KeyEdited(StreamKeySlot.Also, _rememberAlsoKey, value);
+            Edited();
+            ShowNotice(notice);
+        }
+    }
+
+    public bool RememberAlsoKey
+    {
+        get => _rememberAlsoKey;
+        set => ChangeReuse(StreamKeySlot.Also, value);
+    }
+
+    private bool IsRecordOnly => OutputDestination.IsRecordOnly(Destination);
+    public bool IsStreaming => !IsRecordOnly;
+    public bool IsServerUrlVisible => IsStreaming && (IsAdvancedOpen || OutputSettingsRules.NeedsServerUrl(Destination));
+    public string KeyLabel => OutputSettingsRules.IsWhip(Destination) ? "WHIP token (optional)" : "Stream key";
+    public string AlsoKeyLabel => OutputSettingsRules.IsWhip(AlsoSendTo) ? "Second WHIP token (optional)" : "Second stream key";
+    public bool HasAlso => DualOutput.IsEnabled(AlsoSendTo);
+    public bool UsesScreen => _settings.InputKind == CaptureInputKind.WindowsCapture;
+    public bool HasProtocolNote => OutputSettingsRules.ShowsProtocolNote(Destination);
+    public string ProtocolNote => OutputDestination.NonRtmpReceiverHonesty;
+    public string AlsoNote => DualOutput.ReceiverProofHonesty;
+
+    public string Summary
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (OutputSettingsRules.RecordsLocally(Destination, SaveCopy))
+            {
+                parts.Add($"Recording file: {System.IO.Path.GetFileName(RecordingPath)}");
+            }
+
+            if (HasAlso) parts.Add($"Also sending a vertical version to {AlsoSendTo}.");
+            return string.Join("\n", parts);
+        }
+    }
+
+    // Session state
+
+    public bool IsEditing => _editing;
+    public bool IsRunning => !_editing;
+    public string GoLiveLabel => IsRunning
+        ? (IsRecordOnly ? "Stop recording" : "Stop streaming")
+        : (IsRecordOnly ? "Start recording" : "Go live");
+
+    public string Badge => _badge;
+    public bool HasBadge => _badge.Length > 0;
+    public string LaneStatus => _laneStatus;
+    public string SourceLabel => _sourceLabel;
+    public bool IsHidden => _hidden;
+    public bool IsStepDownVisible => _health.StepDownVisible;
+
+    public string PreviewMessage =>
+        _hidden ? "Everything is hidden"
+        : !UsesScreen ? "The test pattern has no preview"
+        : IsRunning ? "Waiting for video…"
+        : IsRecordOnly ? "Preview starts when you record"
+        : "Preview starts when you go live";
+
+    /// <summary>Looks up sound devices and encoders. Call once the window is shown.</summary>
+    internal async Task DiscoverDevicesAsync()
+    {
+        var (microphones, loopbacks) = await Task.Run(AudioEndpointChoices.List);
+        if (_closed) return;
+        Microphones = microphones;
+        Loopbacks = loopbacks;
+        RaiseAll(nameof(Microphones), nameof(Loopbacks), nameof(Microphone), nameof(Loopback));
+
+        var encoders = await OutputSettingsRules.DiscoverEncodersAsync(_service.FfmpegPath, _service.EncoderProbe);
+        if (_closed || encoders is not { Count: > 0 } || IsRunning) return;
+        var chosen = encoders[OutputSettingsRules.EncoderIndexAfterDiscovery(encoders, _settings.Encoder)];
+        _settings.Encoder = chosen;
+        Encoders = encoders;
+        Edited(nameof(Encoders), nameof(Encoder));
+    }
+
+    internal async Task PickScreenAsync()
+    {
+        if (_picking || IsRunning) return;
+        _picking = true;
+        PickScreen.RaiseCanExecuteChanged();
+        try
+        {
+            var picked = _host.CaptureSupported()
+                ? await _host.PickSource()
+                : new PickedSource(new CaptureSourceSelection(CaptureSelectionOutcome.Unsupported, null, null, null), null);
+            if (_closed) return;
+            var result = CapturePickResult.Describe(picked.Selection, picked.Source is not null);
+            if (result.Label is not null)
+            {
+                _source = result.Keep ? picked.Source : null;
+                _sourceName = result.Keep ? picked.Selection.DisplayName : null;
+                _sourceLabel = _source is null ? result.Label : _sourceName ?? "Your screen";
+                Raise(nameof(SourceLabel));
+            }
+
+            _notice = _source is not null || picked.Selection.Outcome == CaptureSelectionOutcome.Canceled ? null : result.Notice;
+            RefreshReadiness();
+        }
+        finally
+        {
+            _picking = false;
+            PickScreen.RaiseCanExecuteChanged();
+        }
+    }
+
+    internal async Task ToggleSessionAsync()
+    {
+        if (IsRunning)
+        {
+            await StopAsync();
+            return;
+        }
+
+        _notice = null;
+        _endedByHiding = false;
+        var generation = _session.Generation;
+        var start = _session.StartAsync(BuildConfig(), _source,
+            new StartSaveOptions(IsAdvancedOpen, _rememberKey, _rememberAlsoKey));
+        if (_session.Generation != generation)
+        {
+            SetHidden(false);
+        }
+
+        await start;
+        if (_closed) return;
+        if (!_session.IsBusy && _editing) RefreshReadiness();
+    }
+
+    private async Task StopAsync()
+    {
+        _stopping = true;
+        GoLive.RaiseCanExecuteChanged();
+        try
+        {
+            await _session.StopAsync();
+        }
+        finally
+        {
+            _stopping = false;
+            if (!_closed)
+            {
+                RefreshReadiness();
+                GoLive.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    private void Hide()
+    {
+        var wasRunning = IsRunning || _session.IsBusy;
+        SetHidden(true);
+        var before = _session.StopInFlight;
+        _session.TurnPrivacyOff();
+        if (!wasRunning)
+        {
+            _notice = "Everything is hidden.";
+            UpdateStatus();
+            return;
+        }
+
+        _endedByHiding = true;
+        // Approved default: hiding everything ends the stream, even if the controller did not stop it.
+        if (ReferenceEquals(before, _session.StopInFlight) && !_stopping)
+        {
+            _ = StopAsync();
+        }
+        else
+        {
+            _ = FinishHidingAsync(_session.StopInFlight);
+        }
+    }
+
+    private async Task FinishHidingAsync(Task stop)
+    {
+        _stopping = true;
+        GoLive.RaiseCanExecuteChanged();
+        try { await stop; }
+        finally
+        {
+            _stopping = false;
+            if (!_closed)
+            {
+                RefreshReadiness();
+                GoLive.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    internal void ApplyHealth(StreamHealthWarning? warning)
+    {
+        if (!IsRunning) return;
+        SetHealth(_session.DescribeHealth(warning));
+    }
+
+    private void ApplyStepDown()
+    {
+        var result = _session.ApplyStepDown(_settings.BitrateKbps);
+        SetBitrate(result.BitrateKbps);
+        SetHealth(result.Health with { Text = result.FooterText });
+    }
+
+    private void SetHealth(HealthView health)
+    {
+        _health = health;
+        Raise(nameof(IsStepDownVisible));
+        LowerQuality.RaiseCanExecuteChanged();
+        UpdateStatus();
+    }
+
+    private void SetHidden(bool hidden)
+    {
+        _hidden = hidden;
+        RaiseAll(nameof(IsHidden), nameof(PreviewMessage));
+        HideEverything.RaiseCanExecuteChanged();
+    }
+
+    internal Task ShutdownAsync()
+    {
+        if (_shutdown is not null) return _shutdown;
+        _closed = true;
+        _events.Dispose();
+        return _shutdown = SessionEvents.ShutdownAsync(_service, _session.StopInFlight);
+    }
+
+    private void SaveSettings()
+    {
+        if (IsRunning || StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is not null) return;
+        ShowNotice(PreferencesSession.TrySaveSettings(BuildConfig(), IsAdvancedOpen));
+    }
+
+    private StreamConfig BuildConfig() => _settings.BuildConfig(_source, _sourceName);
+
+    private void ChangeReuse(StreamKeySlot slot, bool value)
+    {
+        var also = slot == StreamKeySlot.Also;
+        if (value == (also ? _rememberAlsoKey : _rememberKey)) return;
+        var ok = _preferences.TryChangeReuse(slot, also ? _rememberKey : value, also ? value : _rememberAlsoKey,
+            also ? AlsoStreamKey : StreamKey, out var notice);
+        if (ok)
+        {
+            if (also) _rememberAlsoKey = value; else _rememberKey = value;
+        }
+
+        var name = also ? nameof(RememberAlsoKey) : nameof(RememberKey);
+        // A refused change must reach the checkbox after its own update finishes.
+        if (ok) Raise(name); else _host.Post(() => Raise(name));
+        _notice = notice;
+        RefreshReadiness();
+    }
+
+    private void SetBitrate(int kbps)
+    {
+        _settings.BitrateKbps = kbps;
+        _bitrateText = kbps.ToString(CultureInfo.InvariantCulture);
+        EnsureQualityChoice();
+        Edited(nameof(BitrateText), nameof(Quality));
+    }
+
+    private void EnsureQualityChoice()
+    {
+        var kbps = _settings.BitrateKbps;
+        if (Qualities.All(q => q.Kbps != kbps)) Qualities.Add(new QualityChoice(kbps, $"Custom ({kbps} kbps)"));
+    }
+
+    private void Edited([CallerMemberName] string? name = null) => Edited([name!]);
+
+    private void Edited(string first, string second, params string[] rest) => Edited([first, second, .. rest]);
+
+    private void Edited(string[] names)
+    {
+        RaiseAll(names);
+        if (_editing) _notice = null;
+        RefreshReadiness();
+    }
+
+    private void RaiseAll(params string[] names)
+    {
+        foreach (var name in names) Raise(name);
+    }
+
+    private void ShowNotice(string? notice)
+    {
+        if (notice is null) return;
+        _notice = notice;
+        UpdateStatus();
+    }
+
+    private void RefreshReadiness()
+    {
+        if (_closed || _session.IsBusy || _stopping) return;
+        var readiness = _session.CheckReadiness(BuildConfig(), _source is not null);
+        _canStart = readiness.CanStart;
+        _statusCore = readiness.StatusText;
+        GoLive.RaiseCanExecuteChanged();
+        UpdateStatus();
+    }
+
+    private void RefreshLanes()
+    {
+        var lanes = _session.DescribeLanes(AlsoSendTo);
+        _laneStatus = DiagnosticRedactor.Redact(lanes.AlsoText, StreamKey, AlsoStreamKey);
+        Raise(nameof(LaneStatus));
+        if (IsRunning) UpdateStatus();
+    }
+
+    private void ApplyStatus(SessionStatusView view)
+    {
+        if (_closed) return;
+        // A Stopped event queued by an earlier session must not unlock a newer start.
+        if (view.Status == StreamStatus.Stopped && _session.StartRequested && _session.IsActive) return;
+
+        _statusCore = view.StatusText;
+        _badge = view.Status switch
+        {
+            StreamStatus.Running => IsRecordOnly ? "REC" : "LIVE",
+            StreamStatus.Starting or StreamStatus.Reconnecting => view.BadgeText,
+            _ => string.Empty
+        };
+        RaiseAll(nameof(Badge), nameof(HasBadge));
+        SetEditing(view.EditingEnabled);
+        _canStop = view.StopEnabled;
+        if (view.Health is not null) SetHealth(view.Health);
+        if (view.Activity is not null) _notice = view.Activity;
+        RefreshLanes();
+        GoLive.RaiseCanExecuteChanged();
+        UpdateStatus();
+        if (view.EditingEnabled) RefreshReadiness();
+    }
+
+    private void SetEditing(bool enabled)
+    {
+        _editing = enabled;
+        if (!enabled) _canStart = false;
+        RaiseAll(nameof(IsEditing), nameof(IsRunning), nameof(GoLiveLabel), nameof(PreviewMessage));
+        GoLive.RaiseCanExecuteChanged();
+        PickScreen.RaiseCanExecuteChanged();
+    }
+
+    private void UpdateStatus()
+    {
+        var text = Plain(_statusCore);
+        if (_health.Text.Length > 0) text = _health.Text;
+        else if (IsRunning && HasAlso && _service.Lanes.Also is { Status: StreamStatus.Failed or StreamStatus.Reconnecting })
+            text = $"{text} {_laneStatus}";
+        if (_notice is not null) text = $"{_notice} {text}";
+        Status = DiagnosticRedactor.Redact(text, StreamKey, AlsoStreamKey);
+    }
+
+    private string Plain(string text)
+    {
+        var where = Destination is OutputDestination.Twitch or OutputDestination.YouTube ? Destination : "your server";
+        if (text == "Ready")
+        {
+            if (_endedByHiding) return IsRecordOnly ? "Recording ended. Everything is hidden." : "Stream ended. Everything is hidden.";
+            return IsRecordOnly ? "Ready to record to this PC." : $"Ready to go live on {where}.";
+        }
+
+        if (text.StartsWith("Running", StringComparison.Ordinal))
+        {
+            if (_hidden) return "Everything is hidden.";
+            return IsRecordOnly ? "Recording to this PC." : $"You are live on {where}.";
+        }
+
+        if (_service.Status == StreamStatus.Failed && !text.StartsWith("Failed", StringComparison.Ordinal)
+            && _canStart && _editing)
+        {
+            return "Could not continue: " + text;
+        }
+
+        return text switch
+        {
+            StreamSessionController.PickSourceMessage => "Choose a screen or window to share.",
+            "Stream Key is required." => "Enter your stream key to go live.",
+            "Also send to: Stream Key is required." => "Enter the second stream key in Settings under Advanced.",
+            "Stopped" => _endedByHiding ? "Everything is hidden." : IsRecordOnly ? "Recording ended." : "Stream ended.",
+            _ when text == WgcCapability.Describe() && !_host.CaptureSupported() => "Screen capture is not available on this PC.",
+            _ => text
+        };
+    }
+
+    string IStreamSessionView.ActivityText
+    {
+        get => _activity;
+        set
+        {
+            _activity = value;
+            // Launch details stay out of the status line; key and save problems do not.
+            var cut = value.IndexOf("Launch args:", StringComparison.Ordinal);
+            var notice = (cut >= 0 ? value[..cut] : value).Trim();
+            if (notice.Length > 0 && !notice.StartsWith("Launch requested", StringComparison.Ordinal) && notice != "Start failed.")
+            {
+                ShowNotice(notice);
+            }
+        }
+    }
+
+    string IStreamSessionView.CurrentStreamKey => StreamKey;
+    string IStreamSessionView.CurrentAlsoStreamKey => AlsoStreamKey;
+    void IStreamSessionView.ShowStatusText(string text) { _statusCore = text; UpdateStatus(); }
+    void IStreamSessionView.SetStartEnabled(bool enabled) { _canStart = enabled; GoLive.RaiseCanExecuteChanged(); }
+    void IStreamSessionView.SetStopEnabled(bool enabled) { _canStop = enabled; GoLive.RaiseCanExecuteChanged(); }
+    void IStreamSessionView.SetEditingEnabled(bool enabled) => SetEditing(enabled);
+    void IStreamSessionView.ShowStatus(SessionStatusView view) => ApplyStatus(view);
+    void IStreamSessionView.RefreshReadiness() => RefreshReadiness();
+}

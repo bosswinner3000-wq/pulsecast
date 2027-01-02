@@ -33,6 +33,7 @@ internal sealed class PreferencesSession
     internal const string ReuseSaveFailedNotice = "Could not save the Save key for reuse setting.";
     internal const string FirstRunSaveFailedNotice = "Could not save first-run state.";
     internal const string StartSaveFailedNotice = "Could not save preferences; continuing with start.";
+    internal const string SettingsSaveFailedNotice = "Could not save settings. They apply to this session only.";
     private const string UnreadablePrefix = "Could not read preferences; using defaults.";
     private const string DefaultServerUrl = "rtmp://localhost/live";
 
@@ -162,6 +163,29 @@ internal sealed class PreferencesSession
         {
             // Preferences are non-essential; a read-only install dir must not block streaming.
             return new StartSaveResult(StartSaveFailedNotice, JoinNotices(_primary.SaveNotice, _also.SaveNotice));
+        }
+    }
+
+    /// <summary>
+    /// Saves settings outside a launch. Reuse flags and first-run state stay as stored, and an
+    /// unreadable file is left alone. Returns a notice on failure.
+    /// </summary>
+    public static string? TrySaveSettings(StreamConfig config, bool advancedVisible)
+    {
+        try
+        {
+            if (!ConfigurationService.TryLoad(out var existing)) return SettingsSaveFailedNotice;
+            var prefs = config.ToPreferences();
+            prefs.AdvancedSettingsVisible = advancedVisible;
+            prefs.FirstRunCompleted = existing.FirstRunCompleted;
+            prefs.SaveKeyForReuse = existing.SaveKeyForReuse;
+            prefs.SaveAlsoKeyForReuse = existing.SaveAlsoKeyForReuse;
+            ConfigurationService.Save(prefs);
+            return null;
+        }
+        catch (Exception)
+        {
+            return SettingsSaveFailedNotice;
         }
     }
 
