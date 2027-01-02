@@ -49,6 +49,12 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 
 Three intermittent engine test failures were addressed without longer timeouts or changed product behavior. The stall test turns off the slow-write cutoff through a test-only switch, the throwing preview sink test runs outside the parallel tests and reads only frames the pump began writing, and the simulated RTMP reconnect test uses a `cmd.exe` stub and reports its state on timeout. The cause of that reconnect timeout is **NEEDS CONFIRMATION**. Related tests: 30 of 30 **PASS** in five local runs.
 
+## Reconnect on a static screen and stalled outputs
+
+When a reconnect or encoder fallback replaces the capture bridge, the newest screen frame moves to the new bridge, so a still screen no longer holds up the restart. Overlays are drawn again. A frame from before privacy off is never carried over.
+
+With two outputs, each streaming encoder now has a stall watchdog. If one stops taking video or sound for 15 seconds, it is ended and handled as a dropped connection, which frees the other output. The other output pauses until then. Single output and a main output that only records are not watched, and the vertical recorder keeps its own watchdog. The FFmpeg command line is unchanged. Reconnecting the second output onto new pipes depends on #79. Regression tests failed before the fix and **PASS** after it, including with the bundled FFmpeg. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
 ## Thread pool stalls
 
 The WASAPI capture loops and the FFmpeg stdout and stderr reads block for a whole session, so each now runs on its own thread (`DedicatedThread`). On the thread pool they could hold every worker on a machine with few CPUs, which stalled start and stop for several seconds. The RTMP tests no longer raise the minimum thread count. Regression tests failed before the fix and **PASS** after it. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.

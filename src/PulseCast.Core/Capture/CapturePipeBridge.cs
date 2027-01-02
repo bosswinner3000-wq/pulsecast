@@ -10,7 +10,7 @@ internal sealed record HeldScreenFrame(byte[] Bgra, int Width, int Height, long 
 /// Pumps queued CPU frames/samples into Windows named pipes for FFmpeg rawvideo/s16le inputs.
 /// Bridge is explicitly CPU-copy based; see <see cref="CopyAccounting"/>.
 /// </summary>
-public sealed class CapturePipeBridge : IAsyncDisposable
+public sealed partial class CapturePipeBridge : IAsyncDisposable
 {
     private readonly CaptureSession _session;
     private readonly D3D11FrameCompositor _compositor;
@@ -338,6 +338,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
 
         _verticalWatchdog?.Dispose();
+        _landscapeWatchdog?.Dispose();
         try { _cts?.Cancel(); } catch { /* ignore */ }
         // Leave any held frame for a replacement bridge. Reading it here would let a
         // stalled GPU readback block this bounded teardown.
@@ -363,6 +364,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
 
         await AwaitPumpsAsync(_videoTask, _audioTask).ConfigureAwait(false);
+        if (!_previewOnly && _videoTask is { IsCompleted: true }) HandOverLiveFrame();
         _session.AudioPipeline.ReleaseHold(this);
 
         DisposePipe(videoPipe);
@@ -458,7 +460,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private async Task PumpVideoAsync(CancellationToken token)
     {
         Stream? pipe = _previewOnly ? null : _videoPipe ?? throw new InvalidOperationException("Video pipe missing.");
-        if (_publishVertical) pipe = new ReplaceableLandscapePipe(() => _videoPipe);
+        if (_publishVertical) pipe = WatchedLandscapePipe(() => _videoPipe, VerticalWriteWatchdog.Video);
         var clock = Stopwatch.StartNew();
         var telemetry = _compositor.Telemetry;
         byte[]? baseFrame = null; // Composed screen without overlays.
@@ -566,17 +568,12 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                         frame.Height,
                         _session.Copies);
                     fresh = true;
-                    if (_previewOnly)
-                    {
-                        _previewHeld?.Dispose();
-                        _previewHeld = frame;
-                        _previewHeldEpoch = epoch;
-                        keep = true;
-                    }
-                    else
-                    {
-                        _session.HeldScreen = null;
-                    }
+                    // Kept for the next bridge, in case the screen stays static.
+                    _previewHeld?.Dispose();
+                    _previewHeld = frame;
+                    _previewHeldEpoch = epoch;
+                    keep = true;
+                    if (!_previewOnly) _session.HeldScreen = null;
                 }
                 finally
                 {
@@ -797,7 +794,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private async Task PumpAudioAsync(CancellationToken token)
     {
         Stream pipe = _audioPipe ?? throw new InvalidOperationException("Audio pipe missing.");
-        if (_publishVertical) pipe = new ReplaceableLandscapePipe(() => _audioPipe);
+        if (_publishVertical) pipe = WatchedLandscapePipe(() => _audioPipe, VerticalWriteWatchdog.Audio);
         if (!token.IsCancellationRequested)
         {
             _session.AudioPipeline.BeginOutput(this, _session.Clock.Timestamp100Ns());
