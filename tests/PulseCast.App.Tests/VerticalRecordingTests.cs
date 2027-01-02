@@ -10,6 +10,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Separate vertical recording on the Also send to lane.</summary>
+[Collection(VerticalRecordingCollection.Name)]
 public sealed class VerticalRecordingTests : IDisposable
 {
     private const string StubEncoder = "h264_nvenc";
@@ -368,13 +369,13 @@ public sealed class VerticalRecordingTests : IDisposable
         Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
     }
 
-    [RealEncoderFact(Timeout = 60000)]
+    [RealH264MfFact(Timeout = 60000)]
     public async Task RealFfmpeg_Capture_FinishesBothFilesOnStop()
     {
         await using var video = new FakeVideoCaptureSource(320, 180, 10, 120, 200);
         await using var mic = new FakeAudioCaptureSource(AudioEndpointRole.Microphone);
         await using var session = new CaptureSession(video, mic, null);
-        await using var service = new StreamService { FfmpegPath = RealEncoderFactAttribute.FfmpegPath };
+        await using var service = new StreamService { FfmpegPath = RealH264MfFactAttribute.FfmpegPath };
         var config = CaptureConfig();
         config.Encoder = EncoderLabels.Auto;
         config.ResolvedFfmpegEncoder = null;
@@ -451,28 +452,9 @@ public sealed class VerticalRecordingTests : IDisposable
     }
 }
 
-/// <summary>Runs only where an installed FFmpeg offers an encoder the shared policy accepts.</summary>
-public sealed class RealEncoderFactAttribute : FactAttribute
+/// <summary>These tests push full-size portrait frames and run real encoders, which disturbs timing tests.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class VerticalRecordingCollection
 {
-    private static readonly Lazy<string?> Available = new(Probe);
-
-    public RealEncoderFactAttribute()
-    {
-        if (Available.Value is null) Skip = "No usable FFmpeg encoder is installed.";
-    }
-
-    internal static string FfmpegPath => Available.Value ?? throw new InvalidOperationException("No encoder.");
-
-    private static string? Probe()
-    {
-        if (!FfmpegLocator.TryResolve(null, out var ffmpeg)) return null;
-        var prober = new FfmpegProbe();
-        var probe = prober.ProbeAsync(ffmpeg, verifyHardwareRuntime: true).GetAwaiter().GetResult();
-        var selection = EncoderSelectionPolicy.Select(EncoderLabels.Auto, probe);
-        // Selection can name a fallback the build lacks, so prove it encodes.
-        return !string.IsNullOrWhiteSpace(selection.FfmpegId)
-               && prober.TryRuntimeEncodeAsync(ffmpeg, selection.FfmpegId).GetAwaiter().GetResult()
-            ? ffmpeg
-            : null;
-    }
+    public const string Name = "VerticalRecording";
 }
