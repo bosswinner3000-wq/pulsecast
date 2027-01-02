@@ -38,6 +38,22 @@ public class StreamKeyOwnershipFailureTests
     });
 
     [Fact]
+    public void LocalHttpWhipKey_StaysWithItsServer() => Run(rig =>
+    {
+        var vm = rig.Open(developer: false);
+        vm.Destination = OutputDestination.CustomWhip;
+        vm.ServerUrl = "http://localhost:8080/whip";
+        vm.StreamKey = Key;
+        vm.RememberKey = true;
+        vm.SettleServer(Primary);
+        vm.ServerUrl = "https://other.example.com/whip";
+        Assert.Equal(string.Empty, vm.StreamKey);
+        Assert.Equal("http://localhost:8080/whip", StreamKeyBinding.Read(Primary)?.ServerUrl);
+        vm.ServerUrl = "http://localhost:8080/whip";
+        Assert.Equal(Key, vm.StreamKey);
+    });
+
+    [Fact]
     public void SetAsideCustomKey_NamesOnlyTheHost() => Run(rig =>
     {
         var vm = rig.Open(developer: false);

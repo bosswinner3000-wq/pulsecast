@@ -44,6 +44,8 @@ internal sealed partial class UpdateRollbackStore
             // With unknown ownership, leave no server so an earlier version cannot send the key anywhere.
             if (!StreamKeyBinding.TryRead(slot, out var bound, dataDirectory)) wanted = StreamKeyTarget.Of(OutputDestination.CustomRtmp, string.Empty);
             else if (bound is { Sends: true } && (now is null || !bound.SameServer(now))) wanted = bound;
+            // An output the user turned off stays off; only its unused address follows the key.
+            if (now is { Sends: false }) wanted = now with { ServerUrl = wanted!.ServerUrl };
             if (wanted is null || wanted == Effective(slot, before)) continue;
 
             if (also)
