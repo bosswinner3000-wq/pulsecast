@@ -4,11 +4,12 @@
 
 - On Dec 8, 2026, Colin made this roadmap the official, active build plan. That replaced the original "Plan only" restriction below.
 - The source of truth is now https://github.com/bosswinner3000-wq/pulsecast. GitLab issues and merge requests below are historical.
-- Milestones 1 through 5.5 are merged into `main` (`ed89042b74816df664d22bb8d77317f91e1278d0`). Phase 6 has not started. "Today" and "in progress" below describe Dec 5, 2026. See PULSECAST-KIMI-HANDOFF.md for current status.
+- Milestones 1 through 5.5 are merged into `main` (`ed89042b74816df664d22bb8d77317f91e1278d0`). Phase 6 is under way. "Today" and "in progress" below describe Dec 5, 2026. See PROGRESS.md for current status.
 - Milestone 5.5 (publish-ready UI/UX polish) was added after this roadmap was written, along with one batched hardware pass before Phase 6.
 - Stream keys may now be saved with an opt-in, off-by-default DPAPI "Save key for reuse" option, which replaces the "never written to disk" rule below.
 - The A/V drift limit in `docs/MILESTONE-1.3.md` is now 33 ms, not the 10 ms below.
 - PulseCast Remote was built as a local web page paired by code, not a native app with QR pairing.
+- On Jan 1–2, 2027, Colin approved the Release 1.0 scope. The Release 1.0 gate and Beyond 1.0 sections were amended to match, with short notes in the coverage table, 5.3, and 5.4. Where the gate and older text differ, the gate wins.
 - The rest of this file is the original roadmap text.
 
 PulseCast's full milestone plan, from today's Milestone 1.3 capture work to a 1.0 release and beyond: numbered milestones, each with a goal, scope, the OBS complaints it answers, and done-when criteria. All eight mapped OBS complaints now have a planned milestone. As of 5 December 2026, America/Chicago.
@@ -119,8 +120,8 @@ The eight complaints from the OBS Complaints, Mapped to PulseCast Page, ranked t
 |---|---|---|---|
 | Steep learning curve and confusing UI | Planned | 1.5, 2.1, 3.1 | First-run guide and one-click Go live, a big honest preview, and a few plain layouts instead of scenes and docks. |
 | Encoder, bitrate, and settings jargon | Planned | 1.4, 1.5 | Auto encoder by default; Video quality in Basic; encoder names and rate control behind one Advanced toggle. |
-| Plugins still required for everyday features | Planned | 2.3, 5.2, 5.3 | New: a built-in vertical canvas (2.3) and a second destination or dual output (5.2), plus replay buffer and virtual camera as native toggles (5.3). |
-| No official mobile remote app | Planned | 5.4 | New: a native PulseCast Remote phone app that controls layouts, mute, and Go live. Phone as a camera stays in 3.3. |
+| Plugins still required for everyday features | Planned | 2.3, 5.2, 5.3 | New: a built-in vertical canvas (2.3) and a second destination or dual output (5.2), plus a replay buffer as a native toggle (5.3). The virtual camera output is post-1.0 and not built. |
+| No official mobile remote app | Planned | 5.4 | New: a local PulseCast Remote web page that controls layouts, mute, and Go live. The native phone app is post-1.0 and not built. Phone as a camera stays in 3.3. |
 | No built-in phone-as-a-source | Planned | 3.3 | Use my phone in Basic settings: USB webcam mode, Windows connected camera, and a no-install browser page over Wi-Fi. |
 | Audio sync and filter complexity | Planned | 1.3, 4.1, 4.2 | A measured A/V skew baseline (1.3), a plain mixer (4.1), and New: filter-latency compensation, a visible sync status, and a manual offset in Advanced (4.2). |
 | Dropped frames and encoder overload | Planned | 1.4, 1.6, 6.3 | Telemetry (1.4), New: overload and dropped-frame handling in plain words (1.6), and a written, then published, OBS benchmark (6.3). |
@@ -460,9 +461,11 @@ OBS 31.1 added additional canvases for Multitrack Video output, but a first-clas
 
 Studio mode is a single switch. Replay and virtual camera are clearly named toggles.
 
-**Done when:** Replay and virtual camera work when enabled. Hotkeys switch layout and mute. Studio mode does not become the default window.
+**Done when:** Replay works when enabled. (The OS virtual camera output is post-1.0 and excluded from the gate.) Hotkeys switch layout and mute. Studio mode does not become the default window.
 
 ### 5.4 — PulseCast Remote app
+
+**1.0 scope note:** Release 1.0 meets this milestone with the local web remote. The native phone app is post-1.0 and excluded from the gate.
 
 **Goal:** a native phone app that controls PulseCast, not just a phone used as a camera. New in this plan. The OBS complaints Page says OBS's own knowledge base calls developing OBS for mobile outside the project's scope and points to WebSocket remote control with third-party clients.
 
@@ -534,14 +537,67 @@ No plugin manager on first launch. Rollback is one button with a plain sentence,
 
 ## Release 1.0 gate
 
-Release 1.0 is the point where the milestones above are done, not a date. The gate is evidence, not a feeling.
+Release 1.0 is the point where the approved scope below is done, not a date. The gate is evidence, not a feeling. This section lists what 1.0 requires. It does not claim any item is finished; see PROGRESS.md for status.
 
-- Every done-when above for 1.x through 6.x is met, with honest PASS or NOT RUN where hardware evidence applies
-- A new user can install, run first-run, and go live without opening Advanced
+### Existing milestones
+
+- Every done-when above for 1.x through 6.x is met, with honest PASS or NOT RUN where hardware evidence applies, subject to these amendments:
+  - 1.3: the 30-minute final soak replaces the 60-minute sync run, and the drift limit is 33 ms
+  - 2.3: recording the vertical canvas on the second output meets the recording requirement
+  - 5.3: the OS virtual camera output is excluded
+  - 5.4: the local web remote meets the requirement
 - All eight complaint rows in the coverage table have their milestones done, or the gap is named in Honest limits
+
+### Install, updates, and FFmpeg (6.1)
+
+- A new user can install, run first-run, and go live without opening Advanced, running PowerShell or other commands, or downloading anything extra
+- Quiet updates come from GitHub Releases and are never applied while live or recording
+- Crash and performance reports stay local, with keys and destinations removed
+- The installer bundles an LGPL FFmpeg build. The Windows Media Foundation encoder (`h264_mf`) replaces `libx264` for encoder fallback and replay saving
+
+### Engine and features
+
+- Engine fixes are in: wall-clock timeline, one-clock audio mixer, cheaper camera compositing, rolling overload window, and background replay encoding
+- The screen and camera preview is live before going live
+- Layouts and sources are saved in their own file and survive a restart
+- The user-visible camera fixes left from PR #22 are done: each camera mode has a distinct label, and device listing runs in the background and retries once after a failure
+- The vertical canvas can be recorded separately on the second output
+- Headphone monitoring plays audio
+- A phone can be used as a camera through its browser over local HTTPS, with a self-signed certificate and a one-time trust prompt on the phone
+- A simple timed Fade transition works
+
+### Update safety and benchmark (6.2, 6.3)
+
+- Staged updates, one-click rollback that restores settings, Safe Mode, and a compatibility policy are in place
+- The extension API, built last in 6.2, meets the 6.2 done-when
 - The OBS benchmark method is written, and numbers are published only if it has been run
 
+### Polish and final checks
+
+- The installer ships the new WPF interface, which replaces the WinForms window once it covers everything that window does
+- Developer options such as the MediaMTX destination are hidden, technical messages are rewritten in plain words, and the app has an icon
+- A full hardware pass on the installed WPF app covers themes, DPI, accessibility, and a 30-minute soak. Dell testing needs Colin's approval first
+- Colin has decided code signing, pricing, payments, and timing. Any payment code stays off behind a feature flag until he approves it
+- Both Windows CI runs pass on the release commit
+- The release notes and docs list the excluded items below as post-1.0 and not built
+- After the gate review, `AGENTS.md`, the README, and the project tracker are updated
+
+### Excluded from the gate
+
+These are post-1.0 and not built. See Beyond 1.0.
+
+- OS virtual camera driver, which would let other apps use PulseCast as a camera. Using another app's virtual camera as an input (3.2) is unaffected
+- Native phone app
+
 ## Beyond 1.0
+
+### OS virtual camera driver
+
+**Status:** post-1.0, not built. Held until after 1.0. The code has only an in-process frame slot, so other apps cannot see PulseCast as a camera.
+
+### Native phone app
+
+**Status:** post-1.0, not built. Held until app store developer accounts exist. In 1.0, the local web remote controls PulseCast and the browser camera path covers phone cameras.
 
 ### 7.1 — OBS layout import
 
@@ -572,7 +628,7 @@ Release 1.0 is the point where the milestones above are done, not a date. The ga
 - No browser source, no deep VST rack, no years of production hardening
 - Windows-first is a choice; it is also a limit
 - Importing every OBS collection, or running OBS plugins unchanged, is not a credible near-term promise
-- A native remote app and a second canvas are real extra work and extra encoder load; both are Planned, not shipped
+- Release 1.0 has no OS virtual camera output and no native phone app; both are post-1.0 and not built. A second canvas adds encoder load
 
 Overpowering OBS, on this page, means becoming the better default for Windows streamers who want to go live with a clear picture and few decisions — and then earning performance and reliability with published evidence. It does not mean this app already matches OBS, or that every later feature gets a visible control.
 
