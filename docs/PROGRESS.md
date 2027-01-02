@@ -13,7 +13,12 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **5.5 leftover saved-key and remote fixes (PR #23)** | **Merged** (`e8896b5de16cecc165ffd89460c126f3acc9c41a`) |
 | **Live camera capture (PR #22)** | **Merged** (`710ff5d862ddbfa226eca6e2c1210aa999b32570`) |
 | **6.1 phase 1: user data location (PR #24)** | **Merged** (`dd109bcd395327bf74ebb7bf802f86224ba2aa67`) |
-| **6.1 phase 2: installer** | **In progress on `cursor/m61-velopack-installer-c975`** |
+| **6.1 phase 2: installer (PR #25)** | **Merged** (`dce15d7c8541e9c66054e0b858a9cdfa43f5b70c`) |
+| **Engine separation, slice 1: `PulseCast.Core`** | **In review on `cursor/core-separation-8a28`** |
+
+## Engine separation
+
+Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free `src/PulseCast.Core` library. `HotkeyKey` replaces WinForms `Keys` with the same names and values, and `UiThreadDispatcher` implements `IUiThreadDispatcher`. `MainForm` behavior moves in later slices, starting with preferences and saved keys. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## Engine performance test in CI
 

@@ -1,4 +1,3 @@
-using System.Windows.Forms;
 using PulseCast.App.Capture;
 
 namespace PulseCast.App.Services;
@@ -44,27 +43,27 @@ public sealed class StudioHotkeys
             return false;
         }
 
-        var modifiers = Keys.None;
-        Keys key = Keys.None;
+        var modifiers = HotkeyKey.None;
+        HotkeyKey key = HotkeyKey.None;
         for (var i = 0; i < parts.Length; i++)
         {
             var part = parts[i];
             if (string.Equals(part, "Ctrl", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(part, "Control", StringComparison.OrdinalIgnoreCase))
             {
-                modifiers |= Keys.Control;
+                modifiers |= HotkeyKey.Control;
                 continue;
             }
 
             if (string.Equals(part, "Shift", StringComparison.OrdinalIgnoreCase))
             {
-                modifiers |= Keys.Shift;
+                modifiers |= HotkeyKey.Shift;
                 continue;
             }
 
             if (string.Equals(part, "Alt", StringComparison.OrdinalIgnoreCase))
             {
-                modifiers |= Keys.Alt;
+                modifiers |= HotkeyKey.Alt;
                 continue;
             }
 
@@ -79,7 +78,7 @@ public sealed class StudioHotkeys
             }
         }
 
-        if (key == Keys.None)
+        if (key == HotkeyKey.None)
         {
             return false;
         }
@@ -88,16 +87,16 @@ public sealed class StudioHotkeys
         return true;
     }
 
-    internal static bool TryParseKey(string part, out Keys key)
+    internal static bool TryParseKey(string part, out HotkeyKey key)
     {
-        key = Keys.None;
+        key = HotkeyKey.None;
         if (part.Length == 1 && part[0] is >= '0' and <= '9')
         {
-            key = Keys.D0 + (part[0] - '0');
+            key = HotkeyKey.D0 + (part[0] - '0');
             return true;
         }
 
-        return Enum.TryParse(part, ignoreCase: true, out key) && key != Keys.None;
+        return Enum.TryParse(part, ignoreCase: true, out key) && key != HotkeyKey.None;
     }
 
     public static bool TryValidate(string? text, out string? error)
@@ -151,48 +150,28 @@ public sealed class StudioHotkeys
 
     public static bool IsReserved(HotkeyChord chord)
     {
-        if (chord.Key is Keys.ShiftKey or Keys.ControlKey or Keys.Menu or Keys.LWin or Keys.RWin
-            or Keys.Escape or Keys.Tab or Keys.Enter or Keys.Return)
+        if (chord.Key is HotkeyKey.ShiftKey or HotkeyKey.ControlKey or HotkeyKey.Menu or HotkeyKey.LWin or HotkeyKey.RWin
+            or HotkeyKey.Escape or HotkeyKey.Tab or HotkeyKey.Enter or HotkeyKey.Return)
         {
             return true;
         }
 
-        if (chord.Modifiers == Keys.Alt && chord.Key == Keys.F4)
+        if (chord.Modifiers == HotkeyKey.Alt && chord.Key == HotkeyKey.F4)
         {
             return true;
         }
 
-        if (chord.Modifiers == Keys.Control
-            && chord.Key is Keys.C or Keys.V or Keys.X or Keys.A or Keys.Z or Keys.Y)
+        if (chord.Modifiers == HotkeyKey.Control
+            && chord.Key is HotkeyKey.C or HotkeyKey.V or HotkeyKey.X or HotkeyKey.A or HotkeyKey.Z or HotkeyKey.Y)
         {
             return true;
-        }
-
-        return false;
-    }
-
-    public static bool IsTypingTarget(Control? control)
-    {
-        while (control is not null)
-        {
-            if (control is TextBoxBase or NumericUpDown)
-            {
-                return true;
-            }
-
-            if (control is ComboBox combo && combo.DropDownStyle != ComboBoxStyle.DropDownList)
-            {
-                return true;
-            }
-
-            control = control.Parent;
         }
 
         return false;
     }
 }
 
-public readonly record struct HotkeyChord(Keys Key, Keys Modifiers);
+public readonly record struct HotkeyChord(HotkeyKey Key, HotkeyKey Modifiers);
 
 /// <summary>Thin command surface for hotkeys. Milestone 5.4 extends this via <c>ILocalControlSurface</c>.</summary>
 public interface ISessionCommands
@@ -222,14 +201,14 @@ public sealed class HotkeyDispatcher
 
     public void Dispose() => _disposed = true;
 
-    public bool TryHandle(Keys key, Keys modifiers)
+    public bool TryHandle(HotkeyKey key, HotkeyKey modifiers)
     {
         if (_disposed)
         {
             return false;
         }
 
-        var normalizedMods = modifiers & (Keys.Control | Keys.Shift | Keys.Alt);
+        var normalizedMods = modifiers & (HotkeyKey.Control | HotkeyKey.Shift | HotkeyKey.Alt);
         if (Matches(_hotkeys.GoLive, key, normalizedMods))
         {
             _commands.GoLive();
@@ -269,7 +248,7 @@ public sealed class HotkeyDispatcher
         return false;
     }
 
-    private static bool Matches(string binding, Keys key, Keys modifiers)
+    private static bool Matches(string binding, HotkeyKey key, HotkeyKey modifiers)
     {
         if (!StudioHotkeys.TryValidate(binding, out _))
         {

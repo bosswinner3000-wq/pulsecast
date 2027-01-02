@@ -84,7 +84,7 @@ public class MainForm : Form
     private LocalControlSurface? _localControl;
     private LocalLanControlRouter? _lanRouter;
     private LocalLanHttpServer? _lanServer;
-    private UiThreadDispatcher? _remoteDispatcher;
+    private IUiThreadDispatcher? _remoteDispatcher;
     private readonly LoadWarningHolder _loadWarning = new();
     private ComboBox _platformBox = null!;
     private Label _destinationHonestyLabel = null!;
@@ -1967,7 +1967,7 @@ public class MainForm : Form
         var layoutLabels = NamedLayoutCatalog.Entries.Select(e => e.DisplayName).ToArray();
         var hosts = new List<string> { "127.0.0.1", "localhost", pairingHost(pairing) };
         _remoteDispatcher?.Detach();
-        var dispatcher = new UiThreadDispatcher(this);
+        IUiThreadDispatcher dispatcher = new UiThreadDispatcher(this);
         _remoteDispatcher = dispatcher;
         _lanRouter = new LocalLanControlRouter(
             pairing,
@@ -2011,7 +2011,7 @@ public class MainForm : Form
     internal LocalLanControlRouter? LanRouterForTests => _lanRouter;
 
     /// <summary>Test hook for the dispatcher that moves remote requests onto the UI thread.</summary>
-    internal UiThreadDispatcher? RemoteDispatcherForTests => _remoteDispatcher;
+    internal UiThreadDispatcher? RemoteDispatcherForTests => (UiThreadDispatcher?)_remoteDispatcher;
 
     /// <summary>Test hook to set a plain-words 1.6-style load warning for remote status.</summary>
     internal void SetLoadWarningForTests(string? plain) => _loadWarning.PlainText = plain;
@@ -3340,7 +3340,7 @@ public class MainForm : Form
 
     /// <summary>Test hook for Advanced hotkey dispatch without synthesizing Win32 key messages.</summary>
     internal bool ProcessHotkeyForTests(Keys key, Keys modifiers) =>
-        _hotkeyDispatcher?.TryHandle(key, modifiers) ?? false;
+        _hotkeyDispatcher?.TryHandle((HotkeyKey)key, (HotkeyKey)modifiers) ?? false;
 
     /// <summary>Test hook for the form ProcessCmdKey path, including typing-target suppression.</summary>
     internal bool ProcessCmdKeyForTests(Keys keyData)
@@ -3351,14 +3351,14 @@ public class MainForm : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (IsDisposed || StudioHotkeys.IsTypingTarget(ActiveControl))
+        if (IsDisposed || WinFormsHotkeys.IsTypingTarget(ActiveControl))
         {
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
         var key = keyData & Keys.KeyCode;
         var modifiers = keyData & (Keys.Control | Keys.Shift | Keys.Alt);
-        if (_hotkeyDispatcher is not null && _hotkeyDispatcher.TryHandle(key, modifiers))
+        if (_hotkeyDispatcher is not null && _hotkeyDispatcher.TryHandle((HotkeyKey)key, (HotkeyKey)modifiers))
         {
             return true;
         }
