@@ -72,13 +72,25 @@ internal sealed partial class StreamSessionController
             _previewAttempted = true;
             _previewedSession = null;
             _previewConsumed = -1;
-            var session = wanted.Create(new StreamConfig { InputKind = CaptureInputKind.WindowsCapture }, _service.Mixer);
+            var generation = Generation;
+            CaptureSession session;
+            try
+            {
+                session = wanted.Create(new StreamConfig { InputKind = CaptureInputKind.WindowsCapture }, _service.Mixer);
+            }
+            catch (Exception)
+            {
+                // The previous source must not stay on screen in place of this one.
+                await _service.StopPreviewAsync().ConfigureAwait(true);
+                throw;
+            }
+
             var started = await _service.StartPreviewAsync(session, wanted.Width, wanted.Height, _previewMode)
                 .ConfigureAwait(true);
             if (started)
             {
                 _previewedSession = session;
-                _previewConsumed = Generation;
+                _previewConsumed = generation;
             }
             else
             {
@@ -105,12 +117,20 @@ internal sealed partial class StreamSessionController
     /// <summary>Returns the running preview session when Go live can continue it.</summary>
     private CaptureSession? PreviewFor(CaptureSourceChoice source) =>
         SameSource(source, _previewedSource) && _service.PreviewSession is { HasFatalFault: false } session
+            && ReferenceEquals(session, _previewedSession)
             && !session.Privacy.IsPrivacyOff
             ? session
             : null;
 
     private async Task ContinuePreviewAsync(StreamConfig config, CaptureSourceChoice source, CaptureSession session)
     {
+        // Viewers get the canvas shown in the preview, even if the window was resized since.
+        if (session.PreviewPump is { } pump)
+        {
+            config.CaptureWidth = pump.VideoWidth;
+            config.CaptureHeight = pump.VideoHeight;
+        }
+
         if (source.CreateAudio is not null)
         {
             var (microphone, loopback) = source.CreateAudio(config);

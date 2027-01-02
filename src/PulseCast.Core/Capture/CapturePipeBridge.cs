@@ -3,8 +3,8 @@ using System.IO.Pipes;
 
 namespace PulseCast.App.Capture;
 
-/// <summary>A clean screen frame carried from the preview into the live pump.</summary>
-internal sealed record HeldScreenFrame(byte[] Bgra, int Width, int Height, long Epoch, CompositionMode Mode);
+/// <summary>An original screen frame carried from the preview into the live pump.</summary>
+internal sealed record HeldScreenFrame(byte[] Bgra, int Width, int Height, long Epoch);
 
 /// <summary>
 /// Pumps queued CPU frames/samples into Windows named pipes for FFmpeg rawvideo/s16le inputs.
@@ -36,7 +36,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private long _videoWritesStarted;
     private bool _previewOnly;
     private bool _carriedPending;
-    private HeldScreenFrame? _previewHeld;
+    private VideoFrameSample? _previewHeld;
+    private long _previewHeldEpoch;
     private Task? _previewStop;
     private Task? _previewTask;
     private readonly object _previewStopGate = new();
@@ -116,8 +117,37 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
 
         await stop.ConfigureAwait(false);
-        var held = _previewTask is { IsCompleted: true } ? _previewHeld : null;
-        return held is not null && IsCurrent(held.Epoch) ? held : null;
+        lock (_previewStopGate)
+        {
+            if (_previewTask is not { IsCompleted: true } || _previewHeld is not { } held) return null;
+            _previewHeld = null;
+            using (held)
+            {
+                return IsCurrent(_previewHeldEpoch)
+                    ? new HeldScreenFrame(held.Bgra.ToArray(), held.Width, held.Height, _previewHeldEpoch)
+                    : null;
+            }
+        }
+    }
+
+    /// <summary>Stops a preview pump and drops the frame it held.</summary>
+    internal async Task DiscardPreviewAsync()
+    {
+        Task stop;
+        lock (_previewStopGate)
+        {
+            stop = _previewStop ??= StopAsync();
+        }
+
+        await stop.ConfigureAwait(false);
+        lock (_previewStopGate)
+        {
+            if (_previewTask is { IsCompleted: true })
+            {
+                _previewHeld?.Dispose();
+                _previewHeld = null;
+            }
+        }
     }
 
     /// <summary>Creates pipe servers and begins waiting for FFmpeg clients (non-blocking).</summary>
@@ -389,6 +419,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             baseFrame = null;
             latest = null;
             _latestPortrait = null;
+            _previewHeld?.Dispose();
             _previewHeld = null;
             _session.HeldScreen = null;
             _pacer.Reset();
@@ -397,9 +428,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         var carried = _previewOnly ? null : _session.HeldScreen;
         if (carried is not null && IsCurrent(carried.Epoch))
         {
-            baseFrame = carried.Width == VideoWidth && carried.Height == VideoHeight && carried.Mode == _compositor.Mode
-                ? carried.Bgra
-                : _compositor.Compose(carried.Bgra, carried.Width, carried.Height);
+            baseFrame = _compositor.Compose(carried.Bgra, carried.Width, carried.Height, _session.Copies);
             heldEpoch = carried.Epoch;
             _carriedPending = true;
         }
@@ -473,6 +502,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             _session.VideoQueue.PullDeferred();
             if (_session.VideoQueue.TryDequeueNewest(out var frame) && frame is not null)
             {
+                var keep = false;
                 try
                 {
                     baseFrame = _compositor.Compose(
@@ -483,7 +513,10 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                     fresh = true;
                     if (_previewOnly)
                     {
-                        _previewHeld = new HeldScreenFrame(baseFrame, VideoWidth, VideoHeight, epoch, _compositor.Mode);
+                        _previewHeld?.Dispose();
+                        _previewHeld = frame;
+                        _previewHeldEpoch = epoch;
+                        keep = true;
                     }
                     else
                     {
@@ -492,7 +525,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 }
                 finally
                 {
-                    frame.Dispose();
+                    if (!keep) frame.Dispose();
                 }
             }
 

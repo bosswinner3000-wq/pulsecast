@@ -231,7 +231,7 @@ public sealed partial class StreamService
     {
         if (session.PreviewPump is { } pump)
         {
-            try { await pump.EndPreviewAsync().ConfigureAwait(false); } catch { /* ignore */ }
+            try { await pump.DiscardPreviewAsync().ConfigureAwait(false); } catch { /* ignore */ }
             session.PreviewPump = null;
         }
 

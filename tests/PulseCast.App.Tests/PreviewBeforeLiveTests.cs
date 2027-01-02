@@ -120,6 +120,48 @@ public class PreviewBeforeLiveTests : IAsyncLifetime
     }
 
     [Fact(Timeout = 20000)]
+    public async Task GoLive_NeverReusesAnotherSource_WhenTheNewOneFails()
+    {
+        await PreviewAsync(Source());
+        var broken = new CaptureSourceChoice(8, 8, (_, _) => throw new InvalidOperationException("no source"));
+        await PreviewAsync(broken);
+        Assert.True(_videos[0].Disposed);
+        Assert.Equal(StreamSessionController.PreviewFailedMessage, _view.ActivityText);
+
+        await _session.StartAsync(Config(), broken, default);
+        Assert.Equal(0, _launches);
+        Assert.Equal(StreamStatus.Stopped, _service.Status);
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task GoLive_KeepsThePreviewedCanvasSize()
+    {
+        var identity = new object();
+        var source = Source() with { Identity = identity };
+        await PreviewAsync(source);
+        await WaitFor(() => Shows(6));
+
+        var config = Config();
+        await _session.StartAsync(config, source with { Width = 16, Height = 16 }, default);
+
+        Assert.Equal(8, config.CaptureWidth);
+        Assert.Equal(8, config.CaptureHeight);
+        Assert.Single(_videos);
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task CarriedFrame_IsComposedFromTheOriginal()
+    {
+        var session = new CaptureSession(new TrackedVideo(true), null, null);
+        Assert.True(await _service.StartPreviewAsync(session, 16, 8));
+        await WaitFor(() => _service.Preview.TryGetLatest(out _, out _, out _));
+
+        await _service.StartAsync(Config(), captureSession: session, ownsCaptureSession: true);
+
+        Assert.Equal(6, (await ReadFrame())[0]);
+    }
+
+    [Fact(Timeout = 20000)]
     public async Task Camera_IsLiveInPreview_AndStaysOpenThroughGoLive()
     {
         _service.Layouts.Apply(NamedLayoutKind.Camera);
