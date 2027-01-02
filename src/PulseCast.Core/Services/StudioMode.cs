@@ -1,3 +1,5 @@
+using PulseCast.App.Capture;
+
 namespace PulseCast.App.Services;
 
 /// <summary>
@@ -21,10 +23,10 @@ public sealed class StudioMode : IDisposable
     /// Studio mode stays optional behind Advanced — it must not become the default main window.
     /// </summary>
     public const string DefaultWindowHonesty =
-        "Studio mode is optional and off by default — it is not the default window. Turn it on in Advanced for a second look before out. Take currently cuts; timed Fade blend is deferred.";
+        "Studio mode is optional and off by default — it is not the default window. Turn it on in Advanced for a second look before out.";
 
     public const string FadeHonesty =
-        "Fade is listed as a transition choice, but Take currently cuts. Timed Fade blend is deferred.";
+        "Fade blends from the last picture into the new layout over half a second. Hiding everything is always immediate.";
 
     private readonly object _gate = new();
     private byte[]? _previewFrame;
@@ -35,6 +37,9 @@ public sealed class StudioMode : IDisposable
     private int _programHeight;
     private bool _privacyCover;
     private bool _disposed;
+
+    /// <summary>Shared with the layer graph, so every video pump sees the same requests.</summary>
+    internal TimedFade Fade { get; set; } = new();
 
     public bool IsEnabled { get; private set; }
     public StudioTransition Transition { get; set; } = StudioTransition.Cut;
@@ -64,6 +69,7 @@ public sealed class StudioMode : IDisposable
         IsEnabled = false;
         lock (_gate)
         {
+            Fade.Cancel();
             PreviewLook = null;
             ClearPreviewUnlocked();
         }
@@ -135,6 +141,11 @@ public sealed class StudioMode : IDisposable
             applied = PreviewLook;
             ProgramLook = PreviewLook;
             LastAppliedTransition = Transition;
+            if (LastAppliedTransition != StudioTransition.Fade)
+            {
+                Fade.Cancel();
+            }
+
             PreviewLook = null;
 
             _programFrame = _previewFrame;
@@ -144,6 +155,38 @@ public sealed class StudioMode : IDisposable
             _previewWidth = 0;
             _previewHeight = 0;
             return applied is not null || _programFrame is not null;
+        }
+    }
+
+    /// <summary>Applies a layout change with the transition chosen by the last Take.</summary>
+    internal void ApplyTaken(Action applyLayout)
+    {
+        TimedFade.Request? fade = null;
+        if (LastAppliedTransition == StudioTransition.Fade)
+        {
+            // Wait out a frame being painted before taking _gate, so privacy off never waits here.
+            lock (Fade.ComposeGate)
+            {
+                lock (_gate)
+                {
+                    if (IsEnabled && !_disposed && !_privacyCover && LastAppliedTransition == StudioTransition.Fade)
+                    {
+                        fade = Fade.Begin();
+                    }
+                }
+            }
+        }
+
+        try
+        {
+            applyLayout();
+        }
+        finally
+        {
+            if (fade is not null)
+            {
+                Fade.Release(fade);
+            }
         }
     }
 
@@ -177,6 +220,7 @@ public sealed class StudioMode : IDisposable
             _privacyCover = covered;
             if (covered)
             {
+                Fade.Cancel();
                 ClearPreviewUnlocked();
                 _programFrame = null;
                 _programWidth = 0;
@@ -191,6 +235,7 @@ public sealed class StudioMode : IDisposable
         lock (_gate)
         {
             _disposed = true;
+            Fade.Cancel();
             IsEnabled = false;
             PreviewLook = null;
             ProgramLook = null;

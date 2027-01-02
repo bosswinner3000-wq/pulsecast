@@ -5,6 +5,10 @@ namespace PulseCast.Studio;
 
 public partial class App : Application
 {
+    internal QuietUpdater? Updater { get; init; }
+    internal SessionReportRecorder? Recorder { get; init; }
+    internal MainWindow? Window { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         if (!AppDataPaths.Initialize())
@@ -18,7 +22,7 @@ public partial class App : Application
 
         base.OnStartup(e);
         // Built here so a failed start never touches settings or keys in the fallback folder.
-        MainWindow = new MainWindow();
+        MainWindow = Window = new MainWindow(new StreamService { ReportRecorder = Recorder }, Updater);
         MainWindow.Show();
     }
 }

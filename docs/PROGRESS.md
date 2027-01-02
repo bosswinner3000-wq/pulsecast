@@ -45,6 +45,10 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 
 `CaptureFramePacer` keeps output slots on the wall clock. `CapturePipeBridge` fills missed slots by repeating the latest frame, up to 1 second per catch-up (skipped while the encoder reads too slowly), and repaints overlays on every slot so the camera keeps moving on a static screen. Frames from before privacy off are never repeated. `StreamHealthMonitor` scores the last 3 seconds, excludes repeated frames from the frame rate, and records trigger details in `pipeline-last.json`. Step-down stays click-only with the 500 kbps floor. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
+## Thread pool stalls
+
+The WASAPI capture loops and the FFmpeg stdout and stderr reads block for a whole session, so each now runs on its own thread (`DedicatedThread`). On the thread pool they could hold every worker on a machine with few CPUs, which stalled start and stop for several seconds. The RTMP tests no longer raise the minimum thread count. Regression tests failed before the fix and **PASS** after it. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
 ## Preview before going live
 
 Choosing a screen or window starts capture for the preview only. `StreamService.StartPreviewAsync` runs the screen and every bound camera, including phone cameras, through the same compositor with no FFmpeg, pipes, sound, or replay. `Status`, the lanes, `IsBusy`, and `BlocksUpdate` stay idle. Go live continues the same session with the cameras still open, adds sound, and keeps the preview moving until FFmpeg connects. Hiding everything in preview releases the devices and stays hidden until the next Go live. The preview returns after a stream ends, and closing the app releases the devices. Hosts opt in with `StreamSessionController.CheckReadiness(config, source)`; both the WinForms and WPF windows use it. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
@@ -89,6 +93,12 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 - CI results are recorded on PRs #43 and #54.
 - Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
 
+## WPF remote, replay, studio mode, and app upkeep
+
+`PulseCast.Studio` now has remote pairing, replay, studio mode, and keyboard shortcuts on top of `SessionCommandController`, `RemoteHost`, and `CameraLayoutController`. `BoundedUiDispatcher` in Core gives remote commands the same bounded wait and 503 behavior as the WinForms dispatcher. Remote Hide everything and Stop take the same path as the window's buttons. The Remote page labels are now "Hide everything" and "Show this now". Replay, studio mode, and shortcuts sit under Settings > Advanced and are saved. Entries apply when the field is finished. An invalid shortcut shows an error and leaves the earlier set working. In studio mode, layout choices from the Sources panel, the remote, and the next-layout shortcut wait under Up next. Up next draws a diagram of the staged layout, because the engine has no second composed picture. Switching is instant, and no Fade choice is offered until timed Fade exists.
+
+`Program.cs` runs the Velopack hook, quiet updates, and local crash and session reports. Settings > About opens the reports folder. The licenses view shows the `ThirdPartyLicenses` notices from Core. 6.2 update safety is wired the same way as in WinForms: the staged self-check, Safe Mode, the list of passed checks, and a Go back button. Local run with a stub encoder, loopback remote, and fake update source: **PASS** (74 of 74). Real phone, installed update, real replay encode, and Dell checks: **NOT RUN**.
+
 ## RTMP streaming tests in CI
 
 The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press Go live in the WPF window and stream through the capture pipes and the bundled FFmpeg to receivers on 127.0.0.1 with dummy keys. The screen and microphone are simulated. They cover decoded video and audio, reconnect after a dropped connection, rejection of an untrusted RTMPS certificate, and two destinations at once. How to run them: `docs/FFMPEG.md`.
@@ -100,13 +110,17 @@ The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press 
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
+## Timed Fade
+
+In studio mode, choosing Fade makes Take blend from the last shown frame into the new layout over a fixed half second. `CapturePipeBridge` does the blend on the CPU for the landscape and vertical canvases, so the preview, stream, and replay show the same frames. It also works in the preview before going live. Cut stays the default. Hide everything cancels any fade and drops its snapshot at once, and blended frames pass the same privacy checks as other frames. The WPF studio controls are not connected on this branch; a host that takes through `SessionCommandController.Take` gets Fade with no extra code. Automated tests with simulated frames: **PASS**; CI results are recorded on the PR. Dell hardware check and real UI: **NOT RUN**.
+
 ## Separate vertical recording
 
 Choosing Record to this PC under Also send to records the vertical canvas to its own MP4. `VerticalRecording` in `PulseCast.Core` names a new `vertical-yyyyMMdd-HHmmss.mp4` file for each session in the same folder as the landscape recording. The lane uses the encoder chosen for the session and its own FFmpeg process. A failure stays on that lane. A recorder that blocks the shared capture loop for 15 seconds is ended so landscape output continues. The recorder is never relaunched over its file. On stop, FFmpeg finishes the file and the lane status shows where it was saved, or warns that it may be incomplete. Save a copy still records only the landscape canvas.
 
 This also fixes a startup deadlock in dual output with screen capture: `CapturePipeBridge` held back landscape video until the vertical encoder connected, but that encoder starts only after landscape audio connects, and FFmpeg opens audio only after reading video. When the primary stream reconnects while the second output is running, only the landscape pipes are replaced, so the vertical output continues.
 
-Automated tests: `tests/PulseCast.App.Tests/VerticalRecordingTests.cs`. A run with fake capture and real FFmpeg on a cloud VM produced two finished MP4 files. Dell hardware check: **NOT RUN**.
+Automated tests: `tests/PulseCast.App.Tests/VerticalRecordingTests.cs`. Replacing a landscape pipe while a frame was still being written to it used to stop the shared capture loop for both outputs; the loop now continues on the new pipe. The primary reconnect test also keeps hold of the old audio pipe, so it can no longer close the replacement pipe by mistake and time out. A run with fake capture and real FFmpeg on a cloud VM produced two finished MP4 files. Dell hardware check: **NOT RUN**.
 
 ## Milestone 6.3
 
@@ -153,7 +167,7 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 
 ## Hide everything ends the stream
 
-Choosing Hide everything (still labeled "Privacy off" in the WinForms window and on Remote) hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
+Choosing Hide everything (still labeled "Privacy off" in the WinForms window; Remote now says "Hide everything") hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
 
 **Default decision:** ending the stream was chosen as the default on Jan 1, 2027, when Colin skipped the question. Colin can change it. Setting `StreamSessionController.EndStreamOnPrivacyOff` to `false` restores the earlier behavior, where the stream keeps running while hidden.
 

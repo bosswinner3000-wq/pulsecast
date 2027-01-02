@@ -153,6 +153,31 @@ public class SessionCommandControllerTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Take_WithFade_StartsFade_AndHidingEverythingCancelsIt()
+    {
+        _view.StudioModeOn = true;
+        _service.Studio.Enable();
+        var look = "layout:" + NamedLayoutCatalog.Get(NamedLayoutKind.Camera).DisplayName;
+
+        _service.Studio.StagePreview(look);
+        _commands.Take();
+        Assert.Null(_service.Layers.Fade.Current);
+
+        _service.Studio.Transition = StudioTransition.Fade;
+        _service.Studio.StagePreview(look);
+        _commands.Take();
+        Assert.NotNull(_service.Layers.Fade.Current?.ReleasedAt);
+
+        _commands.Surface.SetPrivacyOff(true);
+        Assert.Null(_service.Layers.Fade.Current);
+        Assert.True(_service.Preview.IsPrivacyCoverVisible);
+
+        _service.Studio.StagePreview(look);
+        _commands.Take();
+        Assert.Null(_service.Layers.Fade.Current);
+    }
+
+    [Fact]
     public void RemotePrivacy_StaysOff()
     {
         _commands.Surface.SetPrivacyOff(true);

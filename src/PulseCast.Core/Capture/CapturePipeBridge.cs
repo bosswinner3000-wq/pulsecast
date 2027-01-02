@@ -33,6 +33,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private byte[]? _latestPortrait;
     private CaptureFramePacer _pacer;
     private byte[]? _overlayCanvas;
+    private readonly FrameCrossfade _fade = new();
+    private readonly FrameCrossfade _verticalFade = new();
+    private TimedFade.Request? _fadeRequest;
+    private long _fadeSeen;
+    private readonly object _noFadeGate = new();
     private long _videoWritesStarted;
     private bool _previewOnly;
     private bool _carriedPending;
@@ -455,9 +460,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         byte[]? baseFrame = null; // Composed screen without overlays.
         byte[]? latest = null;
         var heldEpoch = _session.Privacy.Epoch;
+        DropFade(); // Requests from before this pump are stale.
 
         void DropHeldFrames()
         {
+            DropFade();
             baseFrame = null;
             latest = null;
             _latestPortrait = null;
@@ -539,6 +546,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             }
 
             telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
+            BeginFadeIfRequested(latest); // Before a new screen frame reuses this buffer.
             var fresh = _carriedPending;
             _carriedPending = false;
             _session.VideoQueue.PullDeferred();
@@ -581,36 +589,53 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
             // Overlays such as the camera change even when the screen is static, so
             // repaint them on every slot. With nothing to repaint, the base is the output.
-            var hasLayers = _layers is { HasVisibleLayers: true };
-            var hasVertical = _layers is not null && (_publishVertical || _verticalCanvas is { Enabled: true });
-            var hadLayers = latest is not null && !ReferenceEquals(latest, baseFrame);
-            if (fresh || hasLayers || hasVertical || hadLayers)
+            bool repaint;
+            byte[]? portrait = null;
+            lock (_layers?.Fade.ComposeGate ?? _noFadeGate)
             {
-                if (!IsCurrent(epoch))
+                BeginFadeIfRequested(latest);
+                var hasLayers = _layers is { HasVisibleLayers: true };
+                var hasVertical = _layers is not null && (_publishVertical || _verticalCanvas is { Enabled: true });
+                var hadLayers = latest is not null && !ReferenceEquals(latest, baseFrame);
+                repaint = fresh || hasLayers || hasVertical || hadLayers || _fade.IsActive;
+                if (repaint)
                 {
-                    DropHeldFrames();
-                    continue;
+                    if (!IsCurrent(epoch))
+                    {
+                        DropHeldFrames();
+                        continue;
+                    }
+
+                    // Milestone 2.3: portrait canvas from the same base, which stays free of overlays.
+                    portrait = ComposeVerticalIfEnabled(baseFrame);
+
+                    // Milestone 2.2: overlays (stub camera / image / text) on the same
+                    // canvas the pipe and preview publish — receiver matches preview.
+                    latest = baseFrame;
+                    if (hasLayers)
+                    {
+                        _overlayCanvas ??= new byte[baseFrame.Length];
+                        baseFrame.CopyTo(_overlayCanvas, 0);
+                        LayerOverlayCompositor.Apply(_overlayCanvas, VideoWidth, VideoHeight, _layers!);
+                        latest = _overlayCanvas;
+                    }
+
+                    latest = ApplyFade(latest);
                 }
+            }
 
-                // Milestone 2.3: portrait canvas from the same base, which stays free of overlays.
-                PublishVerticalIfEnabled(baseFrame);
-
-                // Milestone 2.2: overlays (stub camera / image / text) on the same
-                // canvas the pipe and preview publish — receiver matches preview.
-                latest = baseFrame;
-                if (hasLayers)
+            if (repaint)
+            {
+                if (portrait is not null && IsCurrent(epoch))
                 {
-                    _overlayCanvas ??= new byte[baseFrame.Length];
-                    baseFrame.CopyTo(_overlayCanvas, 0);
-                    LayerOverlayCompositor.Apply(_overlayCanvas, VideoWidth, VideoHeight, _layers!);
-                    latest = _overlayCanvas;
+                    PublishVerticalPreview(portrait);
                 }
 
                 // Copy into the preview slot before the next slot reuses this canvas.
                 // Preview faults are isolated so they cannot kill the encode pipe.
                 if (IsCurrent(epoch))
                 {
-                    PublishPreview(latest);
+                    PublishPreview(latest!);
                 }
             }
 
@@ -636,6 +661,64 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
 
         }
+    }
+
+    /// <summary>Snapshots what is on screen before this slot overwrites it.</summary>
+    private void BeginFadeIfRequested(byte[]? shown)
+    {
+        var fade = _layers?.Fade;
+        var request = fade?.Current;
+        if (fade is null || request is null || request.Id == _fadeSeen)
+        {
+            return;
+        }
+
+        _fadeSeen = request.Id;
+        if (shown is null || request.Progress(fade.Clock()) >= 1)
+        {
+            // Nothing shown yet, or nothing since privacy off, so switch at once.
+            DropFade();
+            return;
+        }
+
+        _fadeRequest = request;
+        _fade.Start(shown);
+        _verticalFade.Start(_latestPortrait);
+    }
+
+    /// <summary>1 when there is no fade or it was cancelled.</summary>
+    private double FadeProgress()
+    {
+        var fade = _layers?.Fade;
+        return fade is not null && _fadeRequest is { } request && fade.Current is not null
+            ? request.Progress(fade.Clock())
+            : 1;
+    }
+
+    private byte[] ApplyFade(byte[] composed)
+    {
+        if (!_fade.IsActive)
+        {
+            return composed;
+        }
+
+        var output = _fade.Apply(composed, FadeProgress());
+        if (!_fade.IsActive)
+        {
+            // Leave _fadeSeen alone so a request that just arrived still runs.
+            _verticalFade.Clear();
+            _fadeRequest = null;
+        }
+
+        return output;
+    }
+
+    private void DropFade()
+    {
+        _fade.Clear();
+        _verticalFade.Clear();
+        _fadeRequest = null;
+        _fadeSeen = _layers?.Fade.Current?.Id ?? _fadeSeen;
     }
 
     private bool IsCurrent(long epoch) => _session.Privacy.TryAdmit() && _session.Privacy.Epoch == epoch;
@@ -846,14 +929,14 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
     }
 
-    private void PublishVerticalIfEnabled(byte[] landscapeBase)
+    private byte[]? ComposeVerticalIfEnabled(byte[] landscapeBase)
     {
         var vertical = _verticalCanvas;
         var layers = _layers;
         // A published vertical lane keeps composing even if the preview toggle is off.
         if (vertical is null || layers is null || (!vertical.Enabled && !_publishVertical))
         {
-            return;
+            return null;
         }
 
         try
@@ -868,11 +951,29 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 force: _publishVertical);
             if (portrait.Length == 0)
             {
-                return;
+                return null;
+            }
+
+            if (_verticalFade.IsActive)
+            {
+                portrait = _verticalFade.Apply(portrait, FadeProgress());
             }
 
             _latestPortrait = portrait;
-            _verticalPreview?.Publish(portrait, vertical.Width, vertical.Height);
+            return portrait;
+        }
+        catch (Exception)
+        {
+            // Vertical preview/telemetry faults must not kill the encode pipe.
+            return null;
+        }
+    }
+
+    private void PublishVerticalPreview(byte[] portrait)
+    {
+        try
+        {
+            _verticalPreview?.Publish(portrait, _verticalCanvas!.Width, _verticalCanvas.Height);
         }
         catch (Exception)
         {

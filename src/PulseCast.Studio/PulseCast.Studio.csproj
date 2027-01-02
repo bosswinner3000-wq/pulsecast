@@ -9,6 +9,7 @@
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <Version>0.6.1</Version>
+    <StartupObject>PulseCast.Studio.Program</StartupObject>
     <ApplicationIcon>..\..\assets\brand\pulsecast.ico</ApplicationIcon>
   </PropertyGroup>
 
