@@ -40,17 +40,19 @@ public static class ConfigurationService
     /// or the write would replace the file with defaults.
     /// A missing or empty file returns true and default preferences.
     /// </summary>
-    public static bool TryLoad(out StreamPreferences preferences)
+    public static bool TryLoad(out StreamPreferences preferences) => TryLoad(ConfigPath, out preferences);
+
+    internal static bool TryLoad(string path, out StreamPreferences preferences)
     {
         preferences = new StreamPreferences();
-        if (!File.Exists(ConfigPath))
+        if (!File.Exists(path))
         {
             return true;
         }
 
         try
         {
-            var raw = File.ReadAllText(ConfigPath);
+            var raw = File.ReadAllText(path);
             if (string.IsNullOrWhiteSpace(raw))
             {
                 return true;
@@ -58,6 +60,12 @@ public static class ConfigurationService
 
             var node = JsonNode.Parse(raw);
             if (node is not JsonObject obj)
+            {
+                return false;
+            }
+
+            // A newer format reads as unreadable, so it and the saved keys are left alone.
+            if (!CompatibilityPolicy.CanReadSettings(obj))
             {
                 return false;
             }
@@ -106,6 +114,10 @@ public static class ConfigurationService
     public static void Save(StreamPreferences preferences)
     {
         ArgumentNullException.ThrowIfNull(preferences);
+        if (SafeMode.IsActive)
+        {
+            throw new IOException(SafeMode.ReadOnlyNotice);
+        }
 
         var destination = string.IsNullOrWhiteSpace(preferences.Destination)
             ? OutputDestination.FromPlatform(preferences.Platform, preferences.ServerUrl)

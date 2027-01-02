@@ -1,6 +1,18 @@
 namespace PulseCast.App.Services;
 
-/// <summary>Finds, downloads, and applies app updates. Milestone 6.2 can wrap this for staging and rollback.</summary>
+/// <summary>Keeps the previous version and its settings after an update.</summary>
+internal interface IUpdateRollbackSource
+{
+    /// <summary>Finishes a requested rollback. Returns the version this one can go back to, or null.</summary>
+    string? ReconcileRollback();
+
+    /// <summary>Schedules the previous version to install and relaunch once this process exits.</summary>
+    void RollbackAfterExit();
+
+    void DiscardRollback();
+}
+
+/// <summary>Finds, downloads, and applies app updates.</summary>
 internal interface IAppUpdateSource
 {
     /// <summary>False for builds that were not installed by the installer.</summary>
@@ -23,6 +35,9 @@ internal interface IAppUpdateSource
 internal sealed class QuietUpdater
 {
     internal const string ReadyStatus = "Update ready. It installs when you close PulseCast.";
+    internal const string CheckedStatus = "Update checked and ready. It installs when you close PulseCast.";
+    internal const string RollbackButtonText = "Go back";
+    internal const string RollbackFailedStatus = "Couldn't go back to the previous version. Close other copies of PulseCast and try again.";
     internal const string LogFileName = "updates.log";
     internal const string AttemptFileName = "update-attempt.txt";
     private const long MaxLogBytes = 64 * 1024;
@@ -37,8 +52,16 @@ internal sealed class QuietUpdater
     private bool _closeSeen;
     private bool _applied;
 
-    public QuietUpdater(IAppUpdateSource source, string stateDirectory, Func<bool> otherInstanceRunning)
+    private readonly IUpdateRollbackSource? _rollback;
+    private string? _rollbackVersion;
+    private bool _rollbackRequested;
+    private bool _rollbackFailed;
+    private bool _updatesPaused;
+
+    public QuietUpdater(IAppUpdateSource source, string stateDirectory, Func<bool> otherInstanceRunning,
+        IUpdateRollbackSource? rollback = null)
     {
+        _rollback = rollback;
         _source = source;
         _stateDirectory = stateDirectory;
         _otherInstanceRunning = otherInstanceRunning;
@@ -47,8 +70,71 @@ internal sealed class QuietUpdater
     public static string DefaultStateDirectory => Path.GetDirectoryName(Capture.PipelineTelemetry.DefaultReportPath)!;
 
     /// <summary>One plain line for the UI, or null when there is nothing to say or a session is busy.</summary>
-    public string? StatusFor(bool sessionBusy) =>
-        !sessionBusy && _readyVersion is not null ? ReadyStatus : null;
+    public string? StatusFor(bool sessionBusy)
+    {
+        if (sessionBusy) return null;
+        if (_rollbackFailed) return RollbackFailedStatus;
+        if (_rollbackVersion is { } previous) return $"Go back to PulseCast {previous} and the settings you had before this update.";
+        if (_updatesPaused) return SafeMode.Status;
+        return _readyVersion is null ? null : _rollback is null ? ReadyStatus : CheckedStatus;
+    }
+
+    /// <summary>The plain list of checks a ready update passed. Empty when none is ready.</summary>
+    public IReadOnlyList<string> PassedChecks => _readyVersion is null || _rollback is null
+        ? []
+        : ["The download is complete and unchanged.", "The new version started on its own.", "The new version can read your settings."];
+
+    public bool CanRollback(bool sessionBusy) => !sessionBusy && _rollbackVersion is not null && !_rollbackRequested;
+
+    /// <summary>Call first, before settings are read, so a finished rollback restores them.</summary>
+    public void BeginLaunch()
+    {
+        try
+        {
+            if (_rollback is not null && !_otherInstanceRunning()) _rollbackVersion = _rollback.ReconcileRollback();
+        }
+        catch (Exception ex)
+        {
+            Log("rollback start", ex);
+        }
+    }
+
+    /// <summary>Safe Mode: no update is downloaded or applied, but rollback stays available.</summary>
+    public void PauseUpdates() => _updatesPaused = true;
+
+    /// <summary>Call only from a user click. On true the host closes now and then calls <see cref="TryApplyAtExit"/>.</summary>
+    public bool RequestRollback(bool sessionBusy)
+    {
+        if (!CanRollback(sessionBusy) || _applied) return false;
+        try
+        {
+            _rollbackFailed = _otherInstanceRunning();
+        }
+        catch (Exception ex)
+        {
+            Log("rollback", ex);
+            _rollbackFailed = true;
+        }
+
+        _rollbackRequested = !_rollbackFailed;
+        return _rollbackRequested;
+    }
+
+    /// <summary>The new version has proven itself, so the previous one is no longer kept.</summary>
+    public void NoteCleanSession()
+    {
+        if (_rollbackVersion is null || _updatesPaused || _rollbackRequested) return;
+        _rollbackVersion = null;
+        _rollbackFailed = false;
+        try
+        {
+            _rollback!.DiscardRollback();
+        }
+        catch (Exception ex)
+        {
+            Log("rollback cleanup", ex);
+        }
+    }
 
     /// <summary>
     /// Call before any session can start. Returns true when the host must exit now so a
@@ -59,7 +145,7 @@ internal sealed class QuietUpdater
     {
         try
         {
-            if (!_source.IsSupported || _source.PendingVersion is not { } version || _otherInstanceRunning())
+            if (_updatesPaused || !_source.IsSupported || _source.PendingVersion is not { } version || _otherInstanceRunning())
             {
                 return false;
             }
@@ -91,7 +177,7 @@ internal sealed class QuietUpdater
     {
         try
         {
-            if (!_source.IsSupported)
+            if (_updatesPaused || !_source.IsSupported)
             {
                 return;
             }
@@ -128,7 +214,15 @@ internal sealed class QuietUpdater
         _closing.Cancel();
         try
         {
-            if (_applied || !_closeSeen || _busyAtClose || sessionBusy || _readyVersion is null
+            if (_rollbackRequested)
+            {
+                if (_applied || _busyAtClose || sessionBusy || _otherInstanceRunning()) return false;
+                _rollback!.RollbackAfterExit();
+                _applied = true;
+                return true;
+            }
+
+            if (_updatesPaused || _applied || !_closeSeen || _busyAtClose || sessionBusy || _readyVersion is null
                 || _otherInstanceRunning())
             {
                 return false;

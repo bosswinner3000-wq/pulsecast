@@ -411,6 +411,11 @@ public class MainForm : Form, IStreamSessionView
 
     internal bool BlocksUpdate => _session.BlocksUpdate || _replaySaveInFlight;
 
+    /// <summary>Busy state from before closing stopped the session.</summary>
+    internal bool WasBusyAtClose { get; private set; }
+
+    internal StreamSessionController Session => _session;
+
     private bool _closeAfterStop;
     private bool _stopInProgress;
     private bool _replaySaveInFlight;
@@ -430,6 +435,7 @@ public class MainForm : Form, IStreamSessionView
         }
 
         _stopInProgress = true;
+        WasBusyAtClose = BlocksUpdate;
         try
         {
             StopLanRemote();

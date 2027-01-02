@@ -17,7 +17,12 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Engine separation, slice 1: `PulseCast.Core` (PR #27)** | **Merged** (`912f11a07bdbef0775c2ba2c1e544e24769fd7a1`) |
 | **Engine separation, slice 2: preferences and saved keys (PR #29)** | **Merged** (`ea7da3a1b9241d26c0ac5982f8bceb6cf11f618e`) |
 | **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574`) |
-| **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
+| **6.1 phase 3: quiet updates (PR #36)** | **Merged** (`3699045`) |
+| **6.2 update safety** | **In review on `cursor/update-safety-6d96`** |
+
+## Milestone 6.2: update safety
+
+Details and the compatibility policy: `docs/MILESTONE-6.2.md`. New versions are unpacked beside the installed one and checked before they apply. One click goes back to the previous version and its settings until the new version runs a clean session. Safe Mode starts after two failed launches or with Shift held. `scripts/Test-Installer.ps1 -UpdateFeed` on a Windows Server 2022 cloud VM: **PASS** (0.6.1 to 0.6.2 and back to 0.6.1 with settings restored, from a local feed). Real GitHub release: **NOT RUN**. Dell check: **NOT RUN**. The extension API is not built yet; it is the next 6.2 step.
 
 ## Frame processing (PR #30)
 

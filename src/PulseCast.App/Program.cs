@@ -1,35 +1,55 @@
 using System.Windows.Forms;
+using PulseCast.App.Services;
 
 namespace PulseCast.App;
 
 internal static class Program
 {
     [STAThread]
-    static void Main()
+    static int Main(string[] args)
     {
+        // An older version runs this copy from a side folder to check it before updating.
+        if (StagedUpdateCheck.IsRequested(args))
+        {
+            return StagedUpdateCheck.RunSelfCheck(args);
+        }
+
         // Handles installer hooks and exits during install/uninstall, so it must run first.
         Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
-        var updater = Services.VelopackUpdateSource.CreateForInstalledApp();
+        var updater = VelopackUpdateSource.CreateForInstalledApp();
+        updater?.BeginLaunch();
         if (updater?.TryApplyAtStartup() == true)
         {
-            return;
+            return 0;
+        }
+
+        if (updater is not null && !VelopackUpdateSource.OtherInstanceRunning()
+            && SafeMode.Begin(QuietUpdater.DefaultStateDirectory, Control.ModifierKeys.HasFlag(Keys.Shift)))
+        {
+            updater.PauseUpdates();
         }
 
         ApplicationConfiguration.Initialize();
-        if (!Services.AppDataPaths.Initialize())
+        if (!AppDataPaths.Initialize())
         {
             MessageBox.Show(
                 "PulseCast couldn't open its settings folder. Close any other copy of PulseCast, check that your disk has free space, and try again. Your saved settings and keys were not changed.",
                 "PulseCast",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
-            return;
+            return 0;
         }
 
         var form = new MainForm();
         using var updates = updater is null ? null : new UI.QuietUpdateHost(form, updater);
         updates?.Start();
+        // A crash shortly after the window opens still counts as a failed start.
+        using var started = new System.Windows.Forms.Timer { Interval = 10_000 };
+        started.Tick += (_, _) => { started.Stop(); SafeMode.MarkStarted(); };
+        started.Start();
         Application.Run(form);
+        SafeMode.MarkStarted();
         updates?.Finish();
+        return 0;
     }
 }

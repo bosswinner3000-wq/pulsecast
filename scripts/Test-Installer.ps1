@@ -34,10 +34,11 @@ function Wait-Until([scriptblock]$condition, $what, $seconds = 60) {
 }
 
 $telemetry = Join-Path $env:LOCALAPPDATA 'PulseCast\telemetry'
-$stateFiles = 'updates.log', 'update-attempt.txt', 'update-verified.txt' | ForEach-Object { Join-Path $telemetry $_ }
+$updates = Join-Path $env:LOCALAPPDATA 'PulseCast\updates'
+$stateFiles = @('updates.log', 'update-attempt.txt', 'update-verified.txt', 'startup-attempts.txt' | ForEach-Object { Join-Path $telemetry $_ }) + $updates
+foreach ($path in $stateFiles) { if (Test-Path $path) { throw "$path already exists. Run this test on a clean user profile." } }
 if ($UpdateFeed) {
     $UpdateFeed = (Resolve-Path $UpdateFeed).Path
-    foreach ($path in $stateFiles) { if (Test-Path $path) { throw "$path already exists. Run this test on a clean user profile." } }
 }
 
 $previousBackend = $env:PULSECAST_CAMERA_BACKEND
@@ -96,6 +97,46 @@ try {
         $plain = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($keyFile), $null, 'CurrentUser'))
         if ($plain -ne $dummy) { throw 'The saved key could not be read after the update.' }
         Write-Host 'PASS settings and saved key survive the update'
+
+        $newVersion = (Get-Content $marker -Raw).Trim()
+        Set-Content $config '{"FirstRunCompleted":true,"SaveKeyForReuse":true,"BitrateKbps":2345}' -Encoding ascii
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class RollbackClicker {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+    public static bool Click(IntPtr window, string text) {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(window, (h, l) => {
+            var s = new StringBuilder(64);
+            GetWindowText(h, s, 64);
+            if (s.ToString() == text && IsWindowVisible(h)) { found = h; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found != IntPtr.Zero && PostMessage(found, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+    }
+}
+'@
+        $app = Start-Process $exe -PassThru
+        Wait-Until { $app.Refresh(); $app.MainWindowHandle -ne 0 } 'the updated app window'
+        Wait-Until { $app.Refresh(); [RollbackClicker]::Click($app.MainWindowHandle, 'Go back') } 'the rollback button' 20
+        if (-not $app.WaitForExit(60000)) { throw 'The app did not close for rollback.' }
+        Wait-Until { try { (Get-Content $marker -Raw).Trim() -eq $oldVersion } catch { $false } } 'the rollback to apply' 120
+        Wait-Until { Get-Process PulseCast.App -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } } 'the relaunched app'
+        $app = Get-Process PulseCast.App | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+        $restored = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash -join ','
+        if ($before -ne $restored) { throw 'Rollback did not restore the settings.' }
+        Start-Sleep -Seconds 3
+        [void]$app.CloseMainWindow()
+        if (-not $app.WaitForExit(60000)) { throw 'The rolled-back app did not close.' }
+        Start-Sleep -Seconds 3
+        if ((Get-Content $marker -Raw).Trim() -ne $oldVersion) { throw 'The skipped update was applied again.' }
+        Write-Host "PASS rollback $newVersion -> $oldVersion with settings restored"
     }
 
     $sentinel = Join-Path $data 'sentinel.txt'
@@ -109,12 +150,13 @@ try {
 }
 finally {
     if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+    Get-Process PulseCast.App -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$env:LOCALAPPDATA\PulseCast*" } | ForEach-Object { $_.Kill(); $_.WaitForExit() }
     $env:PULSECAST_CAMERA_BACKEND = $previousBackend
     if ($UpdateFeed) {
         $env:PULSECAST_TEST_UPDATE_FEED = $null
         $log = Join-Path $telemetry 'updates.log'
         if (Test-Path $log) { Get-Content $log | Write-Host }
-        $stateFiles | Where-Object { Test-Path $_ } | Remove-Item -Force
     }
+    $stateFiles | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
     if (Test-Path $data) { Remove-Item $data -Recurse -Force }
 }

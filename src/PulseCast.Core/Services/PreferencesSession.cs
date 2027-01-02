@@ -52,6 +52,7 @@ internal sealed class PreferencesSession
             preferences.SaveAlsoKeyForReuse = StreamKeyStore.MayExist(StreamKeySlot.Also);
         }
 
+        if (SafeMode.IsActive) SafeMode.Simplify(preferences);
         Normalize(preferences);
         return new LoadedPreferences(preferences, unreadable);
     }
@@ -139,6 +140,7 @@ internal sealed class PreferencesSession
     /// <summary>Call when the user changes a key. Returns the notice to show when saving fails.</summary>
     public string? KeyEdited(StreamKeySlot slot, bool enabled, string? key)
     {
+        if (SafeMode.IsActive) return enabled ? SafeMode.ReadOnlyNotice : null;
         State(slot).RestoreUnresolved = false;
         return Persist(slot, enabled, key);
     }
@@ -146,6 +148,8 @@ internal sealed class PreferencesSession
     /// <summary>Saves preferences and keys for a launch. File errors never block the launch.</summary>
     public StartSaveResult SaveForStart(StreamConfig config, bool advancedVisible, bool savePrimary, bool saveAlso)
     {
+        if (SafeMode.IsActive) return new StartSaveResult(null, null);
+
         try
         {
             var prefs = config.ToPreferences();
@@ -169,7 +173,7 @@ internal sealed class PreferencesSession
     public static string KeepKeyNoticeVisible(string? keyNotice, string activity) =>
         keyNotice is not null && activity != keyNotice ? JoinNotices(keyNotice, activity)! : activity;
 
-    public static bool ShouldShowFirstRun() => !ConfigurationService.Load().FirstRunCompleted;
+    public static bool ShouldShowFirstRun() => !SafeMode.IsActive && !ConfigurationService.Load().FirstRunCompleted;
 
     /// <summary>Records that the guide was finished or skipped. Returns a notice on failure.</summary>
     public static string? CompleteFirstRun()

@@ -7,6 +7,7 @@ Capture -> Queue -> GPU Compositor -> Hardware Encoder -> Output (RTMP / RTMPS, 
 Hotkeys use the `HotkeyKey` enum, and the WinForms `UiThreadDispatcher` implements `IUiThreadDispatcher` for remote work.
 `PreferencesSession` in Core owns preferences loading, saved-key handling, and first-run completion.
 `StreamSessionController` owns start/stop, status, and health behavior and drives the window through `IStreamSessionView`.
+Update safety lives in Core (`StagedUpdateCheck`, `UpdateRollbackStore`, `SafeMode`, `CompatibilityPolicy`); see `docs/MILESTONE-6.2.md`.
 
 Milestone 5.1 wires SRT, WHIP, and Save a copy / Record to this PC in the publisher path.
 WHIP uses https:// endpoints, `-authorization` for an optional Bearer token, and `-bf 0`.
