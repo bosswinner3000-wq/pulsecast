@@ -348,6 +348,8 @@ public sealed partial class StreamService : IAsyncDisposable
             _resolvedFfmpegPath = resolvedFfmpeg;
             _rtmpRetryCount = 0;
             _alsoRtmpRetryCount = 0;
+            _firstRecordingPath = null;
+            ContinuedRecordingPath = null;
             PrepareLanes(config);
             ReportRecorder?.Begin(config.StreamKey, config.AlsoStreamKey, config.ServerUrl, config.AlsoServerUrl);
             LastEncoderSelectionExplanation = null;
@@ -1101,6 +1103,11 @@ public sealed partial class StreamService : IAsyncDisposable
                     config.CaptureVideoPipePath = shared.VideoPipePath;
                     config.CaptureAudioPipePath = shared.AudioPipePath;
                 }
+            }
+
+            if (!immediate)
+            {
+                KeepEarlierRecording(config);
             }
 
             relaunch = await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);

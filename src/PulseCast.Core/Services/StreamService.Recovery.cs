@@ -37,6 +37,32 @@ public sealed partial class StreamService
     private int RetriesUsed(int retries, bool delivered, TimeSpan uptime)
         => delivered && uptime >= RepublishStableAfter ? 0 : retries;
 
+    private string? _firstRecordingPath;
+
+    /// <summary>The new file a reconnect continued Save a copy in, or null when there is none.</summary>
+    public string? ContinuedRecordingPath { get; private set; }
+
+    /// <summary>FFmpeg overwrites its output, so a relaunch records beside what was already saved.</summary>
+    private void KeepEarlierRecording(StreamConfig config)
+    {
+        if (!config.RecordLocally || config.LocalRecordingPath is not { Length: > 0 } current
+            || !VerticalRecording.HasContent(current))
+        {
+            return;
+        }
+
+        var first = _firstRecordingPath ??= current;
+        var stem = Path.Combine(Path.GetDirectoryName(first) ?? string.Empty, Path.GetFileNameWithoutExtension(first));
+        var extension = Path.GetExtension(first);
+        var next = current;
+        for (var part = 2; File.Exists(next); part++)
+        {
+            next = $"{stem}-{part}{extension}";
+        }
+
+        config.LocalRecordingPath = ContinuedRecordingPath = next;
+    }
+
     private bool FallbackEncoderAvailable =>
         LastEncoderSelection?.Capabilities
             .FirstOrDefault(c => string.Equals(c.Label, EncoderLabels.Windows, StringComparison.OrdinalIgnoreCase))

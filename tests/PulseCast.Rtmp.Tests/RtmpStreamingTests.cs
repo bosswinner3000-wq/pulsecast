@@ -121,6 +121,29 @@ public class RtmpStreamingTests
     });
 
     [BundledFfmpegFact]
+    public void Reconnect_ContinuesTheSavedCopyInANewFile() => Run(rig =>
+    {
+        var server = rig.Server();
+        var copy = Path.Combine(rig.Dir, "copy.mp4");
+        var next = Path.Combine(rig.Dir, "copy-2.mp4");
+        rig.Service.RepublishBackoff = TimeSpan.FromMilliseconds(200);
+        rig.Vm.SaveCopy = true;
+        rig.Vm.RecordingPath = copy;
+        rig.GoLive(server);
+        var c = rig.Receiving(server);
+        rig.Until(() => File.Exists(copy) && new FileInfo(copy).Length > 0, "saved copy");
+        c.Drop();
+
+        rig.Receiving(server, index: 1);
+        rig.Until(() => rig.Vm.Status.Contains(next), "new copy path");
+        Assert.Equal(copy, rig.Vm.RecordingPath);
+        rig.Click();
+        rig.Until(() => rig.Vm.IsEditing, "stop");
+        Assert.True(new FileInfo(copy).Length > 0 && new FileInfo(next).Length > 0);
+        Assert.Contains(next, rig.Vm.Status);
+    });
+
+    [BundledFfmpegFact]
     public void ReceiverDown_KeepsRetrying_AndRecoversWhenItReturns() => Run(rig =>
     {
         var server = rig.Server();
@@ -135,10 +158,7 @@ public class RtmpStreamingTests
         rig.GoLive(server);
         rig.Receiving(server).Drop();
 
-        // Other software on the machine can probe the port while the retry is refused.
-        int Next() => server.Connections.ToList().FindIndex(1, c => c.PublishName is not null);
-        rig.Until(() => Next() > 0, "a later connection", failFast: true);
-        var again = rig.Receiving(server, Next());
+        var again = rig.Receiving(server, index: 1);
         Assert.Equal(3, rig.Launches.Count);
         Assert.True(again.PublishName == Key, "The receiver got a different stream key.");
         rig.Until(() => rig.Vm.Badge == "LIVE", "live again");

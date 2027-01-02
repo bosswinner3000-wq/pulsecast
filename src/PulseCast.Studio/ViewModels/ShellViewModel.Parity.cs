@@ -69,6 +69,14 @@ public sealed partial class ShellViewModel
 
     private string WithLanes(string text)
     {
+        text = WithLaneStatus(text);
+        return _service.ContinuedRecordingPath is { } copy && !_hidden
+            ? $"{text} After reconnecting, your copy continues in {copy}"
+            : text;
+    }
+
+    private string WithLaneStatus(string text)
+    {
         if (!HasAlso) return text;
         var lanes = _service.Lanes;
         if (IsRunning)

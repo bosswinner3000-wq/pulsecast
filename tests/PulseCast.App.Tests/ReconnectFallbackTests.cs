@@ -95,6 +95,32 @@ public sealed class ReconnectFallbackTests : IDisposable
         Assert.True(service.Status == StreamStatus.Running, service.LastFailure);
     }
 
+    [Fact(Timeout = 20000)]
+    public async Task Reconnect_KeepsTheEarlierCopy_AndRecordsToANewFile()
+    {
+        var first = Path.Combine(_dir, "copy.mp4");
+        string Part(int n) => Path.Combine(_dir, $"copy-{n}.mp4");
+        await using var service = Service((n, _) =>
+        {
+            if (n == 1) File.WriteAllText(first, "before");
+            if (n == 3) File.WriteAllText(Part(2), "between");
+            return n switch { 1 or 3 => "exit -10054", 2 => "exit -138", _ => Idle };
+        });
+        service.RepublishBackoff = TimeSpan.Zero;
+        var config = MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows, "h264_mf");
+        config.RecordLocally = true;
+        config.LocalRecordingPath = first;
+
+        await service.StartAsync(config);
+        await WaitFor(() => _launches.Count == 4 && service.Status == StreamStatus.Running);
+
+        Assert.Equal(
+            new[] { first, Part(2), Part(2), Part(3) }.Select(FfmpegCommandBuilder.NormalizeTeeTarget),
+            _launches.Select(l => l.Args[^1][(l.Args[^1].LastIndexOf(']') + 1)..]));
+        Assert.Equal(Part(3), service.ContinuedRecordingPath);
+        Assert.Equal(first, config.LocalRecordingPath);
+    }
+
     [Fact(Timeout = 25000)]
     public async Task SecondDestination_ReconnectsOnNewPipes_WhilePrimaryContinues()
     {
