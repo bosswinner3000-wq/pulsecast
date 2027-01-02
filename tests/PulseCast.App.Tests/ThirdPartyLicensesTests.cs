@@ -33,7 +33,9 @@ public class ThirdPartyLicensesTests : IDisposable
     {
         var catalog = ThirdPartyLicenses.Load(_dir);
         Assert.Null(catalog.SourceUrl);
-        Assert.Equal(7, catalog.Notices.Count);
+        Assert.Equal(8, catalog.Notices.Count);
+        var qr = Assert.Single(catalog.Notices, n => n.Name == "QRCoder");
+        Assert.Contains("Raffael Herrmann", qr.Text);
         Assert.All(catalog.Notices, n => Assert.False(string.IsNullOrWhiteSpace(n.Text)));
         Assert.Contains("Independent JPEG Group", catalog.Notices[0].Text);
     }
@@ -47,7 +49,7 @@ public class ThirdPartyLicensesTests : IDisposable
         WriteBundle(url);
         var catalog = ThirdPartyLicenses.Load(_dir);
         Assert.Equal(expected, catalog.SourceUrl);
-        Assert.Equal(8, catalog.Notices.Count);
+        Assert.Equal(9, catalog.Notices.Count);
         if (expected is not null)
         {
             Assert.Contains(expected, catalog.Summary);

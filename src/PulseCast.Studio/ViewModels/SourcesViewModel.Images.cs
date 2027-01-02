@@ -28,6 +28,13 @@ public sealed partial class SourcesViewModel
         return true;
     }
 
+    internal (float Left, float Top, float Right, float Bottom) CropOf(PreviewLayer l)
+    {
+        if (!_editVertical) return (l.CropLeft, l.CropTop, l.CropRight, l.CropBottom);
+        var p = _service.Vertical.EnsurePlacement(l);
+        return (p.CropLeft, p.CropTop, p.CropRight, p.CropBottom);
+    }
+
     private static string DescribeImage(PreviewLayer layer) =>
         layer.Image is null ? "This source shows a plain color block. Choose an image to replace it."
         : layer.IsImageLoading ? "Loading image…"

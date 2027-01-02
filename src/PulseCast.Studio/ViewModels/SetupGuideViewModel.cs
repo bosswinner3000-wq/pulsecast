@@ -92,11 +92,12 @@ public sealed class SetupGuideViewModel : ObservableObject
     public string DoneText => OutputDestination.IsRecordOnly(_destination)
         ? "Click Start recording when you are ready. PulseCast handles the rest."
         : OutputSettingsRules.IsWhip(_destination) ? "Click Go live when you are ready."
+        : _destination == OutputDestination.CustomRtmp ? "Paste the server address and stream key from your platform on the main window, then click Go live. Your key is saved on this PC only if you turn on Remember my key."
         : $"Paste your stream key on the main window, then click Go live when you are ready to stream on {(_destination is OutputDestination.Twitch or OutputDestination.YouTube ? _destination : "your platform")}. Your key is saved on this PC only if you turn on Remember my key.";
 
     internal void Open(bool firstRun)
     {
-        var simple = new List<string> { OutputDestination.Twitch, OutputDestination.YouTube, OutputDestination.RecordToThisPc };
+        var simple = new List<string> { OutputDestination.Twitch, OutputDestination.YouTube, OutputDestination.CustomRtmp, OutputDestination.RecordToThisPc };
         var current = _shell.Destination;
         // A returning user keeps whatever destination they already use.
         if (!simple.Contains(current) && !(firstRun && current == OutputDestination.LocalTest)) simple.Add(current);

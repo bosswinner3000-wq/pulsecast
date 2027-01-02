@@ -19,6 +19,7 @@ public sealed class LayerOverlay : FrameworkElement
     private Handle _handle;
     private string? _dragId;
     private Point _last;
+    private bool _dragVertical;
 
     public LayerOverlay()
     {
@@ -72,29 +73,29 @@ public sealed class LayerOverlay : FrameworkElement
         var graph = _sources!.Graph;
         if (graph.Selected is { } selected)
         {
-            var handle = PreviewLayerHitTest.Hit(selected, x, y);
+            var handle = _sources.HitBox(selected, x, y);
             if (handle is not (Handle.None or Handle.Body)) return (selected, handle);
         }
 
-        return graph.HitTest(x, y) is { } hit ? (hit, Handle.Body) : (null, Handle.None);
+        return _sources.HitLayer(x, y) is { } hit ? (hit, Handle.Body) : (null, Handle.None);
     }
 
     internal bool BeginDrag(Point p)
     {
         var (layer, handle) = Hit(p);
         if (layer is null) return false;
-        (_dragId, _handle, _last) = (layer.Id, handle, p);
+        (_dragId, _handle, _last, _dragVertical) = (layer.Id, handle, p, _sources!.EditVertical);
         if (!ReferenceEquals(_sources!.Graph.Selected, layer)) _sources.Graph.Select(layer.Id);
         return true;
     }
 
     internal void DragTo(Point p)
     {
-        if (_dragId is null || !Active) return;
+        if (_dragId is null || !Active || _dragVertical != _sources!.EditVertical) return;
         var a = Area;
         var (dx, dy) = ((float)((p.X - _last.X) / a.Width), (float)((p.Y - _last.Y) / a.Height));
         _last = p;
-        _sources!.Graph.ApplyDrag(_dragId, _handle, dx, dy);
+        _sources.Drag(_dragId, _handle, dx, dy);
     }
 
     internal void EndDrag() => (_dragId, _handle) = (null, Handle.None);
@@ -144,7 +145,8 @@ public sealed class LayerOverlay : FrameworkElement
         {
             var selected = ReferenceEquals(layer, graph.Selected);
             if (!layer.Visible || (!idle && !selected)) continue;
-            var r = new Rect(a.X + layer.X * a.Width, a.Y + layer.Y * a.Height, layer.Width * a.Width, layer.Height * a.Height);
+            var b = _sources.BoxOf(layer);
+            var r = new Rect(a.X + b.X * a.Width, a.Y + b.Y * a.Height, b.Width * a.Width, b.Height * a.Height);
             var picture = idle ? IdlePicture(layer, r) : null;
             if (picture is not null)
             {
@@ -197,11 +199,12 @@ public sealed class LayerOverlay : FrameworkElement
         }
 
         int w = (int)Math.Ceiling(r.Width), h = (int)Math.Ceiling(r.Height);
-        var key = (w, h, layer.CropLeft, layer.CropTop, layer.CropRight, layer.CropBottom);
+        var c = _sources!.CropOf(layer);
+        var key = (w, h, c);
         if (_idlePictures.TryGetValue(layer.Id, out var cached) && ReferenceEquals(cached.Picture, picture) && cached.Key.Equals(key)) return cached.Image;
 
         var cache = new LayerPictureCache();
-        var pixels = cache.GetScaled(picture, w, h, layer.CropLeft, layer.CropTop, layer.CropRight, layer.CropBottom);
+        var pixels = cache.GetScaled(picture, w, h, c.Left, c.Top, c.Right, c.Bottom);
         var box = new byte[w * h * 4];
         int left = (w - cache.Width) / 2, top = (h - cache.Height) / 2;
         for (var y = 0; y < cache.Height; y++)

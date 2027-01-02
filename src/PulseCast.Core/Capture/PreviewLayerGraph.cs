@@ -125,7 +125,7 @@ public sealed class PreviewLayerGraph
     {
         var start = (layer.Width, layer.Height);
         var load = ImageLoader;
-        layer.ImageLoad = Task.Run(() =>
+        layer.ImageLoad = Services.DedicatedThread.Run(() =>
         {
             var image = load(pending.Path, ImageBudget(layer));
             lock (_gate)

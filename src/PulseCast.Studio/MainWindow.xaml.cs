@@ -60,6 +60,7 @@ public partial class MainWindow : Window
 
         Preview.Attach(viewModel.Preview);
         viewModel.PropertyChanged += OnViewModelChanged;
+        ConnectAdvanced(viewModel);
         Loaded += OnLoaded;
         Closing += OnClosing;
         Closed += (_, _) =>
@@ -100,6 +101,9 @@ public partial class MainWindow : Window
     {
         switch (e.PropertyName)
         {
+            case nameof(ShellViewModel.IsVerticalPreview):
+                Preview.Attach(ViewModel.Preview);
+                break;
             case nameof(ShellViewModel.IsHidden):
                 Preview.SetCovered(ViewModel.IsHidden);
                 break;

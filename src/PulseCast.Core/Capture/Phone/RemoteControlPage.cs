@@ -121,7 +121,7 @@ public static class RemoteControlPage
                   <p id="loadWarning" class="warn" hidden></p>
                   <p id="syncStatus" class="muted">Sync: waiting for the PC.</p>
                   <p id="muteStatus" class="muted">Mutes: waiting for the PC.</p>
-                  <p id="sessionStatus" class="muted">Privacy, replay, studio, and virtual camera status appear here.</p>
+                  <p id="sessionStatus" class="muted">Hidden, replay, studio, and virtual camera status appear here.</p>
                   <p id="commandNotice" role="status" hidden></p>
                   <p id="errorBox" role="alert" hidden></p>
                 </section>
@@ -146,9 +146,9 @@ public static class RemoteControlPage
                   <div class="row" role="group" aria-labelledby="sessionHeading">
                     <button type="button" class="primary" id="goLive">Go live</button>
                     <button type="button" class="danger" id="stop">Stop</button>
-                    <button type="button" id="privacyOff">Privacy off</button>
+                    <button type="button" id="privacyOff">Hide everything</button>
                     <button type="button" id="saveReplay">Save replay</button>
-                    <button type="button" id="take">Take</button>
+                    <button type="button" id="take">Show this now</button>
                   </div>
                 </section>
               </main>
@@ -255,9 +255,10 @@ public static class RemoteControlPage
                     document.getElementById('muteStatus').textContent =
                       'Mutes: mic ' + (micMuted ? 'on' : 'off') + ', desktop ' + (desktopMuted ? 'on' : 'off');
                     document.getElementById('sessionStatus').textContent =
-                      'Privacy ' + (status.privacyOff ? 'off' : 'live')
+                      (status.privacyOff ? 'Everything is hidden' : 'Nothing is hidden')
                       + '; replay ' + (status.replayEnabled ? 'on' : 'off')
                       + '; studio ' + (status.studioEnabled ? 'on' : 'off')
+                      + (status.upNext ? '; up next: ' + status.upNext : '')
                       + '; virtual camera ' + (status.virtualCameraEnabled ? 'on' : 'off')
                       + (status.alsoSendTo ? '; also send to ' + status.alsoSendTo : '');
                     document.querySelectorAll('#layouts .layout').forEach(function (btn) {

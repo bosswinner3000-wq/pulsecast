@@ -13,11 +13,12 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/PulseCast.Studio;component/Theme/Dark.xaml" />
                 <ResourceDictionary Source="/PulseCast.Studio;component/Theme/Controls.xaml" />
+                <ResourceDictionary Source="/PulseCast.Studio;component/Views/AdvancedViews.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Window.Resources>
     <Window.InputBindings>
-        <KeyBinding Key="Escape" Command="{Binding CloseSettings}" />
+        <KeyBinding Key="Escape" Command="{Binding CloseOverlay}" />
     </Window.InputBindings>
 
     <Grid x:Name="Root" Background="{DynamicResource BackgroundBrush}">
@@ -36,7 +37,7 @@
                            Foreground="{DynamicResource AccentBrush}" AutomationProperties.HeadingLevel="Level1" />
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="Setup guide" Command="{Binding OpenSetupGuide}" Margin="8,0,0,0" />
-                    <Button Content="Remote" Command="{Binding OpenRemote}" Margin="8,0,0,0" />
+                    <Button x:Name="RemoteButton" Content="{Binding Remote.HeaderLabel}" Command="{Binding OpenRemote}" Margin="8,0,0,0" />
                     <Button x:Name="SettingsButton" Content="Settings" Command="{Binding OpenSettings}" Margin="8,0,0,0" />
                     <Button x:Name="ThemeButton" Content="{Binding ThemeToggleLabel}" Command="{Binding ToggleTheme}" Margin="8,0,0,0" />
                 </StackPanel>
@@ -117,20 +118,20 @@
                                     Visibility="{Binding IsReplayOn, Converter={StaticResource Show}}" />
                             <Button x:Name="HideEverythingButton" Content="{x:Static vm:ShellViewModel.HideEverythingLabel}"
                                     Command="{Binding HideEverything}" Margin="4,0" />
+                            <CheckBox x:Name="VerticalToggle" Content="Vertical" IsChecked="{Binding IsVerticalPreview}" Margin="8,0,4,0" VerticalAlignment="Center"
+                                      ToolTip="Show and arrange the vertical version" AutomationProperties.Name="Vertical preview" />
                         </WrapPanel>
                         <UniformGrid Rows="1">
                             <DockPanel x:Name="UpNextView" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="{Binding IsStudioModeOn, Converter={StaticResource Show}}">
                                 <TextBlock DockPanel.Dock="Top" Text="Up next" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,0,0,4" />
-                                <c:AspectBox>
-                                    <Border CornerRadius="6" Background="{DynamicResource SurfaceBrush}" />
-                                </c:AspectBox>
+                                <ContentControl x:Name="UpNextHost" Focusable="False" Content="{Binding UpNext}" ContentTemplate="{StaticResource UpNextView}" />
                             </DockPanel>
                             <DockPanel VerticalAlignment="Center">
-                                <TextBlock DockPanel.Dock="Top" Text="What viewers see" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,0,0,4" />
-                                <c:AspectBox>
+                                <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewHeading}" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,0,0,4" />
+                                <c:AspectBox IsVertical="{Binding IsVerticalPreview}">
                                     <Border x:Name="PreviewSurface" CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
                                         <Grid>
-                                            <c:PreviewImage x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="What viewers see" />
+                                            <c:PreviewImage x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="{Binding PreviewHeading}" />
                                             <c:LayerOverlay x:Name="LayerHandles" DataContext="{Binding SourcePanel}" />
                                             <TextBlock x:Name="PreviewMessage" IsHitTestVisible="False" Text="{Binding PreviewMessage}" FontSize="16"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="8">
@@ -177,7 +178,7 @@
                                         </Style>
                                     </Button.Style>
                                 </Button>
-                                <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" MaxHeight="54" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" MaxHeight="54" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" ToolTip="{Binding Summary}" />
                             </StackPanel>
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel IsEnabled="{Binding IsEditing}" Margin="4">
@@ -214,6 +215,7 @@
             <DockPanel Grid.Row="3" Margin="0,8,0,0" MinHeight="28">
                 <Button x:Name="LowerQualityButton" DockPanel.Dock="Right" Content="Lower video quality" Command="{Binding LowerQuality}" Margin="8,0,4,0"
                         Visibility="{Binding IsStepDownVisible, Converter={StaticResource Show}}" />
+                <ContentControl x:Name="UpdateHost" DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource UpdateStatusView}" />
                 <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="58" TextTrimming="CharacterEllipsis"
                            Text="{Binding Status}" ToolTip="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
             </DockPanel>
@@ -222,7 +224,7 @@
         <v:SetupGuideView x:Name="GuideView" DataContext="{Binding Guide}" />
 
         <!-- Settings -->
-        <Grid x:Name="SettingsOverlay" Background="#8C000000" Visibility="{Binding IsSettingsOpen, Converter={StaticResource Show}}"
+        <Grid x:Name="SettingsOverlay" IsEnabled="{Binding IsSettingsEnabled}" Background="#8C000000" Visibility="{Binding IsSettingsOpen, Converter={StaticResource Show}}"
               KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
             <Border Width="520" MaxHeight="560" Margin="16" Padding="18" CornerRadius="10" BorderThickness="1" VerticalAlignment="Center"
                     Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}">
@@ -253,31 +255,30 @@
 <ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone}" Margin="0,0,0,8" AutomationProperties.Name="Microphone" />
 <TextBlock Text="Computer sound" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Loopbacks}" SelectedItem="{Binding Loopback}" Margin="0,0,0,8" AutomationProperties.Name="Computer sound" />
-<v:SoundTimingView DataContext="{Binding Sound}" />
+</StackPanel>
+<v:SoundTimingView x:Name="SoundTiming" DataContext="{Binding Sound}" />
+<StackPanel IsEnabled="{Binding IsEditing}">
 <TextBlock Text="Also send to" Style="{StaticResource SubHeading}" />
 <TextBlock Text="Second destination" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding AlsoDestinations}" SelectedItem="{Binding AlsoSendTo}" Margin="0,0,0,8" AutomationProperties.Name="Second destination" />
 <StackPanel Visibility="{Binding HasAlso, Converter={StaticResource Show}}">
 <TextBlock Text="{Binding AlsoNote}" Style="{StaticResource MutedText}" Margin="0,0,0,6" />
+<StackPanel x:Name="AlsoDetails" Visibility="{Binding NeedsAlsoDetails, Converter={StaticResource Show}}">
 <TextBlock Text="Second server address" Style="{StaticResource FieldLabel}" />
 <TextBlock Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasAlsoServerUrlHint, Converter={StaticResource Show}}" />
 <TextBox Text="{Binding AlsoServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Second server address" />
 <TextBlock Text="{Binding AlsoKeyLabel}" Style="{StaticResource FieldLabel}" />
 <PasswordBox x:Name="AlsoKeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding AlsoKeyLabel}" PasswordChanged="OnKeyChanged" />
 <CheckBox Content="Remember my second key" IsChecked="{Binding RememberAlsoKey}" HorizontalAlignment="Left" />
+</StackPanel>
+<TextBlock Text="{Binding PrimaryLaneStatus}" Style="{StaticResource MutedText}" />
 <TextBlock Text="{Binding LaneStatus}" Style="{StaticResource MutedText}" />
 </StackPanel>
 <TextBlock Text="Connection security" Style="{StaticResource SubHeading}" />
 <CheckBox Content="Check the server's security certificate" IsChecked="{Binding TlsVerify}" HorizontalAlignment="Left" Margin="0,0,0,6" />
-<TextBlock Text="Certificate file (optional)" Style="{StaticResource FieldLabel}" />
-<TextBox Text="{Binding TlsCaFilePath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Certificate file (optional)" />
 </StackPanel>
-<TextBlock Text="Replay" Style="{StaticResource SubHeading}" />
-                                    <CheckBox Content="Keep the last moments ready to save" IsChecked="{Binding IsReplayOn}" IsEnabled="{Binding AreFeaturesConnected}" HorizontalAlignment="Left" />
-                                    <TextBlock Text="Studio mode" Style="{StaticResource SubHeading}" />
-                                    <CheckBox Content="Set up the next look before viewers see it" IsChecked="{Binding IsStudioModeOn}" IsEnabled="{Binding AreFeaturesConnected}" HorizontalAlignment="Left" />
-                                    <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SubHeading}" />
-                                    <TextBlock Text="Replay, studio mode, and keyboard shortcuts are not connected yet." Style="{StaticResource MutedText}" />
+<TextBlock Text="{Binding EncoderNote}" Style="{StaticResource MutedText}" Margin="0,4,0,0" Visibility="{Binding HasEncoderNote, Converter={StaticResource Show}}" />
+<ContentControl x:Name="AdvancedHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource AdvancedSettingsView}" />
                                 </StackPanel>
 
                                 <TextBlock Text="About" Style="{StaticResource SubHeading}" />
@@ -288,11 +289,17 @@
                                         <TextBlock Text="{x:Static c:AboutInfo.VersionText}" Style="{StaticResource MutedText}" />
                                     </StackPanel>
                                 </StackPanel>
+                                <ContentControl x:Name="AboutToolsHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource AboutToolsView}" />
                             </StackPanel>
                         </ScrollViewer>
                     </DockPanel>
                 </c:Region>
             </Border>
         </Grid>
+
+        <ContentControl x:Name="RemoteHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource RemoteOverlay}"
+                        Visibility="{Binding IsRemoteOpen, Converter={StaticResource Show}}" />
+        <ContentControl x:Name="LicensesHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource LicensesOverlay}"
+                        Visibility="{Binding IsLicensesOpen, Converter={StaticResource Show}}" />
     </Grid>
 </Window>

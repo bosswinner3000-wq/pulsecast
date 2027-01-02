@@ -53,13 +53,15 @@
                     Margin="4" AutomationProperties.Name="Choose another image" Visibility="{Binding IsImage, Converter={StaticResource Show}}" />
         </StackPanel>
 
-        <StackPanel Visibility="{Binding ShowPhoneControls, Converter={StaticResource Show}}">
+        <StackPanel>
             <Button Content="{Binding PhoneButtonLabel}" Style="{StaticResource SmallButton}" Command="{Binding UseMyPhone}" Margin="4"
                     AutomationProperties.Name="{Binding PhoneButtonLabel}" />
             <Image x:Name="PhoneQrImage" Source="{Binding PhoneQr}" MaxWidth="200" Margin="4" RenderOptions.BitmapScalingMode="NearestNeighbor"
                    AutomationProperties.Name="QR code to connect your phone" Visibility="{Binding HasPhoneQr, Converter={StaticResource Show}}" />
             <TextBlock Text="{Binding PhoneStatus}" Style="{StaticResource MutedText}" Margin="0,2,0,0"
                        Visibility="{Binding IsPhoneRunning, Converter={StaticResource Show}}" />
+            <TextBlock x:Name="PhoneErrorText" Text="{Binding PhoneError}" TextWrapping="Wrap" Margin="4,2,4,0" AutomationProperties.LiveSetting="Polite"
+                       Visibility="{Binding HasPhoneError, Converter={StaticResource Show}}" />
         </StackPanel>
 
         <Button Content="Adjust" Style="{StaticResource SmallButton}" Command="{Binding ToggleAdjust}" Margin="4,8,4,4"
@@ -70,8 +72,8 @@
                     <TextBlock Text="Camera quality" Style="{StaticResource FieldLabel}" />
                     <ComboBox ItemsSource="{Binding CameraModes}" SelectedItem="{Binding CameraMode}" Margin="4,2" AutomationProperties.Name="Camera quality" />
                 </StackPanel>
-                <CheckBox Content="Edit vertical version" IsChecked="{Binding EditVertical}" HorizontalAlignment="Left" Margin="4,2"
-                          Visibility="{Binding HasVertical, Converter={StaticResource Show}}" />
+                <TextBlock Text="You are adjusting the vertical version." Style="{StaticResource MutedText}" Margin="0,4,0,0"
+                           Visibility="{Binding EditVertical, Converter={StaticResource Show}}" />
                 <StackPanel Visibility="{Binding HasSelection, Converter={StaticResource Show}}">
                     <TextBlock Text="Position and size" Style="{StaticResource SubHeading}" />
                     <ItemsControl ItemsSource="{Binding Placement}" ItemTemplate="{StaticResource LayerSliderRow}" Focusable="False" />
