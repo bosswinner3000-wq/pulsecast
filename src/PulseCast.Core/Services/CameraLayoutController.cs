@@ -38,6 +38,8 @@ internal sealed class CameraLayoutController
     private string? _chosenCameraId;
     private bool _awaitingChosenCamera;
     private bool _usingPhoneOnScreen;
+    // The phone picked for its own layer this session. It is waited for while unplugged.
+    private volatile string? _heldPhoneId;
 
     public CameraLayoutController(StreamService service) => _service = service;
 
@@ -52,8 +54,9 @@ internal sealed class CameraLayoutController
     /// <summary>A phone was bound without necessarily becoming <see cref="ChosenCameraId"/>.</summary>
     internal event Action<CameraDeviceInfo>? PhoneChosen;
 
-    internal void RestoreCameraChoice(string? deviceId, bool phoneUnbound)
+    internal void RestoreCameraChoice(string? deviceId, bool phoneUnbound, string? heldPhoneId = null)
     {
+        _heldPhoneId = heldPhoneId;
         _chosenCameraId = deviceId;
         _awaitingChosenCamera = deviceId is not null;
         _phoneLayersExplicitlyUnbound = phoneUnbound;
@@ -198,6 +201,7 @@ internal sealed class CameraLayoutController
             layouts.CameraExplicitlyUnbound = true;
             layouts.PreferredWebcamId = null;
             _phoneLayersExplicitlyUnbound = true;
+            _heldPhoneId = null;
         }
         else if (device.Kind == CameraDeviceKind.Webcam)
         {
@@ -234,6 +238,7 @@ internal sealed class CameraLayoutController
             _service.Layouts.RememberCameraMode(device.Id, mode.IdentityKey);
         }
 
+        if (device?.Kind == CameraDeviceKind.Phone) _heldPhoneId = ownLayer is null ? null : device.Id;
         CameraLayerBinder.ApplyPickerSelection(_service.Layers, device, mode);
 
         if (reapplied)
@@ -248,7 +253,8 @@ internal sealed class CameraLayoutController
             // Re-apply preferred device/mode after layout bind.
             if (device is not null)
             {
-                CameraLayerBinder.ApplyPickerSelection(_service.Layers, device, mode);
+                if (device?.Kind == CameraDeviceKind.Phone) _heldPhoneId = ownLayer is null ? null : device.Id;
+        CameraLayerBinder.ApplyPickerSelection(_service.Layers, device, mode);
             }
         }
 
@@ -366,8 +372,24 @@ internal sealed class CameraLayoutController
             }
         }
 
-        PhoneLayerBinding.Refresh(_service.Layers, _service.Cameras, _phoneLayersExplicitlyUnbound, IsAwaitingSavedDevice);
+        var held = _heldPhoneId;
+        PhoneLayerBinding.Refresh(_service.Layers, _service.Cameras, _phoneLayersExplicitlyUnbound || held is not null, IsAwaitingSavedDevice);
+        if (held is not null && Find(held) is { Kind: CameraDeviceKind.Phone } phone)
+        {
+            foreach (var layer in _service.Layers.Layers)
+            {
+                if (layer.Kind == PreviewLayerKind.PhoneStub && !layer.IsBoundToDevice && IsAwaitingSavedDevice?.Invoke(layer.Id) != true)
+                {
+                    CameraLayerBinder.BindListedDevice(layer, phone, _service.Layouts.ResolvePreferredMode(phone));
+                    _service.Layers.NotifyMutated();
+                }
+            }
+        }
     }
+
+    /// <summary>The chosen phone an unbound phone layer is waiting for, or null.</summary>
+    internal string? AwaitedPhone(PreviewLayer layer) =>
+        layer.Kind == PreviewLayerKind.PhoneStub && !layer.IsBoundToDevice ? _heldPhoneId : null;
 
     internal Func<string, bool>? IsAwaitingSavedDevice { get; set; }
 
@@ -418,6 +440,7 @@ internal sealed class CameraLayoutController
         }
         else
         {
+            _heldPhoneId = device.Id;
             layer = _service.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub)
                 ?? _service.Layers.AddFromSource(SourceKind.YourPhone);
             CameraLayerBinder.BindListedDevice(

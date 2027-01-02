@@ -440,11 +440,19 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
     internal bool IsReplacedSlot(PreviewLayer l) =>
         l.Kind == PreviewLayerKind.CameraStub && _service.Vertical.StandIn() is not null;
 
+    /// <summary>Layers in the order the current view paints them, back to front.</summary>
+    internal IEnumerable<PreviewLayer> PaintOrder()
+    {
+        var layers = _graph.Layers;
+        if (!_editVertical && _service.Vertical.StandIn() is null) return layers;
+        return layers.OrderBy(l => _service.Vertical.IsBackdrop(l) ? 0 : 1);
+    }
+
     internal PreviewLayer? HitLayer(float x, float y)
     {
         var standIn = _service.Vertical.StandIn();
         if (!_editVertical && standIn is null) return _graph.HitTest(x, y);
-        return _graph.Layers.Reverse().OrderBy(l => _service.Vertical.IsBackdrop(l) ? 1 : 0).FirstOrDefault(l =>
+        return PaintOrder().Reverse().FirstOrDefault(l =>
         {
             if (!l.Visible || (standIn is not null && l.Kind == PreviewLayerKind.CameraStub)) return false;
             var b = BoxOf(l);

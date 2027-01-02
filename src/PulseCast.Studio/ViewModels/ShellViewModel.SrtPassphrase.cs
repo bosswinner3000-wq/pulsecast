@@ -10,6 +10,10 @@ namespace PulseCast.Studio.ViewModels;
 public sealed partial class ShellViewModel
 {
     public const string SrtRequiredText = "This server used encryption before. Enter its passphrase to go live.";
+    public const string SrtSharedText = "Your second destination uses encryption on this same server. Enter its passphrase here too, or use a different server.";
+
+    /// <summary>The way to the second passphrase stays open even when encryption can't be dropped.</summary>
+    public bool ShowsAlsoPassphraseLink { get; private set; }
 
     // The address exactly as composed from a masked box. Any other address is shown as it is.
     private string? _maskedUrl;

@@ -507,7 +507,10 @@ internal sealed class SavedLayouts : IDisposable
         _service.Layouts.ImportState(new LayoutSession.State(file.Layout, preferred, file.CameraOff, modes, placements, hidden, otherInSlot));
         foreach (var layer in graph.Layers.Where(l => l.IsBoundToDevice)) _missing.Remove(layer.Id);
         var chosen = !string.IsNullOrWhiteSpace(file.CameraId) ? file.CameraId : file.CameraOff ? null : preferred;
-        _cameras.RestoreCameraChoice(chosen, file.PhoneOff);
+        // A restored phone is waited for when unplugged, like one chosen this session.
+        var savedPhone = file.CameraOff && string.IsNullOrWhiteSpace(file.CameraId) ? null
+            : file.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub && !string.IsNullOrWhiteSpace(l.DeviceId));
+        _cameras.RestoreCameraChoice(chosen, file.PhoneOff, savedPhone?.DeviceId);
         graph.NotifyMutated();
     }
 
@@ -574,6 +577,7 @@ internal sealed class SavedLayouts : IDisposable
                 else if (mode is null && _pendingModes.TryGetValue(layer.Id, out var pending) && pending.DeviceId == deviceId) mode = pending.Mode;
             }
 
+            deviceId ??= _cameras.AwaitedPhone(layer);
             if (deviceId is not null && mode is null) mode = state.Modes.GetValueOrDefault(deviceId);
             var saved = new SavedLayer
             {

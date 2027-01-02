@@ -42,7 +42,10 @@ public sealed class ReconnectStallTests : IDisposable
         // A third bridge proves the frame survives more than one reconnect.
         for (var i = 1; i <= 2; i++)
         {
-            _launches.ElementAt(i - 1).Process.Kill(entireProcessTree: true);
+            var process = _launches.ElementAt(i - 1).Process;
+            // The launch is recorded before its process starts.
+            await WaitFor(() => { try { return process.Id > 0; } catch (InvalidOperationException) { return false; } });
+            process.Kill(entireProcessTree: true);
             var count = i + 1;
             await WaitFor(() => _launches.Count == count);
             Assert.Equal(10, await ReadBlue(_launches.ElementAt(i)));
@@ -145,6 +148,122 @@ public sealed class ReconnectStallTests : IDisposable
         await WaitFor(() => Interlocked.Read(ref received) > seen, Why);
         Assert.False(healthy.Process.HasExited);
         Assert.Single(_launches, l => l.Vertical != stallVertical);
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task VerticalWriteBlockedBeforeTheWatch_IsStillTimed()
+    {
+        await using var session = StaticSession();
+        await session.StartAsync();
+        await using var bridge = new CapturePipeBridge(
+            session, W, H, layers: new PreviewLayerGraph(),
+            verticalCanvas: new VerticalCanvas(360, 640), publishVertical: true);
+        bridge.BeginAccept();
+        var landscape = PipeTestIo.Connect(bridge.VideoPipePath);
+        var vertical = PipeTestIo.Connect(bridge.VerticalVideoPipePath!);
+        try
+        {
+            Drain(landscape, _ => { });
+            // One byte shows the write has begun. The rest stays unread.
+            Assert.Equal(1, await PipeTestIo.ReadExactAsync(vertical, new byte[1], PipeTestIo.DefaultReadTimeout));
+
+            var stalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bridge.WatchLaneWrites(vertical: true, TimeSpan.FromMilliseconds(200), () => stalled.TrySetResult());
+            await stalled.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        }
+        finally
+        {
+            await bridge.StopAsync();
+            PipeTestIo.Close(landscape);
+            PipeTestIo.Close(vertical);
+        }
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task OnlyTheLaneThatStoppedReading_IsBlamed()
+    {
+        await using var session = StaticSession();
+        await session.StartAsync();
+        await using var bridge = new CapturePipeBridge(
+            session, W, H, layers: new PreviewLayerGraph(),
+            verticalCanvas: new VerticalCanvas(360, 640), publishVertical: true);
+        var limit = TimeSpan.FromSeconds(2);
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bridge.WatchLaneWrites(vertical: false, limit, () => first.TrySetResult());
+        bridge.WatchLaneWrites(vertical: true, limit, () => second.TrySetResult());
+        bridge.BeginAccept();
+        var clients = new List<Stream>();
+        try
+        {
+            var landscape = PipeTestIo.Connect(bridge.VideoPipePath);
+            clients.Add(landscape);
+            Drain(landscape, _ => { });
+            var audio = PipeTestIo.Connect(bridge.AudioPipePath);
+            clients.Add(audio);
+            await Task.Delay(500); // Landscape audio blocks first.
+
+            // Like FFmpeg starved of audio, this client reads video only once audio arrives.
+            var verticalAudio = PipeTestIo.Connect(bridge.VerticalAudioPipePath!);
+            clients.Add(verticalAudio);
+            var vertical = PipeTestIo.Connect(bridge.VerticalVideoPipePath!);
+            clients.Add(vertical);
+            Assert.Equal(1, await PipeTestIo.ReadExactAsync(vertical, new byte[1], PipeTestIo.DefaultReadTimeout));
+            var stopReading = 0;
+            _ = Task.Run(async () =>
+            {
+                await PipeTestIo.ReadExactAsync(verticalAudio, new byte[1], PipeTestIo.DefaultReadTimeout);
+                Drain(verticalAudio, _ => { });
+                var buffer = new byte[1 << 16];
+                try { while (Volatile.Read(ref stopReading) == 0 && await vertical.ReadAsync(buffer) > 0) { } }
+                catch (Exception) { /* closed */ }
+            });
+
+            await first.Task.WaitAsync(TimeSpan.FromSeconds(6));
+            await Task.Delay(1000);
+            Assert.False(second.Task.IsCompleted, "The lane that was only waiting was blamed too.");
+            // A lane that stays blocked afterwards is still caught.
+            Volatile.Write(ref stopReading, 1);
+            await second.Task.WaitAsync(TimeSpan.FromSeconds(6));
+        }
+        finally
+        {
+            await bridge.StopAsync();
+            foreach (var c in clients) PipeTestIo.Close(c);
+        }
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task StalledRecorder_DoesNotEndThePrimary()
+    {
+        await using var service = Service(realRetry: true);
+        // Both limits are 15 s in the product. Here the primary's is sure to expire first.
+        service.OutputStallLimit = TimeSpan.FromSeconds(2);
+        service.VerticalStallLimit = TimeSpan.FromSeconds(3);
+        await using var session = StaticSession();
+        var config = MockHardwareHarness.CaptureConfig(W, H);
+        config.AlsoSendTo = OutputDestination.RecordToThisPc;
+        config.LocalRecordingPath = Path.Combine(_dir, "main.mp4");
+        await service.StartAsync(config, captureSession: session);
+        Assert.True(service.Status == StreamStatus.Running, service.LastFailure);
+
+        var primary = _launches.Single(l => !l.Vertical);
+        var recorder = _launches.Single(l => l.Vertical);
+        // The primary reads video only once audio gets past the recorder.
+        long fed = 0;
+        Drain(primary.Audio!, n => Interlocked.Add(ref fed, n));
+        Assert.Equal(1, await PipeTestIo.ReadExactAsync(primary.Video!, new byte[1], PipeTestIo.DefaultReadTimeout));
+        Assert.Equal(1, await PipeTestIo.ReadExactAsync(recorder.Audio!, new byte[1], PipeTestIo.DefaultReadTimeout));
+        await Task.Delay(300);
+        var need = Interlocked.Read(ref fed);
+        await WaitFor(() => Interlocked.Read(ref fed) > need || _launches.Count > 2);
+        Assert.True(_launches.Count == 2, "The healthy primary was ended.");
+        Drain(primary.Video!, _ => { });
+
+        await WaitFor(() => service.Lanes.Also!.Status == StreamStatus.Failed);
+        Assert.Equal(VerticalRecording.StalledMessage, service.Lanes.Also!.LastFailure);
+        Assert.False(primary.Process.HasExited);
+        Assert.Equal(2, _launches.Count);
     }
 
     [Fact(Timeout = 20000)]

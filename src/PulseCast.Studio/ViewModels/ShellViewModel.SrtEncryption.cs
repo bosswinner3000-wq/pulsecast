@@ -29,19 +29,27 @@ public sealed partial class ShellViewModel
     private string? SaveOutputSettings()
     {
         _settings.RememberSrtEncryption();
-        return _preferences.SaveSettings(BuildConfig(), IsAdvancedOpen);
+        var problem = _preferences.SaveSettings(BuildConfig(), IsAdvancedOpen);
+        // Saving can make a server require encryption on the other output.
+        if (SrtEncryption.HasPassphrase(ServerUrl) || SrtEncryption.HasPassphrase(AlsoServerUrl)) RefreshReadiness();
+        return problem;
     }
 
     private void RefreshSrtEncryption()
     {
         var config = _settings.BuildConfig();
-        var main = SrtEncryption.Blocks(config.Destination, config.ServerUrl, config.SrtEncryptionRequired);
-        var also = SrtEncryption.Blocks(config.AlsoSendTo, config.AlsoServerUrl, config.AlsoSrtEncryptionRequired);
-        if (main != NeedsSrtPassphrase || also != AlsoNeedsSrtPassphrase)
+        // The choice is hidden when the other output encrypts to the same server.
+        var main = SrtEncryption.Blocks(config.Destination, config.ServerUrl, config.SrtEncryptionRequired)
+                   && !SrtEncryption.EncryptedElsewhere(config.ServerUrl, config.AlsoSendTo, config.AlsoServerUrl);
+        var alsoBlocked = SrtEncryption.Blocks(config.AlsoSendTo, config.AlsoServerUrl, config.AlsoSrtEncryptionRequired);
+        var also = alsoBlocked
+                   && !SrtEncryption.EncryptedElsewhere(config.AlsoServerUrl, config.Destination, config.ServerUrl);
+        if (main != NeedsSrtPassphrase || also != AlsoNeedsSrtPassphrase || alsoBlocked != ShowsAlsoPassphraseLink)
         {
             NeedsSrtPassphrase = main;
             AlsoNeedsSrtPassphrase = also;
-            RaiseAll(nameof(NeedsSrtPassphrase), nameof(AlsoNeedsSrtPassphrase));
+            ShowsAlsoPassphraseLink = alsoBlocked;
+            RaiseAll(nameof(NeedsSrtPassphrase), nameof(AlsoNeedsSrtPassphrase), nameof(ShowsAlsoPassphraseLink));
         }
 
         RefreshSrtFields();

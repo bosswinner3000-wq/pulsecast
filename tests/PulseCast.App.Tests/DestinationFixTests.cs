@@ -147,6 +147,21 @@ public sealed class DestinationFixTests : IDisposable
             DiagnosticRedactor.Redact("name dummykey", "dummykey?next=https://example.com/x"));
     }
 
+    [Fact]
+    public void Redact_MasksTheEncodedKeyBeforeAnAddressInsideIt()
+    {
+        const string key = "dummy?sig=abc&next=https://example.com/x&x=a b";
+        Assert.Equal(
+            "sent ***",
+            DiagnosticRedactor.Redact("sent dummy?sig=abc&next=https://example.com/x&x=a%20b", key));
+        Assert.DoesNotContain(
+            "server-secret",
+            DiagnosticRedactor.Redact("rtmp://localhost/live/k?server-secret", "k?rtmp"));
+        Assert.DoesNotContain(
+            "server-secret",
+            DiagnosticRedactor.Redact("rtmp://localhost/live?sig=server-secret", "publish?rtmp://localhost"));
+    }
+
     [Theory]
     [InlineData("srt://127.0.0.1:9000/")]
     [InlineData("srt://127.0.0.1:9000/live")]

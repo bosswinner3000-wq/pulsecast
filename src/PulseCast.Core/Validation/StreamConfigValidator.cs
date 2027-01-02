@@ -41,7 +41,8 @@ public static class StreamConfigValidator
         }
 
         error = ValidateUrl(config.ServerUrl, config.Protocol)
-                ?? SrtEncryption.Validate(config.ServerUrl, config.SrtEncryptionRequired);
+                ?? SrtEncryption.Validate(
+                    config.ServerUrl, config.SrtEncryptionRequired, config.AlsoSendTo, config.AlsoServerUrl);
         if (error is not null) return false;
 
         if (config.Protocol is OutputProtocol.Rtmp or OutputProtocol.Srt)
@@ -111,7 +112,8 @@ public static class StreamConfigValidator
 
         var protocol = OutputDestination.ResolveProtocol(config.AlsoSendTo);
         var urlError = ValidateUrl(config.AlsoServerUrl, protocol)
-                       ?? SrtEncryption.Validate(config.AlsoServerUrl, config.AlsoSrtEncryptionRequired);
+                       ?? SrtEncryption.Validate(
+                           config.AlsoServerUrl, config.AlsoSrtEncryptionRequired, config.Destination, config.ServerUrl);
         if (urlError is not null)
         {
             return "Also send to: " + urlError;

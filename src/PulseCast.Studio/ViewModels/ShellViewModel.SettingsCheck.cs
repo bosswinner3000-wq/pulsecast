@@ -93,7 +93,8 @@ public sealed partial class ShellViewModel
         if (error is null && config.AlsoStreamKey.Length > 0)
         {
             error = StreamConfigValidator.ValidateAlsoSendTo(config);
-            if (error is null || error.EndsWith(SrtEncryption.RequiredMessage, StringComparison.Ordinal)) return string.Empty;
+            if (error is null || error.EndsWith(SrtEncryption.RequiredMessage, StringComparison.Ordinal)
+                || error.EndsWith(SrtEncryption.SharedMessage, StringComparison.Ordinal)) return string.Empty;
             if (error.StartsWith(AlsoPrefix, StringComparison.Ordinal)) error = error[AlsoPrefix.Length..];
         }
 

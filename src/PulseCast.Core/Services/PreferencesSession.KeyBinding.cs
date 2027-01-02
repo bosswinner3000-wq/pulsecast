@@ -60,7 +60,8 @@ internal sealed partial class PreferencesSession
         {
             // The key could not be read yet. Remember where it belonged before settings move on.
             state.Saved = bound ?? state.Shown;
-            state.Legacy = known && bound is null && !loaded.Unreadable;
+            // With ownership unknown, HeldTarget checks again before settings move on.
+            state.Legacy = bound is null && !loaded.Unreadable;
             state.OwnerUnknown = !known;
             return key;
         }
@@ -222,6 +223,18 @@ internal sealed partial class PreferencesSession
         var state = State(slot);
         state.Shelf!.Settle();
         if (!state.Legacy || state.Saved is not { } owner) return null;
+        if (state.OwnerUnknown)
+        {
+            // Never overwrite a binding that could not be read at launch.
+            if (!StreamKeyBinding.TryRead(slot, out var bound)) return wanted.SameServer(owner) ? null : owner;
+            if (bound is not null)
+            {
+                state.Saved = bound;
+                state.Legacy = false;
+                return null;
+            }
+        }
+
         if (StreamKeyBinding.TryHash(slot, out var hash) && (hash is null || StreamKeyBinding.TryWrite(slot, hash, owner)))
         {
             state.Legacy = false;

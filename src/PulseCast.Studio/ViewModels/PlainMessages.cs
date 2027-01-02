@@ -30,9 +30,12 @@ internal static partial class PlainMessages
         if (text.StartsWith(AlsoPrefix, StringComparison.Ordinal))
         {
             var inner = text[AlsoPrefix.Length..];
-            var plain = inner == SrtEncryption.RequiredMessage
-                ? "This server used encryption before. Enter its passphrase in Settings under Advanced, or choose Stop requiring encryption."
-                : Known(inner);
+            var plain = inner switch
+            {
+                SrtEncryption.RequiredMessage => "This server used encryption before. Enter its passphrase in Settings under Advanced, or choose Stop requiring encryption.",
+                SrtEncryption.SharedMessage => "Your main destination uses encryption on this same server. Enter its passphrase in Settings under Advanced, or use a different server.",
+                _ => Known(inner)
+            };
             return plain is null ? text : "Second destination: " + plain;
         }
 
@@ -88,6 +91,8 @@ internal static partial class PlainMessages
         {
             case SrtEncryption.RequiredMessage:
                 return ShellViewModel.SrtRequiredText;
+            case SrtEncryption.SharedMessage:
+                return ShellViewModel.SrtSharedText;
             case SrtEncryption.SpellingMessage:
                 return text;
             case "Stream Key must not include leading or trailing whitespace.":

@@ -47,14 +47,9 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
     private Task? _previewStop;
     private Task? _previewTask;
     private readonly object _previewStopGate = new();
-    private volatile VerticalWriteWatchdog? _verticalWatchdog;
 
     /// <summary>Calls <paramref name="onStall"/> once if a vertical write stays blocked past the limit.</summary>
-    internal void WatchVerticalWrites(TimeSpan limit, Action onStall)
-    {
-        _verticalWatchdog?.Dispose();
-        _verticalWatchdog = new VerticalWriteWatchdog(limit, onStall);
-    }
+    internal void WatchVerticalWrites(TimeSpan limit, Action onStall) => WatchLaneWrites(vertical: true, limit, onStall);
 
     public CapturePipeBridge(
         CaptureSession session,
@@ -378,8 +373,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
             _stopping = true;
         }
 
-        _verticalWatchdog?.Dispose();
-        _landscapeWatchdog?.Dispose();
+        StopLaneWatchdogs();
         try { _cts?.Cancel(); } catch { /* ignore */ }
         // Leave any held frame for a replacement bridge. Reading it here would let a
         // stalled GPU readback block this bounded teardown.
@@ -445,11 +439,9 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
         try
         {
             using var client = new NamedPipeClientStream(".", leaf, PipeDirection.In);
-            var connect = client.ConnectAsync();
-            if (!connect.Wait(TimeSpan.FromMilliseconds(250)))
-            {
-                return;
-            }
+            // A bounded connect. An abandoned ConnectAsync() keeps a thread pool worker
+            // spinning forever, and a few of those hold up the other output's writes.
+            client.Connect(250);
         }
         catch (Exception)
         {
@@ -916,17 +908,12 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                 {
                     try
                     {
-                        _verticalWatchdog?.Begin(VerticalWriteWatchdog.Audio);
                         await VerticalAudioOut.WriteAsync(pcm, token).ConfigureAwait(false);
                         _session.Copies.AddPipeWrite(chunk.ByteLength);
                     }
                     catch (IOException)
                     {
                         // Vertical audio client gone; landscape may still be alive.
-                    }
-                    finally
-                    {
-                        _verticalWatchdog?.End(VerticalWriteWatchdog.Audio);
                     }
                 }
             }
@@ -963,7 +950,6 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
 
         try
         {
-            _verticalWatchdog?.Begin(VerticalWriteWatchdog.Video);
             ValueTask write;
             lock (_session.Privacy.TransitionLock)
             {
@@ -987,10 +973,6 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
         {
             // Vertical FFmpeg disconnected — landscape may still be publishing.
             return false;
-        }
-        finally
-        {
-            _verticalWatchdog?.End(VerticalWriteWatchdog.Video);
         }
     }
 

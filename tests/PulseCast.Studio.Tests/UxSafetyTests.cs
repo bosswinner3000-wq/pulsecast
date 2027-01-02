@@ -439,6 +439,10 @@ public class UxSafetyTests
         Rig.Pump();
         Assert.Equal(string.Empty, box.Password);
         vm.ServerUrl = Srt;
+        vm.StreamKey = Rig.Key;
+        // The second destination still encrypts to this server, so the requirement can't be dropped.
+        Assert.Contains(ShellViewModel.SrtSharedText, vm.Status);
+        vm.AlsoSrtPassphrase = string.Empty;
         Assert.True(vm.NeedsSrtPassphrase);
         Close(vm, w);
     });

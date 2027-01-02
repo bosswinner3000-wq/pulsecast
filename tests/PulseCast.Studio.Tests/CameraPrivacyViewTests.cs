@@ -128,6 +128,21 @@ public class CameraPrivacyViewTests
     });
 
     [Fact]
+    public void IdleVerticalPreview_PaintsTheCameraBehindOverlays() => Run(rig =>
+    {
+        var service = Demo();
+        var s = rig.Open(service: service).SourcePanel;
+        s.Add(SourceKind.Text);
+        s.Layout = NamedLayoutCatalog.Get(NamedLayoutKind.Camera);
+        var (text, camera) = (service.Layers.Layers[0], service.Layers.Layers[1]);
+        Assert.Equal([text, camera], s.PaintOrder());
+        s.EditVertical = true;
+        Assert.Equal([camera, text], s.PaintOrder());
+        s.Layout = NamedLayoutCatalog.Get(NamedLayoutKind.ScreenAndCamera);
+        Assert.Equal([text, camera], s.PaintOrder());
+    });
+
+    [Fact]
     public void VerticalCameraLayout_WaitsForShowThisNow_AndKeepsTheArrangement() => Run(rig =>
     {
         var vm = rig.OpenReady();

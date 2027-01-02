@@ -15,6 +15,7 @@ namespace PulseCast.Rtmp.Tests;
 public sealed class StallRecoveryTests : IAsyncLifetime
 {
     private readonly ConcurrentQueue<Process> _launches = new();
+    private int _secondLaunches;
     private readonly List<IDisposable> _cleanup = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly string _dir = Directory.CreateTempSubdirectory("pulsecast-stall-").FullName;
@@ -28,6 +29,7 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         _service = new StreamService(info =>
         {
             var process = new Process { StartInfo = info, EnableRaisingEvents = true };
+            if (info.ArgumentList.Any(a => a.Contains("pulsecast-vv-"))) Interlocked.Increment(ref _secondLaunches);
             _launches.Enqueue(process);
             return process;
         })
@@ -75,6 +77,7 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         await Until(() => b.VideoCount > seen + 5, "second stream advancing");
         Assert.False(b.Closed);
         Assert.Single(Publishers(second));
+        Assert.Equal(1, Volatile.Read(ref _secondLaunches));
     }
 
     [BundledFfmpegFact]
@@ -90,7 +93,8 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         silent.Start();
         _cleanup.Add(silent);
         var port = ((IPEndPoint)silent.LocalEndpoint).Port;
-        var config = Dual(Config($"{(whip ? "https" : "rtmp")}://127.0.0.1:{port}/live"), Server().Url);
+        var second = Server();
+        var config = Dual(Config($"{(whip ? "https" : "rtmp")}://127.0.0.1:{port}/live"), second.Url);
         if (whip)
         {
             config.Destination = OutputDestination.CustomWhip;
@@ -104,8 +108,23 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         _service.OutputStallLimit = TimeSpan.FromSeconds(4);
         var started = Stopwatch.StartNew();
         await Start(config);
-        await Until(() => _launches.Count >= 3, "a reconnect after the stall");
+        var original = silent.AcceptTcpClientAsync();
+        await Until(() => original.IsCompleted, "the first connection");
+        using var client = await original;
+        _cleanup.Add(client);
+        // The connection ends only when the stalled encoder exits.
+        var ended = client.GetStream().CopyToAsync(Stream.Null);
+        var replacement = silent.AcceptTcpClientAsync();
+        await Until(() => ended.IsCompleted, "the stalled encoder exiting");
         Assert.True(started.Elapsed >= _service.OutputStallLimit, "FFmpeg exited before the watchdog could act.");
+
+        var b = await Receiving(second);
+        var seen = b.VideoCount;
+        await Until(() => b.VideoCount > seen + 5, "second stream advancing");
+        await Until(() => replacement.IsCompleted, "a reconnect after the stall");
+        _cleanup.Add(await replacement);
+        Assert.Single(Publishers(second));
+        Assert.Equal(1, Volatile.Read(ref _secondLaunches));
     }
 
     [BundledFfmpegFact]
@@ -188,7 +207,7 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         while (!done())
         {
             if (_clock.Elapsed > TimeSpan.FromSeconds(22) || _service.Status == StreamStatus.Failed)
-                Assert.Fail($"Gave up waiting for {what}. {_service.Status} ({_launches.Count} launches) '{_service.LastFailure}' '{_service.LastStderrRedacted}'");
+                Assert.Fail($"Gave up waiting for {what}. {_service.Status} ({_launches.Count} launches, {Volatile.Read(ref _secondLaunches)} on the second output) '{_service.LastFailure}' '{_service.LastStderrRedacted}'");
             await Task.Delay(20);
         }
     }

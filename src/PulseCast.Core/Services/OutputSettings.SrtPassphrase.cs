@@ -29,14 +29,6 @@ internal sealed partial class OutputSettings
     public static bool SameSrtServer(string a, string b) =>
         SrtEncryption.Remember(b, true) && string.Equals(Server(a), Server(b), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether a saved address of this server must carry the encryption requirement.</summary>
-    public bool SrtEncryptionToSave(string? url)
-    {
-        var server = Server(url);
-        bool Typed(string? shown) => SrtEncryption.HasPassphrase(shown)
-            && string.Equals(Server(shown), server, StringComparison.OrdinalIgnoreCase);
-        return RequiresSrtEncryption(url) || Typed(ServerUrl) || Typed(AlsoServerUrl);
-    }
 
     public void DropSrtEncryptionWithUndo(bool also)
     {

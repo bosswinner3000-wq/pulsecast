@@ -125,6 +125,46 @@ public sealed class RollbackDestinationTests : IDisposable
         Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(KeyFile(StreamKeySlot.Primary)));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Rollback_KeepsInactiveOutputsInactive(bool damaged, bool atRequest)
+    {
+        var package = Path.Combine(_dir, "old.nupkg");
+        File.WriteAllText(package, "old");
+        File.WriteAllText(Config, Before);
+        _store.Prepare("1.0.0", "1.1.0", package);
+        File.WriteAllText(Config, Before.Replace("\"Destination\":\"Twitch\"", "\"Destination\":\"Record to this PC\"")
+            .Replace("\"AlsoSendTo\":\"Twitch\"", "\"AlsoSendTo\":\"Off\""));
+        foreach (var slot in new[] { StreamKeySlot.Primary, StreamKeySlot.Also })
+        {
+            File.WriteAllBytes(KeyFile(slot), [1, 2, 3]);
+            var binding = $$"""[{"Ciphertext":"{{StreamKeyBinding.Hash([1, 2, 3])}}","Destination":"YouTube","ServerUrl":"rtmps://a.rtmps.youtube.com/live2"}]""";
+            File.WriteAllText(Path.Combine(_data, StreamKeyBinding.FileName(slot)), damaged ? "garbage" : binding);
+        }
+
+        var result = Config;
+        if (atRequest)
+        {
+            _store.KeepKeyDestinationsForRollback();
+            result = Path.Combine(_dir, "updates", "rollback", "settings", "pulsecast.json");
+        }
+        else
+        {
+            _store.MarkRequested(_store.Read()!, true);
+            _store.Reconcile("1.0.0");
+        }
+
+        Assert.True(ConfigurationService.TryLoad(result, out var prefs));
+        Assert.Equal(OutputDestination.RecordToThisPc, prefs.Destination);
+        Assert.Equal(DualOutput.Off, prefs.AlsoSendTo);
+        var address = damaged ? string.Empty : "rtmps://a.rtmps.youtube.com/live2";
+        Assert.Equal(address, prefs.ServerUrl);
+        Assert.Equal(address, prefs.AlsoServerUrl);
+    }
+
     [Fact]
     public void Rollback_RestoresTheOldDestinationWhereNoKeyIsSaved()
     {

@@ -23,7 +23,7 @@ internal sealed record StreamKeyTarget(string Destination, string ServerUrl)
     /// <summary>Scheme, host, and port, or null while the address names no server.</summary>
     public string? Server =>
         Uri.TryCreate(ServerUrl, UriKind.Absolute, out var uri) && uri.Host.Length > 0
-            && uri.Scheme is "rtmp" or "rtmps" or "rtmpt" or "rtmpts" or "srt" or "https"
+            && uri.Scheme is "rtmp" or "rtmps" or "rtmpt" or "rtmpts" or "srt" or "https" or "http"
             ? $"{uri.Scheme}://{uri.Host.ToLowerInvariant()}:{uri.Port}"
             : null;
 

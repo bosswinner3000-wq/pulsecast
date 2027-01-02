@@ -215,6 +215,41 @@ public class RecordingLocationTests
     });
 
     [Fact]
+    public void SrtEncryption_SharedServerInUse_ExplainsInsteadOfOfferingOptOut() => Sta.Run(() =>
+    {
+        const string server = "srt://127.0.0.1:9000";
+        const string encrypted = server + "?passphrase=dummy-passphrase";
+        using var rig = new Rig();
+        var vm = rig.OpenReady();
+        vm.Destination = OutputDestination.CustomSrt;
+        vm.ServerUrl = encrypted;
+        vm.StreamKey = Rig.Key;
+        vm.AlsoSendTo = OutputDestination.CustomSrt;
+        vm.AlsoServerUrl = server;
+        vm.AlsoStreamKey = Rig.Key;
+        vm.OpenSettings.Execute(null);
+        vm.CloseSettings.Execute(null);
+
+        Assert.Contains(PlainMessages.Describe("Also send to: " + SrtEncryption.SharedMessage), vm.Status);
+        Assert.DoesNotContain("?passphrase=", vm.Status);
+        Assert.True(vm.ShowsAlsoPassphraseLink);
+        Assert.False(vm.AlsoNeedsSrtPassphrase);
+
+        vm.AlsoServerUrl = encrypted;
+        vm.ServerUrl = server;
+        Assert.Contains(ShellViewModel.SrtSharedText, vm.Status);
+        Assert.False(vm.NeedsSrtPassphrase);
+
+        // An address left behind on an unused output does not count.
+        vm.AlsoSendTo = DualOutput.Off;
+        Assert.Contains(ShellViewModel.SrtRequiredText, vm.Status);
+        Assert.True(vm.NeedsSrtPassphrase);
+        vm.SendWithoutEncryption.Execute(null);
+        Assert.False(vm.NeedsSrtPassphrase);
+        Assert.False(ConfigurationService.Load().SrtEncryptionRequired);
+    });
+
+    [Fact]
     public void SendWithoutEncryption_ShowsOnlyWhileBlocked_AndIsRemembered() => Sta.Run(() =>
     {
         const string server = "srt://127.0.0.1:9000";
@@ -238,6 +273,7 @@ public class RecordingLocationTests
         Assert.Equal(Visibility.Visible, w.SendAlsoWithoutEncryptionButton.Visibility);
 
         vm.ServerUrl = encrypted;
+
         Rig.Pump();
         Assert.Equal(Visibility.Collapsed, w.SendWithoutEncryptionButton.Visibility);
         vm.ServerUrl = server;
