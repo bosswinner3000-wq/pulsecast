@@ -104,7 +104,13 @@ public sealed class StudioMode : IDisposable
                 return;
             }
 
-            _previewFrame = bgra.Slice(0, expected).ToArray();
+            // Take moves this buffer to _programFrame and clears the field, so reuse never touches program.
+            if (_previewFrame is null || _previewFrame.Length != expected)
+            {
+                _previewFrame = new byte[expected];
+            }
+
+            bgra.Slice(0, expected).CopyTo(_previewFrame);
             _previewWidth = width;
             _previewHeight = height;
             PreviewLook ??= $"frame:{width}x{height}";
