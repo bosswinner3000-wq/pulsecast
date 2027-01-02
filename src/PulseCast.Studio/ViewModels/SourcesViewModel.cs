@@ -253,14 +253,14 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
 
     private void ConnectPhone()
     {
-        var wasRunning = IsPhoneRunning;
+        var stopping = IsPhoneRunning && !_service.PhoneCamera.NeedsNewCode;
         var found = false;
         var view = Controller.UseMyPhone(id =>
         {
             found = true;
             Camera = Cameras.FirstOrDefault(c => c.Item.Id == id);
         });
-        _phoneNote = found || wasRunning || IsPhoneRunning ? string.Empty : view.Activity;
+        _phoneNote = found || stopping || IsPhoneRunning ? string.Empty : view.Activity;
         Refresh();
     }
 
