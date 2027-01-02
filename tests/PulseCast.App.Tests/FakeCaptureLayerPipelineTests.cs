@@ -157,8 +157,9 @@ public class FakeCaptureLayerPipelineTests
         Assert.True(preview.IsPrivacyCoverVisible);
         Assert.False(preview.TryGetLatest(out _, out _, out _));
 
-        preview.ClearPrivacyCover();
+        // Resume first: while privacy is off, the pump may cover the preview again.
         session.Privacy.EnableCapture();
+        preview.ClearPrivacyCover();
         var second = new byte[4 * 4 * 4];
         Assert.Equal(second.Length, await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(5)));
         Assert.Equal(80, second[0]);
