@@ -263,6 +263,32 @@ public class SavedLayoutsTests : IAsyncLifetime
     }
 
     [Fact]
+    public void BrowserPhonePairing_KeepsUnrelatedMissingCamera()
+    {
+        var first = Launch(Only(Device("cam-gone")));
+        first.Service.Layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        first.Cameras.ApplyCamera("cam-gone", null);
+        first.Store.Dispose();
+
+        var second = Launch(Only());
+        second.Service.PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(
+            second.Service.PhoneCamera.Feed, second.Hub,
+            new PulseCast.App.Capture.Phone.LocalHttpsCertificate(_dir), () => System.Net.IPAddress.Loopback, port: 0);
+        second.Cameras.UseMyPhone(_ => { });
+        second.Hub.SetExtraDevice(PulseCast.App.Capture.Phone.PhoneCameraFeed.Describe(64, 48));
+        second.Cameras.RefreshPhoneBindings();
+        Assert.Contains(second.Service.Layers.Layers, l => l.BoundDeviceId == PulseCast.App.Capture.Phone.PhoneCameraFeed.DeviceId);
+        second.Store.Dispose();
+        using var saved = JsonDocument.Parse(File.ReadAllText(FilePath));
+        static JsonElement Prop(JsonElement e, string name) =>
+            e.EnumerateObject().Single(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+        Assert.Equal("cam-gone", Prop(Prop(saved.RootElement, "Layers")[0], "DeviceId").GetString());
+
+        var third = Launch(Only(Device("cam-gone")));
+        Assert.Equal("cam-gone", third.Service.Layers.Layers[0].BoundDeviceId);
+    }
+
+    [Fact]
     public void HiddenOrRemovedCamera_StaysThatWayAcrossRefresh()
     {
         var first = Launch();

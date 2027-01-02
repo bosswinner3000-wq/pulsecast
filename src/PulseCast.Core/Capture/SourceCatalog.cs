@@ -45,13 +45,13 @@ public static class SourceCatalog
         + "Android webcam mode and Windows connected camera are not guaranteed on every phone; "
         + "iPhone Continuity Camera is Mac-only. "
         + "Preview capture is not active until frames arrive — a listed phone stays a placeholder until then. "
-        + "The browser camera sends video only and needs the page kept open. "
+        + "The browser camera sends video and microphone sound and needs the page kept open. "
         + "PulseCast Remote (5.4) is a separate opt-in control page on the same Wi-Fi and can run together with phone-as-camera; "
         + "a native store remote app is a separate product — local network only.";
 
     public const string PhoneWaitingHonesty =
-        "Waiting for Your phone — click Use my phone to connect over Wi-Fi, "
-        + "or plug in USB webcam mode or link a Windows connected camera.";
+        "Waiting for your phone — click Use my phone. PulseCast uses a phone connected by USB webcam mode "
+        + "or Windows connected camera, or starts pairing over Wi-Fi if none is listed.";
 
     public const string PhoneBrowserPairingOffHonesty =
         "Wi-Fi browser pairing is off. "

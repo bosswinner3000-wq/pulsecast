@@ -206,6 +206,7 @@ internal sealed class SavedLayouts : IDisposable
         _service.Vertical.Changed += Schedule;
         _service.Cameras.Changed += OnCamerasChanged;
         _cameras.CameraChosen += OnCameraChosen;
+        _cameras.PhoneChosen += OnDeviceChosen;
         _cameras.IsAwaitingSavedDevice = IsAwaiting;
         // Catch a listing that finished before the subscription.
         OnCamerasChanged();
@@ -277,6 +278,7 @@ internal sealed class SavedLayouts : IDisposable
         _service.Vertical.Changed -= Schedule;
         _service.Cameras.Changed -= OnCamerasChanged;
         _cameras.CameraChosen -= OnCameraChosen;
+        _cameras.PhoneChosen -= OnDeviceChosen;
         _cameras.IsAwaitingSavedDevice = null;
         try { Save(); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or JsonException) { }
@@ -301,9 +303,11 @@ internal sealed class SavedLayouts : IDisposable
         lock (_gate) return _missing.ContainsKey(layerId);
     }
 
-    private void OnCameraChosen()
+    private void OnCameraChosen() =>
+        OnDeviceChosen(_cameras.ChosenCameraId is { } id ? _service.Cameras.FindById(id) : null);
+
+    private void OnDeviceChosen(CameraDeviceInfo? chosen)
     {
-        var chosen = _cameras.ChosenCameraId is { } id ? _service.Cameras.FindById(id) : null;
         var layers = _service.Layers.Layers;
         lock (_bindGate)
         lock (_gate)

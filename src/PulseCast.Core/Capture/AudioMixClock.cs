@@ -11,6 +11,9 @@ internal sealed class AudioMixClock
     private long _origin;
     private long _emitted;
 
+    /// <summary>Time at which the last claimed quantum fell due.</summary>
+    public long Position => _origin + _emitted * QuantumTicks;
+
     public void Restart(long now)
     {
         _origin = now;

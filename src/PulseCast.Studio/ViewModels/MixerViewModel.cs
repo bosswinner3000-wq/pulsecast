@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using PulseCast.App.Capture;
 using PulseCast.Studio.Mvvm;
@@ -13,8 +14,13 @@ public sealed class MixerViewModel : ObservableObject
     private bool _loadingDevices;
     private string _monitorStatus;
 
-    internal MixerViewModel(AudioMixer mixer)
+    private readonly MixerChannelViewModel _phone;
+    private readonly Func<bool> _phoneInUse;
+
+    internal MixerViewModel(AudioMixer mixer, Func<bool>? phoneInUse = null)
     {
+        _phoneInUse = phoneInUse ?? (() => false);
+        _phone = new MixerChannelViewModel(mixer.Phone, mixer.Phone.PlainName, RefreshMonitor);
         _monitor = mixer.Monitor;
         _monitorStatus = _monitor.Status;
         Channels =
@@ -30,7 +36,10 @@ public sealed class MixerViewModel : ObservableObject
         });
     }
 
-    public IReadOnlyList<MixerChannelViewModel> Channels { get; }
+    public ObservableCollection<MixerChannelViewModel> Channels { get; }
+
+    /// <summary>With a third channel, names move above the sliders so they fit a small window.</summary>
+    public bool IsCrowded => Channels.Contains(_phone);
     public RelayCommand ToggleFilters { get; }
     public bool AreFiltersOpen => _filtersOpen;
     public string FiltersLabel => _filtersOpen ? "Hide options" : "More options";
@@ -83,6 +92,23 @@ public sealed class MixerViewModel : ObservableObject
     /// <summary>Reads meters and picks up changes made elsewhere, such as a mute shortcut.</summary>
     internal void Refresh()
     {
+        var showPhone = _phoneInUse();
+        if (showPhone != IsCrowded)
+        {
+            if (showPhone)
+            {
+                Channels.Add(_phone);
+            }
+            else
+            {
+                Channels.Remove(_phone);
+                // A hidden channel must not keep monitoring on.
+                _phone.IsMonitored = false;
+            }
+
+            Raise(nameof(IsCrowded));
+        }
+
         foreach (var channel in Channels) channel.Refresh();
         RefreshMonitor();
     }

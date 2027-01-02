@@ -27,7 +27,17 @@
                 <DataTemplate>
                     <StackPanel Margin="0,2,12,2">
                         <DockPanel>
-                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DataContext.IsCrowded, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                                                <Setter Property="DockPanel.Dock" Value="Top" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <ToggleButton DockPanel.Dock="Right" Style="{StaticResource MuteToggle}" Content="{Binding MuteLabel}"
                                           IsChecked="{Binding IsMuted}" AutomationProperties.Name="{Binding MuteName}" />
                             <Slider Minimum="0" Maximum="100" Value="{Binding Volume}" SmallChange="5" MinWidth="60" Margin="0,0,10,0"
