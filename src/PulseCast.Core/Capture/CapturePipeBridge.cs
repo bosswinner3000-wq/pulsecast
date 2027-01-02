@@ -632,12 +632,18 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                         frame.Height,
                         _session.Copies);
                     fresh = true;
-                    // Kept for the next bridge, in case the screen stays static.
-                    _previewHeld?.Dispose();
-                    _previewHeld = frame;
-                    _previewHeldEpoch = epoch;
-                    keep = true;
-                    if (!_previewOnly) _session.HeldScreen = null;
+                    if (_previewOnly)
+                    {
+                        _previewHeld?.Dispose();
+                        _previewHeld = frame;
+                        _previewHeldEpoch = epoch;
+                        keep = true;
+                    }
+                    else
+                    {
+                        _session.HeldScreen = null;
+                        _liveHeld = new HeldScreenFrame(baseFrame, VideoWidth, VideoHeight, epoch);
+                    }
                 }
                 finally
                 {

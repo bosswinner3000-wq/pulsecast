@@ -4,25 +4,25 @@ namespace PulseCast.App.Capture;
 
 public sealed partial class CapturePipeBridge
 {
+    // The composed screen without overlays. Only this pump's compositor writes to it.
+    private HeldScreenFrame? _liveHeld;
     private volatile VerticalWriteWatchdog? _landscapeWatchdog;
     private readonly WatchedPipe?[] _watchedPipes = new WatchedPipe?[2];
 
     /// <summary>
-    /// Leaves the newest screen frame for a replacement bridge, so a reconnect on a
+    /// Leaves the newest composed screen frame for a replacement bridge, so a reconnect on a
     /// static screen has something to send. Only called once the pump has finished.
     /// </summary>
     private void HandOverLiveFrame()
     {
-        if (_previewHeld is not { } held) return;
-        _previewHeld = null;
-        using (held)
+        if (_liveHeld is not { } held) return;
+        _liveHeld = null;
+        // The epoch is checked here and again by the next bridge.
+        if (!IsCurrent(held.Epoch)) return;
+        var copy = held with { Bgra = held.Bgra.AsSpan(0, held.Width * held.Height * 4).ToArray() };
+        lock (_session.Privacy.TransitionLock)
         {
-            if (!IsCurrent(_previewHeldEpoch)) return;
-            var copy = new HeldScreenFrame(held.Bgra.ToArray(), held.Width, held.Height, _previewHeldEpoch);
-            lock (_session.Privacy.TransitionLock)
-            {
-                if (IsCurrent(copy.Epoch)) _session.HeldScreen = copy;
-            }
+            if (IsCurrent(copy.Epoch)) _session.HeldScreen = copy;
         }
     }
 

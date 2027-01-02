@@ -74,7 +74,7 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         var seen = b.VideoCount;
         await Until(() => b.VideoCount > seen + 5, "second stream advancing");
         Assert.False(b.Closed);
-        Assert.Single(second.Connections);
+        Assert.Single(Publishers(second));
     }
 
     [BundledFfmpegFact]
@@ -144,11 +144,15 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         return server;
     }
 
+    // Other software on the machine can probe the port, so only publishers count.
+    private static RtmpConnection[] Publishers(LocalRtmpServer server) =>
+        [.. server.Connections.Where(c => c.PublishName is not null)];
+
     private async Task<RtmpConnection> Receiving(LocalRtmpServer server, int index = 0)
     {
-        await Until(() => server.Connections.Count > index && server.Connections[index].VideoCount >= 10,
+        await Until(() => Publishers(server) is var all && all.Length > index && all[index].VideoCount >= 10,
             $"media on connection {index + 1}");
-        return server.Connections[index];
+        return Publishers(server)[index];
     }
 
     private async Task Until(Func<bool> done, string what)
@@ -156,7 +160,7 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         while (!done())
         {
             if (_clock.Elapsed > TimeSpan.FromSeconds(22) || _service.Status == StreamStatus.Failed)
-                Assert.Fail($"Gave up waiting for {what}. {_service.Status} '{_service.LastFailure}' '{_service.LastStderrRedacted}'");
+                Assert.Fail($"Gave up waiting for {what}. {_service.Status} ({_launches.Count} launches) '{_service.LastFailure}' '{_service.LastStderrRedacted}'");
             await Task.Delay(20);
         }
     }

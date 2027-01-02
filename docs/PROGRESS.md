@@ -59,7 +59,7 @@ The A/V sync analyzer now finds beeps from their tone level, because the earlier
 
 ## Reconnect on a static screen and stalled outputs
 
-When a reconnect or encoder fallback replaces the capture bridge, the newest screen frame moves to the new bridge, so a still screen no longer holds up the restart. Overlays are drawn again. A frame from before privacy off is never carried over.
+When a reconnect or encoder fallback replaces the capture bridge, the newest screen frame, without overlays, moves to the new bridge, so a still screen no longer holds up the restart. Overlays are drawn again. A frame from before privacy off is never carried over.
 
 With two outputs, each streaming encoder now has a stall watchdog. If one stops taking video or sound for 15 seconds, it is ended and handled as a dropped connection, which frees the other output. The other output pauses until then. Single output and a main output that only records are not watched, and the vertical recorder keeps its own watchdog. The FFmpeg command line is unchanged. Reconnecting the second output onto new pipes depends on #79. Regression tests failed before the fix and **PASS** after it, including with the bundled FFmpeg. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
