@@ -1418,6 +1418,7 @@ public sealed class StreamService : IAsyncDisposable
     {
         LastVerticalRecordingPath = null;
         _verticalStartFailed = false;
+        _verticalStalled = false;
         Lanes.DisableAlso();
         Lanes.Primary.DestinationLabel = config.Destination;
         Lanes.Primary.Reset(StreamStatus.Stopped);
@@ -1488,7 +1489,14 @@ public sealed class StreamService : IAsyncDisposable
         try
         {
             VerticalRecording.PrepareFolder(also.LocalRecordingPath!);
-            return await LaunchAlsoPublisherAsync(also, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+            var launched = await LaunchAlsoPublisherAsync(also, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+            _captureBridge?.WatchVerticalWrites(VerticalStallLimit, () =>
+            {
+                // Ending a stuck recorder releases the shared pumps. The exit observer fails only this lane.
+                _verticalStalled = true;
+                launched.process.Kill(entireProcessTree: true);
+            });
+            return launched;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1500,6 +1508,10 @@ public sealed class StreamService : IAsyncDisposable
     }
 
     private bool _verticalStartFailed;
+    private volatile bool _verticalStalled;
+
+    /// <summary>How long the vertical recorder may block a write. FFmpeg can pause one input for several seconds while probing.</summary>
+    internal TimeSpan VerticalStallLimit { get; set; } = TimeSpan.FromSeconds(15);
 
     /// <summary>File used by the latest vertical recording.</summary>
     public string? LastVerticalRecordingPath { get; private set; }
@@ -1705,6 +1717,8 @@ public sealed class StreamService : IAsyncDisposable
                 {
                     var failure = _verticalStartFailed
                         ? VerticalRecording.StartFailedMessage
+                        : _verticalStalled
+                        ? VerticalRecording.StalledMessage
                         : DiagnosticRedactor.Redact(FfmpegExitMessage.Describe(code), SessionSecrets(streamKey));
                     Lanes.Also?.SetFailed(failure);
                     if (!primaryStillActive)

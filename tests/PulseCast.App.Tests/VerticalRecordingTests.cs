@@ -246,6 +246,58 @@ public sealed class VerticalRecordingTests : IDisposable
         }
     }
 
+    [Fact]
+    public void UsesRecordingPath_IncludesVerticalOnlyRecording()
+    {
+        Assert.True(VerticalRecording.UsesRecordingPath(false, OutputDestination.LocalTest, OutputDestination.RecordToThisPc));
+        Assert.False(VerticalRecording.UsesRecordingPath(false, OutputDestination.LocalTest, DualOutput.Off));
+    }
+
+    [Fact(Timeout = 25000)]
+    public async Task StalledRecorder_IsEnded_AndLandscapeContinues()
+    {
+        var pipes = new Dictionary<string, Stream>();
+        await using var service = Service(args =>
+        {
+            foreach (var arg in args.Where(a => a.StartsWith(@"\\.\pipe\", StringComparison.Ordinal)))
+            {
+                var client = PipeTestIo.Connect(arg);
+                _clients.Add(client);
+                pipes[arg.Split('-')[1]] = client;
+            }
+
+            var process = Stub(IgnoreQuit);
+            if (IsVertical(args))
+            {
+                // A real process releases its pipes when it dies.
+                process.Exited += (_, _) =>
+                {
+                    PipeTestIo.Close(pipes["vv"]);
+                    PipeTestIo.Close(pipes["va"]);
+                };
+            }
+
+            return process;
+        }, TimeSpan.FromMilliseconds(100));
+        service.VerticalStallLimit = TimeSpan.FromMilliseconds(500);
+
+        await using var video = new FakeVideoCaptureSource(64, 36, 10, 20, 30);
+        await using var session = new CaptureSession(video, null, null);
+        await service.StartAsync(CaptureConfig(), captureSession: session);
+
+        // Read landscape only, so the vertical write blocks.
+        var landscape = new byte[64 * 36 * 4];
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (service.Lanes.Also!.Status != StreamStatus.Failed && DateTime.UtcNow < deadline)
+        {
+            Assert.Equal(landscape.Length, await PipeTestIo.ReadExactAsync(pipes["v"], landscape, PipeTestIo.DefaultReadTimeout));
+        }
+
+        Assert.Equal(VerticalRecording.StalledMessage, service.Lanes.Also!.LastFailure);
+        Assert.Equal(StreamStatus.Running, service.Lanes.Primary.Status);
+        Assert.Equal(landscape.Length, await PipeTestIo.ReadExactAsync(pipes["v"], landscape, PipeTestIo.DefaultReadTimeout));
+    }
+
     [Fact(Timeout = 20000)]
     public async Task Bridge_FeedsLandscapeVideo_BeforeTheVerticalClientConnects()
     {
@@ -362,8 +414,13 @@ public sealed class RealEncoderFactAttribute : FactAttribute
     private static string? Probe()
     {
         if (!FfmpegLocator.TryResolve(null, out var ffmpeg)) return null;
-        var probe = new FfmpegProbe().ProbeAsync(ffmpeg, verifyHardwareRuntime: true).GetAwaiter().GetResult();
+        var prober = new FfmpegProbe();
+        var probe = prober.ProbeAsync(ffmpeg, verifyHardwareRuntime: true).GetAwaiter().GetResult();
         var selection = EncoderSelectionPolicy.Select(EncoderLabels.Auto, probe);
-        return string.IsNullOrWhiteSpace(selection.FfmpegId) ? null : ffmpeg;
+        // Selection can name a fallback the build lacks, so prove it encodes.
+        return !string.IsNullOrWhiteSpace(selection.FfmpegId)
+               && prober.TryRuntimeEncodeAsync(ffmpeg, selection.FfmpegId).GetAwaiter().GetResult()
+            ? ffmpeg
+            : null;
     }
 }

@@ -29,6 +29,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private NamedPipeServerStream? _verticalAudioPipe;
     private byte[]? _latestPortrait;
     private long _portraitEpoch;
+    private volatile VerticalWriteWatchdog? _verticalWatchdog;
+
+    /// <summary>Calls <paramref name="onStall"/> once if a vertical write stays blocked past the limit.</summary>
+    internal void WatchVerticalWrites(TimeSpan limit, Action onStall) =>
+        _verticalWatchdog = new VerticalWriteWatchdog(limit, onStall);
     private readonly CaptureFramePacer _pacer;
 
     public CapturePipeBridge(
@@ -198,6 +203,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
     public async Task StopAsync()
     {
+        _verticalWatchdog?.Dispose();
         try { _cts?.Cancel(); } catch { /* ignore */ }
         // Leave any held frame for a replacement bridge. Reading it here would let a
         // stalled GPU readback block this bounded teardown.
@@ -468,12 +474,17 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 {
                     try
                     {
+                        _verticalWatchdog?.Begin(VerticalWriteWatchdog.Audio);
                         await verticalAudio.WriteAsync(pcm, token).ConfigureAwait(false);
                         _session.Copies.AddPipeWrite(chunk.ByteLength);
                     }
                     catch (IOException)
                     {
                         // Vertical audio client gone; landscape may still be alive.
+                    }
+                    finally
+                    {
+                        _verticalWatchdog?.End(VerticalWriteWatchdog.Audio);
                     }
                 }
             }
@@ -518,6 +529,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
         try
         {
+            _verticalWatchdog?.Begin(VerticalWriteWatchdog.Video);
             await verticalPipe.WriteAsync(portrait, token).ConfigureAwait(false);
             _session.Copies.AddPipeWrite(portrait.Length);
         }
@@ -528,6 +540,10 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         catch (IOException)
         {
             // Vertical FFmpeg disconnected — landscape may still be publishing.
+        }
+        finally
+        {
+            _verticalWatchdog?.End(VerticalWriteWatchdog.Video);
         }
     }
 

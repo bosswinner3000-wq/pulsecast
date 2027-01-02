@@ -14,6 +14,12 @@ public static class VerticalRecording
     public const string StartFailedMessage =
         "The vertical recording could not start. Check that the recording folder can be written to.";
 
+    public const string StalledMessage = "The vertical recording stopped responding and was ended.";
+
+    /// <summary>The recording path also picks the vertical folder, so it stays editable for either recording.</summary>
+    public static bool UsesRecordingPath(bool saveCopy, string? destination, string? alsoSendTo) =>
+        saveCopy || OutputDestination.IsRecordOnly(destination) || IsSelected(alsoSendTo);
+
     public static bool IsSelected(string? alsoSendTo) =>
         DualOutput.IsEnabled(alsoSendTo) && OutputDestination.IsRecordOnly(alsoSendTo);
 

@@ -1333,8 +1333,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
                 _saveACopyToggle.Checked = _recordToggle.Checked;
             }
 
-            _recordPathBox.Enabled = _recordToggle.Checked
-                || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString());
+            _recordPathBox.Enabled = UsesRecordingPath();
             RefreshValidation();
         };
         layout.Controls.Add(_recordToggle, 0, 34);
@@ -1893,8 +1892,18 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         RefreshValidation();
     }
 
+    private bool UsesRecordingPath() => VerticalRecording.UsesRecordingPath(
+        _recordToggle.Checked,
+        _platformBox.SelectedItem?.ToString(),
+        _alsoSendToBox.SelectedItem?.ToString());
+
     private void ApplyAlsoSendToUiState()
     {
+        if (_recordPathBox is not null && _recordToggle is not null)
+        {
+            _recordPathBox.Enabled = _platformBox.Enabled && UsesRecordingPath();
+        }
+
         var also = _alsoSendToBox.SelectedItem?.ToString() ?? DualOutput.Off;
         var enabled = DualOutput.IsEnabled(also);
         var editing = _platformBox.Enabled;
@@ -2798,8 +2807,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         _advancedToggle.Enabled = enabled;
         _recordToggle.Enabled = enabled;
         _saveACopyToggle.Enabled = enabled;
-        _recordPathBox.Enabled = enabled && (_recordToggle.Checked
-            || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString()));
+        _recordPathBox.Enabled = enabled && UsesRecordingPath();
         _tlsVerifyToggle.Enabled = enabled;
         _tlsCaBox.Enabled = enabled;
         if (enabled)
