@@ -210,6 +210,29 @@ public class SavedLayoutsTests : IAsyncLifetime
     }
 
     [Fact]
+    public void ChangingMode_KeepsRestoredWebcamHeld()
+    {
+        var first = Launch(Only(Device("cam-b")));
+        first.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        first.Store.Dispose();
+
+        var devices = Only(Device("cam-a"), Device("cam-b"));
+        var second = Launch(devices);
+        var layer = second.Service.Layers.Layers[0];
+        second.Cameras.ApplyCamera("cam-b", Device("cam-b").Modes[0]);
+        var list = second.Cameras.ListDevices(null);
+        devices.Remove("cam-b");
+        second.Hub.Refresh();
+        Assert.False(layer.IsBoundToDevice);
+        list = second.Cameras.ListDevices(list.Items[list.SelectedIndex]);
+        Assert.Null(list.Items[list.SelectedIndex].Id);
+        devices.Add(Device("cam-b"));
+        second.Hub.Refresh();
+        Assert.Equal("cam-b", layer.BoundDeviceId);
+        Assert.Equal("cam-b", Picked(second, list.Items[list.SelectedIndex]));
+    }
+
+    [Fact]
     public void PickingPhone_KeepsRestoredWebcam()
     {
         var first = Launch(Only(Device("cam-b")));
