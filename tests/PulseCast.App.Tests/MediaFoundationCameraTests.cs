@@ -76,6 +76,12 @@ public class MediaFoundationCameraTests
     }
 
     [Fact]
+    public void NativeModeQuery_TreatsOnlyNoMoreTypesAsTheEndOfTheList()
+    {
+        Assert.Equal(unchecked((int)0xC00D36B3), MediaFoundationInterop.NoMoreTypes);
+    }
+
+    [Fact]
     public void DefaultStride_MatchesTheWindowsSdkGuid()
     {
         Assert.Equal(

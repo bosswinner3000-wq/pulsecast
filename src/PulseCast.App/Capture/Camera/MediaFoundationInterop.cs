@@ -8,6 +8,7 @@ internal static class MediaFoundationInterop
     public const uint AllStreams = 0xFFFFFFFE;
     public const uint EndOfStream = 0x00000002;
     public const uint CurrentMediaTypeChanged = 0x00000020;
+    public const int NoMoreTypes = unchecked((int)0xC00D36B3);
 
     public static readonly Guid SourceType = new("C60AC5FE-252A-478F-A0EF-BC8FA5F7CAD3");
     public static readonly Guid SourceTypeVideoCapture = new("8AC3587A-4AE7-42D8-99E0-0A6013EEF90F");

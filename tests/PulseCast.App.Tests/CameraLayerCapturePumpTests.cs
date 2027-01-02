@@ -387,13 +387,19 @@ public class CameraLayerCapturePumpTests
 
         closing.HoldFailureHResult();
         var closeTask = Task.Run(() => closing.CloseSource());
-        CameraLayerBinder.Bind(camera, second, second.Modes[0]);
-        graph.NotifyMutated();
-        Assert.True(await WaitUntilAsync(() => opened == 2));
-        replacement.TryEnqueue(70, 71, 72);
-        Assert.True(await WaitUntilAsync(() => camera.TryCopySource(out var bgra, out _, out _) && bgra[0] == 70));
+        try
+        {
+            Assert.True(closing.WaitForFailureHResultRead(TimeSpan.FromSeconds(3)));
+            CameraLayerBinder.Bind(camera, second, second.Modes[0]);
+            graph.NotifyMutated();
+            Assert.True(await WaitUntilAsync(() => opened == 2 && replacement.TryEnqueue(70, 71, 72)));
+            Assert.True(await WaitUntilAsync(() => camera.TryCopySource(out var bgra, out _, out _) && bgra[0] == 70));
+        }
+        finally
+        {
+            closing.ReleaseFailureHResult();
+        }
 
-        closing.ReleaseFailureHResult();
         await closeTask.WaitAsync(TimeSpan.FromSeconds(3));
         await Task.Delay(150);
 
@@ -543,6 +549,66 @@ public class CameraLayerCapturePumpTests
         Assert.True(threadFault is null, threadFault?.ToString());
     }
 
+    [Fact(Timeout = 15000)]
+    public async Task Pump_HideLayer_ClearsLiveFrameWithoutDisconnect()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(SmallWebcam());
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        var factory = new FakeCameraCaptureSourceFactory();
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+        Assert.True(await WaitUntilAsync(() => camera.HasLiveCapture));
+
+        graph.SetVisible(camera.Id, false);
+
+        Assert.True(await WaitUntilAsync(() => !camera.HasLiveCapture));
+        Assert.DoesNotContain("disconnected", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.True(factory.Opened.Single().IsClosed);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Pump_RebindDuringPendingOpen_RetriesAfterTheFailedAttempt()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        var device = SmallWebcam();
+        enumerator.Add(device);
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        var camera = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
+        CameraLayerBinder.Bind(camera, device, device.Modes[0]);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opens = 0;
+        var factory = new FakeCameraCaptureSourceFactory
+        {
+            CreateSource = (_, mode) =>
+            {
+                var n = Interlocked.Increment(ref opens);
+                if (n == 1)
+                {
+                    entered.TrySetResult();
+                    release.Task.GetAwaiter().GetResult();
+                    throw new InvalidOperationException("first open failed");
+                }
+
+                return new SimulatedCameraCaptureSource(device, mode);
+            }
+        };
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+        var start = pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        CameraLayerBinder.Bind(camera, device, device.Modes[0]);
+        release.TrySetResult();
+        await start;
+        graph.NotifyMutated();
+
+        Assert.True(await WaitUntilAsync(() => opens >= 2 && camera.HasLiveCapture));
+    }
+
     [Fact]
     public void Compositor_BlitsLiveCameraFrame_ThenStubAfterClear()
     {
@@ -574,6 +640,7 @@ public class CameraLayerCapturePumpTests
     private sealed class ControllableCameraSource : IVideoCaptureSource
     {
         private readonly ManualResetEventSlim _failureGate = new(true);
+        private readonly ManualResetEventSlim _failureRead = new(false);
         private BoundedSampleQueue<VideoFrameSample>? _sink;
         private int _closed = 1;
         private int? _failureHResult;
@@ -590,6 +657,7 @@ public class CameraLayerCapturePumpTests
         {
             get
             {
+                _failureRead.Set();
                 _failureGate.Wait();
                 return _failureHResult;
             }
@@ -615,6 +683,8 @@ public class CameraLayerCapturePumpTests
         }
 
         public void HoldFailureHResult() => _failureGate.Reset();
+
+        public bool WaitForFailureHResultRead(TimeSpan timeout) => _failureRead.Wait(timeout);
 
         public void ReleaseFailureHResult() => _failureGate.Set();
 

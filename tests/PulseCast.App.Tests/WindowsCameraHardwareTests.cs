@@ -32,6 +32,15 @@ public class WindowsCameraHardwareTests
         AssertFrame(first);
         using var reopened = await CaptureOneFrameAsync(device, mode);
         AssertFrame(reopened);
+
+        var alternate = device.Modes.FirstOrDefault(m =>
+            !string.Equals(m.IdentityKey, mode.IdentityKey, StringComparison.Ordinal));
+        if (alternate is not null)
+        {
+            _output.WriteLine($"Opening non-default mode {alternate.DisplayLabel} ({alternate.BasicFormatLabel})");
+            using var other = await CaptureOneFrameAsync(device, alternate);
+            AssertFrame(other);
+        }
     }
 
     [Fact(Timeout = 30000)]

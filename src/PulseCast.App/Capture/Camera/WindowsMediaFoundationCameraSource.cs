@@ -167,6 +167,7 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
 
     private void ConfigureOutput(CameraCaptureMode mode)
     {
+        SelectNativeMode(mode);
         MediaFoundationInterop.Check(MediaFoundationInterop.MFCreateMediaType(out var target));
         try
         {
@@ -190,6 +191,39 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
         finally
         {
             MediaFoundationInterop.Release(ref target);
+        }
+    }
+
+    private void SelectNativeMode(CameraCaptureMode mode)
+    {
+        for (uint index = 0; index < 1024; index++)
+        {
+            var hr = _reader!.GetNativeMediaType(MediaFoundationInterop.FirstVideoStream, index, out var native);
+            if (hr < 0)
+            {
+                if (hr == MediaFoundationInterop.NoMoreTypes)
+                {
+                    return;
+                }
+
+                MediaFoundationInterop.Check(hr);
+            }
+
+            try
+            {
+                if (MediaFoundationDevice.TryMatchMode(native, mode))
+                {
+                    MediaFoundationInterop.Check(_reader.SetCurrentMediaType(
+                        MediaFoundationInterop.FirstVideoStream,
+                        IntPtr.Zero,
+                        native));
+                    return;
+                }
+            }
+            finally
+            {
+                MediaFoundationInterop.Release(ref native);
+            }
         }
     }
 

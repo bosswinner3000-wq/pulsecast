@@ -213,8 +213,8 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         }
 
         List<OpenCamera> toClose = new();
-        List<(PreviewLayer Layer, CameraDeviceInfo Device, CameraCaptureMode Mode)> toOpen = new();
-        List<string> missingIssueLayers = new();
+        List<(PreviewLayer Layer, CameraDeviceInfo Device, CameraCaptureMode Mode, int BindingGeneration)> toOpen = new();
+        List<string> missingDeviceLayers = new();
         lock (_gate)
         {
             foreach (var pair in _open.ToArray())
@@ -228,13 +228,13 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                     pair.Value.Closed = true;
                     toClose.Add(pair.Value);
                     _open.Remove(pair.Key);
-                    if (!wanted.ContainsKey(pair.Key))
+                    pair.Value.Layer.ClearSource();
+                    if (!wanted.ContainsKey(pair.Key)
+                        && pair.Value.Layer.Visible
+                        && !string.IsNullOrWhiteSpace(pair.Value.Layer.BoundDeviceId)
+                        && _hub.FindById(pair.Value.Layer.BoundDeviceId!) is null)
                     {
-                        missingIssueLayers.Add(pair.Key);
-                    }
-                    else
-                    {
-                        pair.Value.Layer.ClearSource();
+                        missingDeviceLayers.Add(pair.Key);
                     }
                 }
             }
@@ -255,24 +255,29 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                     continue;
                 }
 
-                toOpen.Add(need);
+                toOpen.Add((need.Layer, need.Device, need.Mode, need.Layer.BindingGeneration));
             }
         }
 
         foreach (var item in toClose)
         {
-            var preserve = missingIssueLayers.Contains(item.Layer.Id);
-            await CloseOpenAsync(item, preserveCaptureIssue: preserve).ConfigureAwait(false);
-            if (preserve && string.IsNullOrWhiteSpace(item.Layer.CaptureIssue))
+            var missingDevice = missingDeviceLayers.Contains(item.Layer.Id);
+            await CloseOpenAsync(item, preserveCaptureIssue: missingDevice).ConfigureAwait(false);
+            item.Layer.ClearSource();
+            if (missingDevice && string.IsNullOrWhiteSpace(item.Layer.CaptureIssue))
             {
                 item.Layer.SetCaptureIssue("Camera disconnected. Reconnect it or choose another camera.");
+            }
+            else if (!missingDevice)
+            {
+                item.Layer.SetCaptureIssue(null);
             }
         }
 
         foreach (var need in toOpen)
         {
             await AwaitPendingTeardownAsync().ConfigureAwait(false);
-            await OpenAsync(need.Layer, need.Device, need.Mode).ConfigureAwait(false);
+            await OpenAsync(need.Layer, need.Device, need.Mode, need.BindingGeneration).ConfigureAwait(false);
             lock (_gate)
             {
                 if (_running && !_open.ContainsKey(need.Layer.Id))
@@ -280,7 +285,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                     _failed[need.Layer.Id] = new FailedBinding(
                         need.Device.Id,
                         need.Mode.IdentityKey,
-                        need.Layer.BindingGeneration);
+                        need.BindingGeneration);
                 }
                 else
                 {
@@ -290,7 +295,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         }
     }
 
-    private async Task OpenAsync(PreviewLayer layer, CameraDeviceInfo device, CameraCaptureMode mode)
+    private async Task OpenAsync(PreviewLayer layer, CameraDeviceInfo device, CameraCaptureMode mode, int bindingGeneration)
     {
         IVideoCaptureSource? source;
         layer.SetCaptureIssue(null);
@@ -322,7 +327,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
         var queue = new BoundedSampleQueue<VideoFrameSample>(2);
         var linked = CancellationTokenSource.CreateLinkedTokenSource(_cts?.Token ?? CancellationToken.None);
-        var open = new OpenCamera(layer, device.Id, mode, source, queue, linked);
+        var open = new OpenCamera(layer, device.Id, mode, source, queue, linked, bindingGeneration);
         source.SourceClosed += () => OnSourceClosed(open);
 
         try
@@ -418,7 +423,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                 _failed[open.Layer.Id] = new FailedBinding(
                     open.DeviceId,
                     open.Mode.IdentityKey,
-                    open.Layer.BindingGeneration);
+                    open.BindingGeneration);
             }
         }
 
@@ -590,7 +595,8 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
             CameraCaptureMode mode,
             IVideoCaptureSource source,
             BoundedSampleQueue<VideoFrameSample> queue,
-            CancellationTokenSource cts)
+            CancellationTokenSource cts,
+            int bindingGeneration)
         {
             Layer = layer;
             DeviceId = deviceId;
@@ -598,11 +604,13 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
             Source = source;
             Queue = queue;
             Cts = cts;
+            BindingGeneration = bindingGeneration;
         }
 
         public PreviewLayer Layer { get; }
         public string DeviceId { get; }
         public CameraCaptureMode Mode { get; }
+        public int BindingGeneration { get; }
         public IVideoCaptureSource Source { get; }
         public BoundedSampleQueue<VideoFrameSample> Queue { get; }
         public CancellationTokenSource Cts { get; }

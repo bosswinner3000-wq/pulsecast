@@ -62,7 +62,12 @@ internal static class MediaFoundationDevice
             var hr = reader.GetNativeMediaType(MediaFoundationInterop.FirstVideoStream, index, out var type);
             if (hr < 0)
             {
-                break;
+                if (hr == MediaFoundationInterop.NoMoreTypes)
+                {
+                    break;
+                }
+
+                MediaFoundationInterop.Check(hr);
             }
 
             try
@@ -95,6 +100,10 @@ internal static class MediaFoundationDevice
 
         MediaFoundationInterop.Release(ref source);
     }
+
+    internal static bool TryMatchMode(IMFMediaType type, CameraCaptureMode mode) =>
+        TryReadMode(type, out var native)
+        && string.Equals(native.IdentityKey, mode.IdentityKey, StringComparison.Ordinal);
 
     private static bool TryReadMode(IMFMediaType type, out CameraCaptureMode mode)
     {
