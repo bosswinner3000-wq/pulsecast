@@ -16,6 +16,11 @@ public sealed class PreviewFrameSlot
 
     public bool IsPrivacyCoverVisible => Volatile.Read(ref _privacyCover) != 0;
 
+    private long _coverEpoch;
+
+    /// <summary>Changes each time the cover goes up, so work held across it can be rejected.</summary>
+    internal long CoverEpoch => Interlocked.Read(ref _coverEpoch);
+
     public event Action? Changed;
 
     public void Publish(ReadOnlySpan<byte> bgra, int width, int height)
@@ -113,6 +118,8 @@ public sealed class PreviewFrameSlot
         {
             return;
         }
+
+        Interlocked.Increment(ref _coverEpoch);
 
         lock (_gate)
         {

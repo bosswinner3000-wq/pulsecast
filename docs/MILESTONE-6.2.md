@@ -1,6 +1,6 @@
 # Milestone 6.2: Update safety and plugin compatibility
 
-Status: update safety is implemented in `PulseCast.Core`. The extension API comes in a later PR.
+Status: update safety and a small extension API are implemented in `PulseCast.Core`.
 
 ## Staged updates
 - After the SHA-256 check, `StagedUpdateCheck` unpacks the new version into `%LOCALAPPDATA%\PulseCast\updates\staging` and starts it with `--pulsecast-update-check <settings copy>`.
@@ -32,3 +32,23 @@ Enforced by `CompatibilityPolicy`.
 5. A build treats a newer `SettingsVersion` as unreadable: it uses defaults and keeps saved keys, under the same rules as any unreadable settings file. A staged update that cannot read settings the installed version can read is refused.
    Saved layouts carry their own `Version` number, and a newer one is kept without being loaded or overwritten.
 6. Rollback restores settings saved by the older version, so a build only has to read its own format and older ones.
+
+## Extension API
+Lives in `src/PulseCast.Core/Extensions`.
+
+- `ExtensionHost` loads first-party extensions listed in `BuiltInExtensions`. An extension is a video source (`IExtensionSource`), a video filter (`IExtensionFilter`), or a video output (`IExtensionOutput`).
+- Loading goes through `CompatibilityPolicy.CheckExtension` with `SafeMode.IsActive`. A refused extension is never created, and the reason is kept in `Problems`.
+- One built-in extension ships: a **Black and white** filter. Built-in extensions are compiled into Core, so each declares the `major.minor` release line it was built with.
+- An extension that throws is turned off on its own. The message leaves out the error text.
+
+### Privacy and security
+- The host follows the privacy cover of `StreamService.Preview`. While everything is hidden, extensions get and give no frames, and each is told to drop what it holds. A frame that was in progress across a hide is discarded.
+- Hiding never waits for an extension. If one is mid-call, it is cleared as soon as that call returns.
+- Outputs are off until turned on.
+- The contracts pass only pixels. Extensions get no settings, stream keys, commands, or access to Remote and phone pairing, and the API opens no network listener.
+- The API is internal and loads nothing from disk. It is not a sandbox: first-party extensions are trusted code and must not block or open listeners of their own.
+- PulseCast does not run OBS plugins.
+
+### Limits
+- The stream pipeline and the app windows don't call the host yet, so users can't pick an extension. There is no extension manager.
+- Video only. There are no audio extensions.
