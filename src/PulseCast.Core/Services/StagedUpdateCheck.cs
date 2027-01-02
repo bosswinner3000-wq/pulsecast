@@ -42,6 +42,9 @@ internal static class StagedUpdateCheck
         string packagePath, string version, string staging, string dataDirectory, CancellationToken cancellationToken,
         Func<string, string, CancellationToken, Task<int>>? launch = null)
     {
+        // One check at a time across copies of the app. A second copy fails here and retries on a later launch.
+        Directory.CreateDirectory(Path.GetDirectoryName(staging)!);
+        using var gate = new FileStream(staging + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         UpdateRollbackStore.DeleteDirectory(staging);
         var app = Path.Combine(staging, "app");
         Directory.CreateDirectory(app);
