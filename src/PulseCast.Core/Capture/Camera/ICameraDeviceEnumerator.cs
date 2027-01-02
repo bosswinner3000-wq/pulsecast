@@ -8,3 +8,9 @@ public interface ICameraDeviceEnumerator
 
     IReadOnlyList<CameraDeviceInfo> Enumerate();
 }
+
+/// <summary>For enumerators that report a failed listing without throwing.</summary>
+internal interface ICameraListingStatus
+{
+    bool LastListingFailed { get; }
+}

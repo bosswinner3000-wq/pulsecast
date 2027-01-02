@@ -72,6 +72,10 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 
 `CameraLayerCapturePump` hands pooled camera frames to `PreviewLayer` without copying. `LayerOverlayCompositor` reads that frame in place, scales it with precomputed offsets in `LayerScaleCache`, and reuses the result until the frame, size, or crop changes. Output pixels match the previous scaler. Landscape and vertical keep separate caches, and clearing a layer (including privacy off) drops both. The default camera mode is unchanged. In one synthetic `tools/engine-perf` run each on a cloud VM, compared with `d61f707`, the camera overlay case went from 7.45 to 6.10 ms median per frame and from 7.03 to 0.00 MiB allocated per frame. Automated test results are recorded on [PR #42](https://github.com/bosswinner3000-wq/pulsecast/pull/42). Dell hardware check and speed measurement: **NOT RUN**.
 
+### Camera mode labels and background listing
+
+`CameraLayoutController.ListModes` gives every mode its own label. Modes that would look alike add the fractional frame rate or the format. The Windows `CameraDeviceHub` starts hot-plug watching and lists devices off the startup thread, retries a failed first listing once, and then selects the first camera. Simulated hubs still list immediately. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
 ### Next hardware step
 - Colin-approved camera check in the app UI, then the batched hardware pass.
 
