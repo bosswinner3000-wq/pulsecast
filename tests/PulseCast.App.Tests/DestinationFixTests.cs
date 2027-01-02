@@ -157,6 +157,9 @@ public sealed class DestinationFixTests : IDisposable
         Assert.DoesNotContain(
             "server-secret",
             DiagnosticRedactor.Redact("rtmp://localhost/live/k?server-secret", "k?rtmp"));
+        Assert.DoesNotContain(
+            "server-secret",
+            DiagnosticRedactor.Redact("rtmp://localhost/live?sig=server-secret", "publish?rtmp://localhost"));
     }
 
     [Theory]

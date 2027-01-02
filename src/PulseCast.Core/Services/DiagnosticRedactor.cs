@@ -60,7 +60,7 @@ public static class DiagnosticRedactor
                 // A query holding an address would be cut apart by the address mask.
                 foreach (var whole in StreamKeyQuery.WholeForms(secret))
                 {
-                    if (DestinationUriPattern.IsMatch(whole)) result = ReplaceAllOrdinal(result, whole, Mask);
+                    if (DestinationUriPattern.IsMatch(whole)) result = MaskWithAddresses(result, whole);
                 }
 
                 // A key part such as "rtmp" must not break an address before it is masked.
@@ -110,6 +110,31 @@ public static class DiagnosticRedactor
         {
             return SafeFailureCode;
         }
+    }
+
+    /// <summary>Masks <paramref name="whole"/> together with every address it overlaps.</summary>
+    private static string MaskWithAddresses(string input, string whole)
+    {
+        var addresses = DestinationUriPattern.Matches(input);
+        var builder = new StringBuilder(input.Length);
+        var index = 0;
+        int match;
+        while ((match = input.IndexOf(whole, index, StringComparison.Ordinal)) >= 0)
+        {
+            var start = match;
+            var end = match + whole.Length;
+            foreach (Match address in addresses)
+            {
+                if (address.Index >= end || address.Index + address.Length <= start) continue;
+                start = Math.Max(index, Math.Min(start, address.Index));
+                end = Math.Max(end, address.Index + address.Length);
+            }
+
+            builder.Append(input, index, start - index).Append(Mask);
+            index = end;
+        }
+
+        return builder.Append(input, index, input.Length - index).ToString();
     }
 
     private static string ReplaceAllOrdinal(string input, string secret, string mask)
