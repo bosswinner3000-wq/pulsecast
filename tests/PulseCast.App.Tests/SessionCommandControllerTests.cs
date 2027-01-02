@@ -183,7 +183,7 @@ public class SessionCommandControllerTests : IAsyncLifetime
             var session = new StreamSessionController(service, new PreferencesSession(), _view, () => true);
             var commands = new SessionCommandController(service, session, _view);
             commands.Surface.SetPrivacyOff(true);
-            var start = session.StartAsync(MockHardwareHarness.SyntheticConfig(EncoderLabels.X264), null, default);
+            var start = session.StartAsync(MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows), null, default);
             await probe.Entered.Task;
             Assert.False(service.Preview.IsPrivacyCoverVisible);
             if (coverWhileStarting) service.Preview.ShowPrivacyCover();
