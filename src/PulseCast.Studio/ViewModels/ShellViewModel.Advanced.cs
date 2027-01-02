@@ -44,9 +44,6 @@ public sealed partial class ShellViewModel : ISessionCommandView
 
     internal SessionCommandController Commands => _commands;
 
-    /// <summary>Raised on the UI thread after a remote or hotkey mute change.</summary>
-    internal event Action? MuteChanged;
-
     public bool IsRemoteOpen => _remoteOpen;
     public bool IsLicensesOpen => _licensesOpen;
     public bool IsOverlayOpen => _remoteOpen || _licensesOpen;
@@ -66,7 +63,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
             // Live frames also fill the studio slot; only a staged layout changes what viewers see.
             CanTake = () => UpNext.HasNext
         };
-        _layoutChoices = new CameraLayoutController(_service);
+        _layoutChoices = CameraLayout;
         var config = StreamConfig.FromPreferences(loaded);
         _isReplayOn = config.ReplayBufferEnabled;
         _isStudioModeOn = config.StudioModeEnabled;
@@ -90,6 +87,8 @@ public sealed partial class ShellViewModel : ISessionCommandView
             else CloseSettings.Execute(null);
         });
         UpNext.Changed += ShowThisNow.RaiseCanExecuteChanged;
+        UpNext.Changed += () => SourcePanel.ShowStaged(UpNext.Staged);
+        SourcePanel.LayoutChosen += UpNext.Refresh;
 
         ApplyAdvanced();
         _layoutChoices.ApplyStudioMode(_isStudioModeOn, loaded.StudioTransition, null);
@@ -221,7 +220,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
     void ISessionCommandView.RefreshStudio() => UpNext.Refresh();
     void ISessionCommandView.SyncMute()
     {
-        MuteChanged?.Invoke();
+        Sound.Refresh();
         ShowCommandNotice($"Microphone {(_service.Mixer.Microphone.IsMuted ? "muted" : "on")}, computer sound {(_service.Mixer.Desktop.IsMuted ? "muted" : "on")}.");
     }
     void ISessionCommandView.SyncLayout() => ShowCommandNotice(LayoutNotice());

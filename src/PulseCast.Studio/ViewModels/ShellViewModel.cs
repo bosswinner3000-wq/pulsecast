@@ -30,10 +30,6 @@ public sealed partial class ShellViewModel : ObservableObject
             SaveSettings();
         });
 
-        var notConnected = new RelayCommand(() => { }, () => false);
-        OpenSetupGuide = notConnected;
-        EditSources = notConnected;
-        ToggleMute = notConnected;
     }
 
     public RelayCommand ToggleTheme { get; private set; } = null!;
@@ -45,13 +41,6 @@ public sealed partial class ShellViewModel : ObservableObject
     public RelayCommand SaveReplay { get; private set; } = null!;
     public RelayCommand OpenSetupGuide { get; private set; } = null!;
     public RelayCommand OpenRemote { get; private set; } = null!;
-    public RelayCommand EditSources { get; private set; } = null!;
-    public RelayCommand ToggleMute { get; private set; } = null!;
-
-    /// <summary>Sources, mixer, replay, and studio mode arrive in later slices.</summary>
-    public bool AreFeaturesConnected => false;
-
-    public IReadOnlyList<MixerStrip> MixerStrips { get; } = [new("Microphone"), new("Computer sound")];
 
     public string Status
     {
@@ -105,7 +94,7 @@ public sealed partial class ShellViewModel : ObservableObject
         set { if (Set(ref _isSettingsOpen, value)) Raise(nameof(IsShellEnabled)); }
     }
 
-    public bool IsShellEnabled => !IsSettingsOpen && !IsOverlayOpen;
+    public bool IsShellEnabled => !IsSettingsOpen && !IsOverlayOpen && Guide is not { IsOpen: true };
 
     public bool IsAdvancedOpen
     {
@@ -133,10 +122,4 @@ public sealed partial class ShellViewModel : ObservableObject
         get => _isReplayOn;
         set { if (Set(ref _isReplayOn, value)) ApplyAdvanced(); }
     }
-}
-
-public sealed record MixerStrip(string Name)
-{
-    public string VolumeName => $"{Name} volume";
-    public string MuteName => $"Mute {Name.ToLowerInvariant()}";
 }

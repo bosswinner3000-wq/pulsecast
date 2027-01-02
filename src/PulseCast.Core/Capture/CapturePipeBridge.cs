@@ -3,6 +3,9 @@ using System.IO.Pipes;
 
 namespace PulseCast.App.Capture;
 
+/// <summary>An original screen frame carried from the preview into the live pump.</summary>
+internal sealed record HeldScreenFrame(byte[] Bgra, int Width, int Height, long Epoch);
+
 /// <summary>
 /// Pumps queued CPU frames/samples into Windows named pipes for FFmpeg rawvideo/s16le inputs.
 /// Bridge is explicitly CPU-copy based; see <see cref="CopyAccounting"/>.
@@ -31,6 +34,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private CaptureFramePacer _pacer;
     private byte[]? _overlayCanvas;
     private long _videoWritesStarted;
+    private bool _previewOnly;
+    private bool _carriedPending;
+    private VideoFrameSample? _previewHeld;
+    private long _previewHeldEpoch;
+    private Task? _previewStop;
+    private Task? _previewTask;
+    private readonly object _previewStopGate = new();
     private volatile VerticalWriteWatchdog? _verticalWatchdog;
 
     /// <summary>Calls <paramref name="onStall"/> once if a vertical write stays blocked past the limit.</summary>
@@ -91,6 +101,60 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     /// <summary>For the unpaced performance harness. Call before <see cref="BeginAccept"/>.</summary>
     internal void DisableCatchUp(double frameRate) => _pacer = new CaptureFramePacer(frameRate, TimeSpan.Zero);
 
+    /// <summary>Composes into the preview slots only. No pipes are opened and nothing is sent anywhere.</summary>
+    internal void BeginPreview(double frameRate)
+    {
+        _previewOnly = true;
+        DisableCatchUp(frameRate);
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        _session.VideoQueue.SetDeferredConsumer(true);
+        _videoTask = _previewTask = Task.Run(() => PumpVideoAsync(token), CancellationToken.None);
+    }
+
+    /// <summary>Stops a preview pump once and returns the screen frame it held, if still allowed.</summary>
+    internal async Task<HeldScreenFrame?> EndPreviewAsync()
+    {
+        Task stop;
+        lock (_previewStopGate)
+        {
+            stop = _previewStop ??= StopAsync();
+        }
+
+        await stop.ConfigureAwait(false);
+        lock (_previewStopGate)
+        {
+            if (_previewTask is not { IsCompleted: true } || _previewHeld is not { } held) return null;
+            _previewHeld = null;
+            using (held)
+            {
+                return IsCurrent(_previewHeldEpoch)
+                    ? new HeldScreenFrame(held.Bgra.ToArray(), held.Width, held.Height, _previewHeldEpoch)
+                    : null;
+            }
+        }
+    }
+
+    /// <summary>Stops a preview pump and drops the frame it held.</summary>
+    internal async Task DiscardPreviewAsync()
+    {
+        Task stop;
+        lock (_previewStopGate)
+        {
+            stop = _previewStop ??= StopAsync();
+        }
+
+        await stop.ConfigureAwait(false);
+        lock (_previewStopGate)
+        {
+            if (_previewTask is { IsCompleted: true })
+            {
+                _previewHeld?.Dispose();
+                _previewHeld = null;
+            }
+        }
+    }
+
     /// <summary>Creates pipe servers and begins waiting for FFmpeg clients (non-blocking).</summary>
     public void BeginAccept()
     {
@@ -135,6 +199,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             // after the landscape one is connected. Waiting for it here would deadlock.
             AcceptInBackground(_verticalVideoPipe, token);
             await landscapeConnect.ConfigureAwait(false);
+
+            if (_session.PreviewPump is { } previewPump && !token.IsCancellationRequested)
+            {
+                _session.HeldScreen = await previewPump.EndPreviewAsync().ConfigureAwait(false);
+                _session.PreviewPump = null;
+                _session.VideoQueue.SetDeferredConsumer(true);
+            }
 
             await PumpVideoAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
@@ -377,7 +448,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
     private async Task PumpVideoAsync(CancellationToken token)
     {
-        Stream pipe = _videoPipe ?? throw new InvalidOperationException("Video pipe missing.");
+        Stream? pipe = _previewOnly ? null : _videoPipe ?? throw new InvalidOperationException("Video pipe missing.");
         if (_publishVertical) pipe = new ReplaceableLandscapePipe(() => _videoPipe);
         var clock = Stopwatch.StartNew();
         var telemetry = _compositor.Telemetry;
@@ -390,7 +461,18 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             baseFrame = null;
             latest = null;
             _latestPortrait = null;
+            _previewHeld?.Dispose();
+            _previewHeld = null;
+            _session.HeldScreen = null;
             _pacer.Reset();
+        }
+
+        var carried = _previewOnly ? null : _session.HeldScreen;
+        if (carried is not null && IsCurrent(carried.Epoch))
+        {
+            baseFrame = _compositor.Compose(carried.Bgra, carried.Width, carried.Height, _session.Copies);
+            heldEpoch = carried.Epoch;
+            _carriedPending = true;
         }
 
         while (!token.IsCancellationRequested)
@@ -424,13 +506,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             }
 
             var epoch = heldEpoch;
-            if (latest is null)
+            if (latest is null && !_carriedPending)
             {
                 // Nothing is held, so a frame queued after a just-ended privacy off is valid.
                 epoch = heldEpoch = _session.Privacy.Epoch;
             }
 
-            if (latest is not null && _pacer.CatchUpFrames > 0)
+            if (pipe is not null && latest is not null && _pacer.CatchUpFrames > 0)
             {
                 // Fill missed slots with what was on screen then, so the frame
                 // composed below lands at its real time and stays in sync with audio.
@@ -457,10 +539,12 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             }
 
             telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
-            var fresh = false;
+            var fresh = _carriedPending;
+            _carriedPending = false;
             _session.VideoQueue.PullDeferred();
             if (_session.VideoQueue.TryDequeueNewest(out var frame) && frame is not null)
             {
+                var keep = false;
                 try
                 {
                     baseFrame = _compositor.Compose(
@@ -469,10 +553,21 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                         frame.Height,
                         _session.Copies);
                     fresh = true;
+                    if (_previewOnly)
+                    {
+                        _previewHeld?.Dispose();
+                        _previewHeld = frame;
+                        _previewHeldEpoch = epoch;
+                        keep = true;
+                    }
+                    else
+                    {
+                        _session.HeldScreen = null;
+                    }
                 }
                 finally
                 {
-                    frame.Dispose();
+                    if (!keep) frame.Dispose();
                 }
             }
 
@@ -523,6 +618,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             {
                 // Privacy off arrived while this frame was being composed.
                 DropHeldFrames();
+                continue;
+            }
+
+            if (pipe is null)
+            {
                 continue;
             }
 

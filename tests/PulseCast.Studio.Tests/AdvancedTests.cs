@@ -204,6 +204,33 @@ public class AdvancedTests
     });
 
     [Fact]
+    public void SourcesAndMixer_StayInStepWithShortcuts() => Run(rig =>
+    {
+        var vm = rig.OpenReady();
+        vm.IsStudioModeOn = true;
+        var camera = NamedLayoutCatalog.Get(NamedLayoutKind.Camera);
+        vm.SourcePanel.Layout = camera;
+        Assert.Same(camera, vm.UpNext.Next);
+        Assert.True(vm.ShowThisNow.CanExecute(null));
+
+        var both = NamedLayoutCatalog.Get(NamedLayoutKind.ScreenAndCamera);
+        vm.UpNext.Next = both;
+        Assert.Same(both, vm.SourcePanel.Layout);
+        vm.ShowThisNow.Execute(null);
+        Rig.Pump();
+        Assert.Same(both, vm.SourcePanel.Layout);
+
+        var changed = false;
+        vm.Sound.Channels[0].PropertyChanged += (_, _) => changed = true;
+        vm.Commands.Surface.ToggleMute();
+        Assert.True(changed);
+        Assert.True(vm.Sound.Channels[0].IsMuted);
+
+        vm.OpenSetupGuide.Execute(null);
+        Assert.False(vm.TryHotkey(HotkeyKey.F7, HotkeyKey.None));
+    });
+
+    [Fact]
     public void RemoteLayout_WaitsInStudioMode() => Run(rig =>
     {
         rig.Advanced = RemoteRig(FreePort());

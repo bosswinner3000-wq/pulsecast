@@ -19,6 +19,8 @@ internal sealed class SessionHost
     public required Func<Task<PickedSource>> PickSource { get; init; }
     public Func<bool> CaptureSupported { get; init; } = WgcCapability.IsSupported;
     public AdvancedHost Advanced { get; init; } = new();
+    public bool SaveLayouts { get; init; }
+    public bool OpenGuideOnFirstRun { get; init; }
 }
 
 public sealed record QualityChoice(int Kbps, string Label)
@@ -84,14 +86,14 @@ public sealed partial class ShellViewModel : IStreamSessionView
         var restoredNotice = restored.Notice?.StartsWith("Loaded preferences", StringComparison.Ordinal) == true ? null : restored.Notice;
         _notice = restoredNotice ?? loaded.Notice;
 
-        Layouts = [_service.Layouts.CurrentDisplayName];
-        Sources = _service.Layers.Layers.Select(l => l.DisplayName).Reverse().ToList();
+        ConnectSourcesAndSound(loaded);
         EnsureQualityChoice();
 
         _session = new StreamSessionController(_service, _preferences, this, host.CaptureSupported);
         _events = new SessionEvents(_service, host.Post,
             status => ApplyStatus(_session.DescribeStatus(status, StreamKey)), ApplyHealth, RefreshLanes);
         ConnectAdvanced(loaded.Preferences);
+        _service.PreviewEnded += OnPreviewEnded;
         RefreshReadiness();
         RefreshLanes();
     }
@@ -104,8 +106,6 @@ public sealed partial class ShellViewModel : IStreamSessionView
     internal PreviewFrameSlot Preview => _service.Preview;
     internal Task StopInFlight => _session.StopInFlight;
 
-    public IReadOnlyList<string> Layouts { get; }
-    public IReadOnlyList<string> Sources { get; }
     public IReadOnlyList<string> Destinations => OutputDestination.All;
     public IReadOnlyList<string> AlsoDestinations => DualOutput.AlsoSendToChoices;
     public IReadOnlyList<string> Inputs { get; } = [ScreenInput, TestInput];
@@ -321,8 +321,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _hidden ? "Everything is hidden"
         : !UsesScreen ? "The test pattern has no preview"
         : IsRunning ? "Waiting for video…"
-        : IsRecordOnly ? "Preview starts when you record"
-        : "Preview starts when you go live";
+        : _source is null ? "Choose a screen or window to see a preview"
+        : _session.PreviewUnavailable ? "Preview stopped. Choose a screen or window again."
+        : "Waiting for video…";
 
     /// <summary>Looks up sound devices and encoders. Call once the window is shown.</summary>
     internal async Task DiscoverDevicesAsync()
@@ -360,7 +361,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
                 _source = result.Keep ? picked.Source : null;
                 _sourceName = result.Keep ? picked.Selection.DisplayName : null;
                 _sourceLabel = _source is null ? result.Label : _sourceName ?? "Your screen";
-                Raise(nameof(SourceLabel));
+                RaiseAll(nameof(SourceLabel), nameof(PreviewMessage));
             }
 
             _notice = _source is not null || picked.Selection.Outcome == CaptureSelectionOutcome.Canceled ? null : result.Notice;
@@ -482,7 +483,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
         if (_shutdown is not null) return _shutdown;
         CloseAdvanced();
         _closed = true;
+        _service.PreviewEnded -= OnPreviewEnded;
         _events.Dispose();
+        CloseSourcesAndSound();
         return _shutdown = SessionEvents.ShutdownAsync(_service, _session.StopInFlight);
     }
 
@@ -579,11 +582,25 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private void RefreshReadiness()
     {
         if (_closed || _session.IsBusy || _stopping) return;
-        var readiness = _session.CheckReadiness(BuildConfig(), _source is not null);
+        var readiness = _session.CheckReadiness(BuildConfig(), _source);
+        _ = ShowPreviewStateAsync();
         _canStart = readiness.CanStart;
         _statusCore = readiness.StatusText;
         GoLive.RaiseCanExecuteChanged();
         UpdateStatus();
+    }
+
+    private void OnPreviewEnded() => _host.Post(() =>
+    {
+        if (_closed) return;
+        _session.NotePreviewEnded();
+        Raise(nameof(PreviewMessage));
+    });
+
+    private async Task ShowPreviewStateAsync()
+    {
+        await _session.PreviewSettled;
+        if (!_closed) Raise(nameof(PreviewMessage));
     }
 
     private void RefreshLanes()

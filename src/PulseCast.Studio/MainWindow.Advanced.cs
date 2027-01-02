@@ -50,6 +50,8 @@ public partial class MainWindow
         {
             Post = host.Post,
             PickSource = host.PickSource,
+            SaveLayouts = host.SaveLayouts,
+            OpenGuideOnFirstRun = host.OpenGuideOnFirstRun,
             Advanced = new AdvancedHost { Updater = updater }
         }));
     }
