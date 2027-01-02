@@ -535,10 +535,18 @@ public class AudioSyncTests
             _loop = Task.Run(async () =>
             {
                 long timestamp = 0;
+                // Deliver at the real-time rate the mix clock consumes.
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                long sent = 0;
                 while (!token.IsCancellationRequested)
                 {
-                    if (privacy.TryAdmit())
+                    for (; sent <= clock.ElapsedMilliseconds / 10; sent++)
                     {
+                        if (!privacy.TryAdmit())
+                        {
+                            continue;
+                        }
+
                         var pcm = ToneS16Stereo(_amplitude, CaptureSession.MixQuantumBytes / 4);
                         sink.TryEnqueue(new AudioChunkSample(48_000, 2, 16, timestamp, generation, pcm, pcm.Length));
                         ChunksEmitted++;
