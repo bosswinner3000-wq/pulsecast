@@ -165,9 +165,43 @@ public class ReplayBufferTests
         var args = FfmpegReplayMp4Muxer.BuildArgumentList(@"C:\tmp\frame_%05d.jpg", 30, @"C:\tmp\out.mp4");
         Assert.Contains("-f", args);
         Assert.Contains("image2", args);
-        Assert.Contains("libx264", args);
+        Assert.Contains("h264_mf", args);
         Assert.Contains("yuv420p", args);
         Assert.Contains("+faststart", args);
+        Assert.Contains("-b:v", args);
+        Assert.Contains("120", FfmpegReplayMp4Muxer.BuildArgumentList("f", 300, "o"));
+    }
+
+    [Fact]
+    public void FfmpegMuxer_MissingMediaFoundation_ExplainsMediaFeaturePack()
+    {
+        Assert.Contains("Media Feature Pack", FfmpegReplayMp4Muxer.DescribeFailure("[h264_mf] could not find any MFT for the given media type"));
+        Assert.DoesNotContain("Media Feature Pack", FfmpegReplayMp4Muxer.DescribeFailure("disk full"));
+    }
+
+    [Theory]
+    [InlineData(16, 16)]
+    [InlineData(321, 181)]
+    public async Task FfmpegMuxer_RealH264Mf_WritesMp4(int width, int height)
+    {
+        // Runs only where a real FFmpeg with a working h264_mf is installed.
+        if (!FfmpegLocator.TryResolve(null, out var ffmpeg) ||
+            !await new FfmpegProbe().TryRuntimeEncodeAsync(ffmpeg, "h264_mf"))
+        {
+            return;
+        }
+
+        var jpeg = ReplayJpeg.EncodeBgra(ReplayJpeg.SolidBgra(width, height, 32, 64, 96), width, height);
+        var frames = Enumerable.Repeat(new ReplayJpegFrame(jpeg, TimeSpan.FromMilliseconds(33), width, height), 10).ToList();
+        var output = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".mp4");
+        try
+        {
+            Assert.True(new FfmpegReplayMp4Muxer(ffmpeg).TryMux(frames, output, out var error), error);
+        }
+        finally
+        {
+            File.Delete(output);
+        }
     }
 
     [Fact]

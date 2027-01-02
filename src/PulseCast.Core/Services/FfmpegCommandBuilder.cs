@@ -11,7 +11,7 @@ public static class FfmpegCommandBuilder
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        var (encoder, preset) = ResolveEncoder(config);
+        var encoder = ResolveEncoder(config);
         var protocol = config.Protocol;
         var recordOnly = config.IsRecordOnly;
         var recordWithPublish = config.RecordLocally && !recordOnly;
@@ -53,12 +53,6 @@ public static class FfmpegCommandBuilder
         args.Add("1:a:0");
         args.Add("-c:v");
         args.Add(encoder);
-
-        if (preset is not null)
-        {
-            args.Add("-preset");
-            args.Add(preset);
-        }
 
         if (protocol == OutputProtocol.Whip)
         {
@@ -183,23 +177,23 @@ public static class FfmpegCommandBuilder
     internal static string BuildRecordingTeeSpec(StreamConfig config, string destination)
         => BuildRecordingTeeSpec(config, destination, OutputProtocol.Rtmp);
 
-    internal static (string EncoderId, string? Preset) ResolveEncoder(StreamConfig config)
+    internal static string ResolveEncoder(StreamConfig config)
     {
         if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
         {
             var id = config.ResolvedFfmpegEncoder.Trim();
+            // Retired encoder: LGPL FFmpeg builds do not include it.
             return id.Equals("libx264", StringComparison.OrdinalIgnoreCase)
-                ? (id, "veryfast")
-                : (id, null);
+                ? EncoderLabels.FallbackFfmpegId
+                : id;
         }
 
         return config.Encoder.Trim().ToLowerInvariant() switch
         {
-            "nvenc" => ("h264_nvenc", null),
-            "qsv" => ("h264_qsv", null),
-            "amf" => ("h264_amf", null),
-            "auto" => ("libx264", "veryfast"), // without a probe, Auto must not invent HW
-            _ => ("libx264", "veryfast")
+            "nvenc" => "h264_nvenc",
+            "qsv" => "h264_qsv",
+            "amf" => "h264_amf",
+            _ => EncoderLabels.FallbackFfmpegId // without a probe, Auto must not invent HW
         };
     }
 

@@ -144,7 +144,7 @@ public class MockHardwareOverloadSimulationTests
         try
         {
             service = MockHardwareHarness.CreateIdleService(stub);
-            var config = MockHardwareHarness.SyntheticConfig(EncoderLabels.X264, resolved: "libx264");
+            var config = MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows, resolved: "h264_mf");
             config.BitrateKbps = 6000;
             await service.StartAsync(config);
 

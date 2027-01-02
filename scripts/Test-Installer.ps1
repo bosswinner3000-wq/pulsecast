@@ -41,6 +41,16 @@ try {
     if (Test-Path $data) { throw 'An installer hook started the app and created user data.' }
     Write-Host 'PASS install'
 
+    $bundle = Join-Path $installRoot 'current\ffmpeg'
+    $manifest = Get-Content -Raw (Join-Path $bundle 'ffmpeg-bundle.json') | ConvertFrom-Json
+    foreach ($name in 'ffmpeg.exe', 'LICENSE.txt', 'FFMPEG-NOTICE.txt') {
+        if (-not $manifest.files.$name) { throw "FFmpeg bundle manifest lacks $name." }
+    }
+    foreach ($file in $manifest.files.PSObject.Properties) {
+        if ((Get-FileHash -LiteralPath (Join-Path $bundle $file.Name) -Algorithm SHA256).Hash -ne $file.Value) { throw "Bundled $($file.Name) does not match its hash." }
+    }
+    Write-Host 'PASS bundled FFmpeg'
+
     $app = Start-Process $exe -PassThru
     Wait-Until { Test-Path $data } 'the user data folder'
     Wait-Until { $app.Refresh(); $app.HasExited -or $app.MainWindowHandle -ne 0 } 'the app window'

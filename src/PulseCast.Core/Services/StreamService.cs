@@ -154,7 +154,7 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Last full encoder selection (capabilities + fallback explanation).</summary>
     public EncoderSelectionResult? LastEncoderSelection { get; private set; }
 
-    /// <summary>When false, unavailable manual HW encoders fail instead of falling back to x264.</summary>
+    /// <summary>When false, unavailable manual HW encoders fail instead of falling back to Windows.</summary>
     public bool AllowEncoderFallback { get; set; } = true;
 
     /// <summary>Latest plain-words overload / drop warning while live (1.6).</summary>
@@ -309,8 +309,7 @@ public sealed class StreamService : IAsyncDisposable
 
             if (!FfmpegLocator.TryResolve(FfmpegPath, out var resolvedFfmpeg))
             {
-                LastFailure =
-                    "FFmpeg was not found. Place ffmpeg.exe next to the app, set an absolute FfmpegPath, or add it to PATH. PulseCast never downloads FFmpeg.";
+                LastFailure = FfmpegLocator.DescribeMissing();
                 SetStatus(StreamStatus.Failed);
                 return;
             }
@@ -1037,6 +1036,7 @@ public sealed class StreamService : IAsyncDisposable
         {
             if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
             {
+                config.ResolvedFfmpegEncoder = FfmpegCommandBuilder.ResolveEncoder(config);
                 LastEncoderSelectionExplanation =
                     $"Using pre-resolved FFmpeg encoder id '{config.ResolvedFfmpegEncoder}'.";
                 LastEncoderSelection = new EncoderSelectionResult(
@@ -1091,7 +1091,7 @@ public sealed class StreamService : IAsyncDisposable
         var result = await probe
             .ProbeAsync(resolvedFfmpeg, cancellationToken, verifyHardwareRuntime: true)
             .ConfigureAwait(false);
-        if (EncoderProbe is null && string.IsNullOrWhiteSpace(result.Failure))
+        if (EncoderProbe is null && string.IsNullOrWhiteSpace(result.Failure) && !result.FallbackRuntimeFailed)
         {
             _cachedEncoderProbe = result;
             _cachedEncoderProbePath = resolvedFfmpeg;
@@ -1102,7 +1102,7 @@ public sealed class StreamService : IAsyncDisposable
 
     /// <summary>
     /// Launches FFmpeg; if a hardware encoder dies during pipe connect and fallback is allowed,
-    /// retries once with libx264 (when libx264 remains available per last selection caps).
+    /// retries once with h264_mf (when h264_mf remains available per last selection caps).
     /// </summary>
     private async Task<(Process process, Task<int> exited)> LaunchPublisherWithOptionalHwFallbackAsync(
         StreamConfig config,
@@ -1114,10 +1114,10 @@ public sealed class StreamService : IAsyncDisposable
         {
             return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ShouldRetryLaunchWithX264(config, ex))
+        catch (Exception ex) when (ShouldRetryLaunchWithWindows(config, ex))
         {
             var softOk = LastEncoderSelection?.Capabilities
-                .FirstOrDefault(c => string.Equals(c.Label, EncoderLabels.X264, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault(c => string.Equals(c.Label, EncoderLabels.Windows, StringComparison.OrdinalIgnoreCase))
                 ?.Available
                 ?? true; // pre-resolved path: assume soft encode is the documented target
 
@@ -1127,20 +1127,20 @@ public sealed class StreamService : IAsyncDisposable
             }
 
             var prior = config.ResolvedFfmpegEncoder ?? config.Encoder;
-            config.ResolvedFfmpegEncoder = "libx264";
-            config.Encoder = EncoderLabels.X264;
+            config.ResolvedFfmpegEncoder = EncoderLabels.FallbackFfmpegId;
+            config.Encoder = EncoderLabels.Windows;
             if (_activeConfig is not null)
             {
-                _activeConfig.ResolvedFfmpegEncoder = "libx264";
-                _activeConfig.Encoder = EncoderLabels.X264;
+                _activeConfig.ResolvedFfmpegEncoder = EncoderLabels.FallbackFfmpegId;
+                _activeConfig.Encoder = EncoderLabels.Windows;
             }
 
             LastEncoderSelectionExplanation =
-                $"Hardware encode failed at launch ({prior}): {ex.Message}. Falling back to x264 (libx264).";
+                $"Hardware encode failed at launch ({prior}): {ex.Message}. Falling back to Windows (h264_mf).";
             LastEncoderSelection = new EncoderSelectionResult(
                 prior,
-                EncoderLabels.X264,
-                "libx264",
+                EncoderLabels.Windows,
+                EncoderLabels.FallbackFfmpegId,
                 FellBack: true,
                 Explanation: LastEncoderSelectionExplanation,
                 LastEncoderSelection?.Capabilities ?? Array.Empty<EncoderCapability>());
@@ -1158,7 +1158,7 @@ public sealed class StreamService : IAsyncDisposable
         }
     }
 
-    private bool ShouldRetryLaunchWithX264(StreamConfig config, Exception ex)
+    private bool ShouldRetryLaunchWithWindows(StreamConfig config, Exception ex)
     {
         if (!AllowEncoderFallback)
         {

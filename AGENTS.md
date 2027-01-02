@@ -73,9 +73,10 @@ Read `docs/PROGRESS.md` and `docs/ARCHITECTURE.md` at session start, alongside t
 - **Never weaken timeouts, read deadlines, lockouts, or TLS checks just to make a flaky test pass.**
   Diagnose root cause systematically; if a root cause can't be confirmed from available logs,
   mark it `NEEDS CONFIRMATION` rather than inventing an explanation.
-- **FFmpeg is never downloaded or auto-installed by PulseCast.** Lookup order: configured path →
-  next to app → PATH. Use only a trusted `ffmpeg.exe`; verify license before bundling (legal
-  decision for Colin).
+- **FFmpeg is never downloaded or auto-installed by the PulseCast app.** Lookup order: configured path →
+  verified `ffmpeg\` bundle → next to app → PATH. Only installer packaging downloads the pinned LGPL
+  build (`docs/FFMPEG.md`). Never commit the binary. FFmpeg source and license compliance remain
+  Colin's decisions.
 
 ## 5. Dell hardware, UI, and network test safety
 
@@ -101,7 +102,7 @@ Read `docs/PROGRESS.md` and `docs/ARCHITECTURE.md` at session start, alongside t
 
 These behaviors are already fixed and verified; protect them with tests when touching nearby code:
 
-- **Encoder & overload:** Auto order NVENC → QSV → AMF → x264 with runtime probe and x264 fallback
+- **Encoder & overload:** Auto order NVENC → QSV → AMF → Windows (`h264_mf`) with runtime probe and `h264_mf` fallback
   (including hardware-fallback deadlock fix). Overload detection works at `drop_frames=0` with
   10-sample warm-up and a **500 kbps floor**. Quality never steps down without a user click.
 - **Pacing & pipeline:** wall-clock frame pacing repeats the latest frame to hold fps when screen

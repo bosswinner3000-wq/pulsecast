@@ -185,9 +185,9 @@ public class StreamServiceDualOutputTests
         AlsoSendTo = OutputDestination.YouTube,
         AlsoServerUrl = "rtmps://a.rtmps.youtube.com/live2",
         AlsoStreamKey = "also-key",
-        Encoder = "x264",
+        Encoder = "Windows",
         // Skip live FFmpeg -encoders probe against the stub binary.
-        ResolvedFfmpegEncoder = "libx264",
+        ResolvedFfmpegEncoder = "h264_mf",
         BitrateKbps = 2500
     };
 

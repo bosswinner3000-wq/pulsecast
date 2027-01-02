@@ -24,7 +24,7 @@ Status: implemented. A `pulsecast.installed` marker beside the executable select
 - Done when tests cover migration, a failed copy, and an unreadable config.
 
 ### 2. Installer
-Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds an unsigned installer into `artifacts/installer/releases`, and `scripts/Test-Installer.ps1` installs, launches, and uninstalls it on a clean profile. The `PulseCast Installer` workflow runs both on demand and on PRs that touch packaging. It uploads a build artifact and never publishes a release. The app installs to `%LOCALAPPDATA%\PulseCastApp`, and uninstalling keeps user data. FFmpeg is not included yet.
+Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds an unsigned installer into `artifacts/installer/releases`, and `scripts/Test-Installer.ps1` installs, launches, and uninstalls it on a clean profile. The `PulseCast Installer` workflow runs both on demand and on PRs that touch packaging. It uploads a build artifact and never publishes a release. The app installs to `%LOCALAPPDATA%\PulseCastApp`, and uninstalling keeps user data. Phase 4 adds FFmpeg.
 
 - Ship `pulsecast.installed` beside the executable. Velopack installs under `%LOCALAPPDATA%\<packId>`, so pick an ID other than `PulseCast` to keep user data outside the install root.
 - Add a version number and publish self-contained for `win-x64`.
@@ -41,10 +41,8 @@ Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds 
 - Keep the updater behind an interface so 6.2 can add staging and rollback.
 - Done when an automated test updates version N to N+1 and settings and a dummy saved key survive.
 
-### 4. Bundled FFmpeg (blocked on Colin's license decision)
-- Write a checklist of required encoders, muxers, and protocols, plus a script that verifies a candidate build against it.
-- After approval, pin the build by version and SHA-256 in the release workflow and include its license notices. The app itself still never downloads FFmpeg.
-- `libx264` is GPL-licensed. An LGPL-only build would drop it, which means adding another software encoder (for example `h264_mf` or OpenH264) and reworking fallback, replay, and overload thresholds. H.264 patent licensing is a separate question for review.
+### 4. Bundled FFmpeg
+Status: implemented. See `docs/FFMPEG.md`. Colin chose an LGPL build with `h264_mf` replacing `libx264`. `scripts/Build-Installer.ps1` bundles a pinned, hash-verified build with license notices. The app itself never downloads FFmpeg. The binary source and compliance steps listed in `docs/FFMPEG.md` remain open for Colin.
 
 ### 5. Redacted crash and performance reports
 - Catch unhandled exceptions in `Program.cs` and write a crash report under `%LOCALAPPDATA%\PulseCast\telemetry`.
@@ -59,7 +57,7 @@ Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds 
 |---|---|---|---|
 | Installer tool and update host | Phase 2 | Velopack + GitHub Releases | Approved |
 | Code signing certificate | Before public release | Unsigned for internal testing | Open |
-| FFmpeg distribution license | Phase 4 | None; needs review | Open |
+| FFmpeg distribution license | Phase 4 | LGPL build with `h264_mf` | Approved; source and compliance steps open |
 | Whether reports leave the PC | Phase 5 | Local only | Open |
 
 ## Out of scope (6.2)

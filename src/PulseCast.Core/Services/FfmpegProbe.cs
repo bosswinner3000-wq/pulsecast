@@ -7,7 +7,11 @@ public sealed record FfmpegProbeResult(
     string ExecutablePath,
     string? VersionLine,
     IReadOnlyList<string> EncoderIds,
-    string? Failure);
+    string? Failure)
+{
+    /// <summary>FFmpeg lists h264_mf, but a test encode failed (for example Windows N without the Media Feature Pack).</summary>
+    public bool FallbackRuntimeFailed { get; init; }
+}
 
 public interface IProcessOutputRunner
 {
@@ -182,13 +186,26 @@ public sealed class FfmpegProbe
         }
 
         var encoderIds = ParseEncoderIds(encoders.StandardOutput).ToList();
+        var fallbackFailed = false;
         if (verifyHardwareRuntime)
         {
             encoderIds = await FilterHardwareByRuntimeAsync(ffmpegPath, encoderIds, cancellationToken)
                 .ConfigureAwait(false);
+            Predicate<string> isFallback = static id =>
+                string.Equals(id, EncoderLabels.FallbackFfmpegId, StringComparison.OrdinalIgnoreCase);
+            if (encoderIds.Exists(isFallback) &&
+                !await TryRuntimeEncodeAsync(ffmpegPath, EncoderLabels.FallbackFfmpegId, cancellationToken)
+                    .ConfigureAwait(false))
+            {
+                encoderIds.RemoveAll(isFallback);
+                fallbackFailed = true;
+            }
         }
 
-        return new FfmpegProbeResult(ffmpegPath, versionLine, encoderIds, Failure: null);
+        return new FfmpegProbeResult(ffmpegPath, versionLine, encoderIds, Failure: null)
+        {
+            FallbackRuntimeFailed = fallbackFailed
+        };
     }
 
     /// <summary>
@@ -258,7 +275,7 @@ public sealed class FfmpegProbe
         foreach (var raw in encodersOutput.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var line = raw.Trim();
-            // Typical line: " V..... libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10"
+            // Typical line: " V..... h264_mf              H264 via MediaFoundation / MPEG-4 AVC / MPEG-4 part 10"
             if (line.Length < 8)
             {
                 continue;
@@ -269,7 +286,10 @@ public sealed class FfmpegProbe
                 continue;
             }
 
-            var rest = line[1..].TrimStart('.', ' ');
+            // Skip the whole six-character flag column: real output includes "V....D h264_mf".
+            var rest = line[6] == ' ' && !line.AsSpan(0, 6).Contains(' ')
+                ? line[7..].TrimStart()
+                : line[1..].TrimStart('.', ' ');
             if (rest.Length == 0)
             {
                 continue;

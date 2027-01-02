@@ -14,7 +14,7 @@ public class FfmpegCaptureCommandBuilderTests
         {
             ServerUrl = "rtmp://localhost/live",
             StreamKey = "unit-test-key",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500,
             InputKind = CaptureInputKind.WindowsCapture,
             CaptureWidth = 1280,
@@ -64,7 +64,7 @@ public class FfmpegCaptureCommandBuilderTests
         {
             ServerUrl = "rtmp://localhost/live",
             StreamKey = "unit-test-key",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500,
             InputKind = CaptureInputKind.Synthetic
         };

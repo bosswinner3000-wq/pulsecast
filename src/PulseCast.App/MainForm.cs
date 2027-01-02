@@ -1106,7 +1106,7 @@ public class MainForm : Form, IStreamSessionView
             Tag = "input",
             TabIndex = 3,
             AccessibleName = "Encoder",
-            AccessibleDescription = "Auto prefers NVENC, then QSV, AMF, then x264."
+            AccessibleDescription = "Auto prefers NVENC, then QSV, AMF, then the Windows encoder."
         };
         // Full catalog until Shown probes FFmpeg and applies AdvertisedLabels. Default is Auto.
         _encoderBox.Items.AddRange(EncoderLabels.AllSelectable.Cast<object>().ToArray());

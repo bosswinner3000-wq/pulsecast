@@ -38,3 +38,7 @@ asynchronous source reader. Device listing uses only MF symbolic links; mode pro
 cached on a background worker and skips cameras that are already capturing. Privacy off releases the
 camera. CI keeps `PULSECAST_CAMERA_BACKEND=sim`. The pipeline bridge to FFmpeg remains CPU named
 pipes.
+
+Installed builds carry a pinned LGPL FFmpeg in `ffmpeg\` beside the app. Auto selects NVENC, QSV,
+AMF, then the Windows Media Foundation encoder (`h264_mf`), which also encodes replays. See
+`docs/FFMPEG.md`.

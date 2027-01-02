@@ -68,7 +68,7 @@ internal sealed class PreferencesSession
         preferences.Destination = FindChoice(OutputDestination.All, destination) ?? OutputDestination.LocalTest;
         preferences.ServerUrl = OrDefault(preferences.ServerUrl, DefaultServerUrl);
 
-        // Blank/unknown saved encoder → x264, NOT Auto. Explicit Auto is preserved.
+        // Blank/unknown saved encoder → Windows, NOT Auto. Explicit Auto is preserved.
         preferences.Encoder = EncoderLabels.NormalizeSaved(preferences.Encoder);
         preferences.BitrateKbps = Math.Clamp(
             preferences.BitrateKbps, StreamConfigValidator.MinBitrateKbps, StreamConfigValidator.MaxBitrateKbps);

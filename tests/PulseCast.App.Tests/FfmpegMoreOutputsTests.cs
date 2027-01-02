@@ -10,7 +10,7 @@ public class FfmpegMoreOutputsTests
     {
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
-        Encoder = "x264",
+        Encoder = "Windows",
         BitrateKbps = 2500,
         Destination = OutputDestination.LocalTest
     };
