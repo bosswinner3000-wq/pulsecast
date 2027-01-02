@@ -12,6 +12,8 @@ namespace PulseCast.App.UI;
 internal sealed class UiThreadDispatcher
 {
     public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(4);
+    public static readonly TimeSpan DefaultStartedGrace = TimeSpan.FromSeconds(2);
+    public const string StillWorkingMessage = "PulseCast is still working on that. Check the status before trying again.";
 
     private const int Queued = 0;
     private const int Running = 1;
@@ -20,11 +22,14 @@ internal sealed class UiThreadDispatcher
     private readonly Control _owner;
     private readonly int _uiThreadId;
     private readonly TimeSpan _wait;
+    private readonly TimeSpan _startedGrace;
     private readonly CancellationTokenSource _detached = new();
     private int _waiting;
 
-    public UiThreadDispatcher(Control owner, TimeSpan? wait = null)
+    /// <param name="startedGrace">Extra time for work that already started. Defaults to 2 seconds.</param>
+    public UiThreadDispatcher(Control owner, TimeSpan? wait = null, TimeSpan? startedGrace = null)
     {
+        _startedGrace = startedGrace ?? DefaultStartedGrace;
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _uiThreadId = Environment.CurrentManagedThreadId;
         _wait = wait ?? DefaultWait;
@@ -95,8 +100,13 @@ internal sealed class UiThreadDispatcher
                     throw new RemoteControlUnavailableException("PulseCast is busy. Try again.");
                 }
 
-                // The work already started, so report its real outcome.
-                completion.Task.Wait(detached);
+                // The work already started. Give it a bounded grace period to report its
+                // real outcome, then release the caller so it cannot hold a connection forever.
+                if (!completion.Task.Wait(_startedGrace, detached))
+                {
+                    Abandon(completion);
+                    throw new RemoteControlUnavailableException(StillWorkingMessage);
+                }
             }
         }
         catch (OperationCanceledException) when (detached.IsCancellationRequested)

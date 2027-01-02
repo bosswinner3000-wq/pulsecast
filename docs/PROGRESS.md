@@ -7,9 +7,10 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 | Milestone | Status |
 | --- | --- |
-| 1.1–5.5 | Merged on `main` |
+| 1.1–5.5 | Merged on `main` (`ed89042b74816df664d22bb8d77317f91e1278d0`) |
 | **5.5 stabilization follow-up (PR #20)** | **Merged** (`7b72347ed0a0719318580d0f971b3f3d1953792a`) |
 | **Agent safety rules and planning docs (PR #21)** | **Merged** (`4aa9694a7be0566d974721d87044598af4f233c6`) |
+| **5.5 leftover saved-key and remote fixes (PR #23)** | **Merged** (`e8896b5de16cecc165ffd89460c126f3acc9c41a`) |
 | **Live camera capture (PR #22)** | **In progress on `feat/live-camera-capture`** |
 | Phase 6 | Not started |
 
@@ -29,14 +30,45 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 - Hardware / on-screen / DPI soak — deferred to the batched hardware pass
 - Phase 6, payments, pricing
 
+## Leftover saved-key and remote fixes
+
+- Saved keys: both restore notices (and an unreadable-preferences notice) are shown together. A failed re-save says the previously saved key will come back on the next launch, and that notice survives Go live. Key presence checks treat access errors as "may exist".
+- Remote Go live, Stop, and Save replay wait up to 3 seconds off the UI thread and report the outcome. Slower commands answer 202 with `commandPending`. Privacy off stays available while a command runs.
+- `UiThreadDispatcher` gives started work a 2-second grace period, then releases the caller.
+- Up to 16 already-paired clients keep their own lockout counter when the 256-client table is full. New clients still share the overflow counter.
+- Stopping the remote limits an in-flight response write to 1 more second. The 503 on stop is preserved. No automated test covers the shortened write.
+- Already fixed before this branch: failed startup delete reporting, failed restore versus cleared key, and delete results from `File.Delete`.
+- Not changed: native trackbar and meter styling.
+
+## Stabilization follow-up
+
+- First-run completion now refuses to overwrite unreadable `pulsecast.json` defaults, preserving opt-in DPAPI key reuse across the next launch.
+- Two-launch regression coverage exercises both first-run guide outcomes (finish and skip) for primary and also-send-to encrypted keys.
+- The stalled-client test keeps its 300 ms server read timeout and five-second test deadlines. Its closure helper now accepts a direct `SocketException` reset as well as EOF or `IOException`; cancellation and timeouts still fail.
+- The exact exception in `main` run 52735708284 is **NEEDS CONFIRMATION**: its public annotation contains only the generic test-step exit code.
+- The README now names GitHub as the canonical repository.
+
+### CI evidence
+
+- `ff31876e92908978bf274ae4c372f2ba3adbac2a`: push run 52866810740 **PASS**; PR run 52866819731 **PASS**. These runs exercised the real first-run guide OK/Cancel paths.
+- `273038556a8ca5accd1ac59f272bb01d6adf74d0`: push run 52868466547 **PASS**; PR run 52868474160 **PASS**. Temporary stage diagnostics and 20 extra stalled-client attempts ran in each job: 42 attempts total, all passed. The temporary instrumentation was removed afterward.
+- Final-head push and PR checks remain required and are recorded on PR #20. A green rerun alone is not treated as proof of the original failure's root cause.
+
 ## Milestone 5.5 notes
 
 ### Done
 - Optional **Save key for reuse** (off by default). Encrypted with Windows DPAPI `ProtectedData` / `CurrentUser`. Keys stay out of `pulsecast.json`.
 - Remote / phone a11y polish; CodeRabbit review fixes.
-- Desktop overhaul increments through AppTheme finish, as previously recorded.
+- **Desktop overhaul increment 1:** `UI/AppTheme.cs`; preview-first shell; chrome live badge; Output / Sources / Session rails; danger Stop.
+- **Desktop overhaul increment 2:** Output-card Audio / Advanced bands; title-case field labels; first-run on AppTheme.
+- **Desktop overhaul increment 3:** larger Go live / Stop hierarchy; dense single-row activity strip; workspace height bumped for short windows; resize hardening tests at 880×640 and 1280×720; AppTheme button/input styling shared with Sources inspector + mixer; remaining ALL-CAPS labels title-cased.
+- **Desktop overhaul finish:** activity label placed in the dense strip; visible Layouts heading; AppTheme walker for buttons/inputs/checkboxes/trackbars/meters/panels; first-run dialog follows AppTheme.
+- Missing-mic silence test now polls until the delayed desktop chunk instead of racing a fixed wait.
+- Unreadable `pulsecast.json` keeps DPAPI stream-key blobs (infers reuse from ciphertext); failed re-save no longer deletes the previous blob.
+- Removed unused `ProtectedData` package reference (NU1510); light accent and control borders meet AA / non-text contrast.
 - PR #20 first-run / DPAPI / stalled-client stabilization merged to `main`.
 - PR #21 agent safety rules and planning docs merged to `main`.
+- PR #23 leftover saved-key and remote fixes merged to `main`.
 
 ### Deferred
 - Physical hardware / on-screen / DPI checks — batched hardware pass after the Dell live camera test
