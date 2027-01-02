@@ -166,6 +166,18 @@ public sealed class PipelineTelemetry
         }
     }
 
+    internal void CopyPipelineSamplesTo(List<double> target)
+    {
+        lock (_sampleGate)
+        {
+            target.AddRange(_pipelineLatencyMs);
+        }
+
+        if (target.Count > MaxStoredSamples) target.RemoveRange(0, target.Count - MaxStoredSamples);
+    }
+
+    internal static double P95(IReadOnlyList<double> samples) => Percentile(samples, 0.95);
+
     public double PercentilePipelineLatencyMs(double percentile)
     {
         lock (_sampleGate)
