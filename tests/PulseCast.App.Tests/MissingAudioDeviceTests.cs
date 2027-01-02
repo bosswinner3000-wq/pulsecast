@@ -52,6 +52,26 @@ public class MissingAudioDeviceTests : IAsyncLifetime
         await loop.DisposeAsync();
     }
 
+    [Fact]
+    public async Task FailedDeviceListing_StillTriesTheDefaultDevices()
+    {
+        var (mic, loop) = CaptureSessionFactory.CreateAudio(null, "@default/loopback", null, null);
+        Assert.Equal("@default/mic", mic?.Endpoint.Id);
+        Assert.Equal("@default/loopback", loop?.Endpoint.Id);
+        await mic!.DisposeAsync();
+        await loop!.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task FailedDeviceListing_KeepsTheChosenDevices()
+    {
+        var (mic, loop) = CaptureSessionFactory.CreateAudio("chosen-mic", "chosen-output", null, null);
+        Assert.Equal("chosen-mic", mic?.Endpoint.Id);
+        Assert.Equal("chosen-output", loop?.Endpoint.Id);
+        await mic!.DisposeAsync();
+        await loop!.DisposeAsync();
+    }
+
     [Theory(Timeout = 20000)]
     [InlineData(false)]
     [InlineData(true)]
