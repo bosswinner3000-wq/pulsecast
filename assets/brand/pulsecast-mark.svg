@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="PulseCast">
+  <title>PulseCast</title>
+  <path fill="#33D3C0" d="M16 2H48A14 14 0 0 1 62 16V48A14 14 0 0 1 48 62H16A14 14 0 0 1 2 48V16A14 14 0 0 1 16 2Z"/>
+  <path fill="#0A827B" d="M16 4H48A12 12 0 0 1 60 16V48A12 12 0 0 1 48 60H16A12 12 0 0 1 4 48V16A12 12 0 0 1 16 4Z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M17 13H30A13 13 0 0 1 30 39H24V49A2 2 0 0 1 22 51H17A2 2 0 0 1 15 49V15A2 2 0 0 1 17 13ZM24 21.1Q24 19.5 25.41 20.26L34.59 25.24Q36 26 34.59 26.76L25.41 31.74Q24 32.5 24 30.9Z"/>
+  <path fill="#A8F5EA" d="M45.55 12.95A20.3 20.3 0 0 1 45.55 39.05A1.8 1.8 0 0 1 42.79 36.73A16.7 16.7 0 0 0 42.79 15.27A1.8 1.8 0 0 1 45.55 12.95Z"/>
+</svg>

@@ -34,6 +34,7 @@ public sealed class FirstRunGuideForm : Form
     public FirstRunGuideForm(bool lightTheme)
     {
         Text = "PulseCast — first run";
+        Icon = BrandLogo.WindowIcon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -45,8 +46,8 @@ public sealed class FirstRunGuideForm : Form
         KeyPreview = true;
 
         _stepLabel.AutoSize = false;
-        _stepLabel.Location = new Point(24, 20);
-        _stepLabel.Size = new Size(470, 28);
+        _stepLabel.Location = new Point(64, 20);
+        _stepLabel.Size = new Size(430, 28);
         _stepLabel.Font = new Font(AppTheme.FontFamily, 11F, FontStyle.Bold, GraphicsUnit.Point);
         _stepLabel.Tag = "accent";
         // Leave AccessibleName unset so screen readers hear the live step title Text.
@@ -101,6 +102,7 @@ public sealed class FirstRunGuideForm : Form
             Close();
         };
 
+        Controls.Add(new BrandLogoBox(32) { Name = "guideLogo", Location = new Point(24, 16) });
         Controls.Add(_stepLabel);
         Controls.Add(_bodyLabel);
         Controls.Add(_micBox);
