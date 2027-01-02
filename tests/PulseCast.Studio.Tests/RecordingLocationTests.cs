@@ -94,6 +94,7 @@ public class RecordingLocationTests
         first!.Kill(entireProcessTree: true);
         Rig.Until(() => service.RecordingPaths.Count == 2 && service.Status == StreamStatus.Running, () => vm.Status);
         Rig.Until(() => vm.Summary.Contains(service.RecordingPaths[1]), () => vm.Summary);
+        Rig.Until(() => vm.Status.Contains("your copy continues in " + service.RecordingPaths[1]), () => vm.Status);
 
         service.TransientDisconnectOverride = _ => false;
         Rig.Wait(vm.ToggleSessionAsync());
@@ -206,6 +207,7 @@ public class RecordingLocationTests
 
         vm.SendWithoutEncryption.Execute(null);
         Assert.False(vm.NeedsSrtPassphrase);
+        Assert.False(vm.AlsoNeedsSrtPassphrase);
         Use(a);
         Assert.True(vm.NeedsSrtPassphrase);
     });
@@ -222,7 +224,7 @@ public class RecordingLocationTests
             Destination = OutputDestination.CustomSrt,
             ServerUrl = encrypted,
             AlsoSendTo = OutputDestination.CustomSrt,
-            AlsoServerUrl = encrypted
+            AlsoServerUrl = "srt://127.0.0.1:9100?passphrase=dummy-passphrase"
         });
 
         var vm = rig.Open();
@@ -244,13 +246,18 @@ public class RecordingLocationTests
         Rig.Pump();
         Assert.Equal(Visibility.Collapsed, w.SendWithoutEncryptionButton.Visibility);
         Assert.Equal(Visibility.Visible, w.SendAlsoWithoutEncryptionButton.Visibility);
-        Assert.Contains("Second destination: " + SrtEncryption.RequiredMessage, vm.Status);
+        Assert.Contains("Second destination: This server used encryption before. In Settings under Advanced", vm.Status);
         Assert.False(ConfigurationService.Load().SrtEncryptionRequired);
         Assert.True(ConfigurationService.Load().AlsoSrtEncryptionRequired);
 
-        w.SendAlsoWithoutEncryptionButton.Command.Execute(null);
+        Assert.False(vm.IsAdvancedOpen);
+        Assert.Equal(Visibility.Visible, w.SendAlsoWithoutEncryptionShortcut.Visibility);
+        Assert.Same(w.SendAlsoWithoutEncryptionButton.Command, w.SendAlsoWithoutEncryptionShortcut.Command);
+        w.SendAlsoWithoutEncryptionShortcut.Command.Execute(null);
         Rig.Pump();
         Assert.Equal(Visibility.Collapsed, w.SendAlsoWithoutEncryptionButton.Visibility);
+        Assert.Equal(Visibility.Collapsed, w.SendAlsoWithoutEncryptionShortcut.Visibility);
+        Assert.DoesNotContain("used encryption before", vm.Status);
         Assert.DoesNotContain(SrtEncryption.RequiredMessage, vm.Status);
         w.Close();
 

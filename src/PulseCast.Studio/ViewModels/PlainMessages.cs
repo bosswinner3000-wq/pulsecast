@@ -27,6 +27,11 @@ internal static class PlainMessages
 
     public static string Describe(string text)
     {
+        if (text == AlsoPrefix + SrtEncryption.RequiredMessage)
+        {
+            return "Second destination: This server used encryption before. In Settings under Advanced, paste the full server address again, including its ?passphrase= part, or choose Send without encryption.";
+        }
+
         if (text.StartsWith(AlsoPrefix, StringComparison.Ordinal))
         {
             var inner = text[AlsoPrefix.Length..];

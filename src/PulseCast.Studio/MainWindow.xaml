@@ -200,6 +200,7 @@
                                     <ComboBox x:Name="QualityBox" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" Margin="0,0,0,6" AutomationProperties.Name="Video quality" />
                                     <CheckBox Content="Save a copy on this PC" IsChecked="{Binding SaveCopy}" HorizontalAlignment="Left"
                                               Visibility="{Binding IsStreaming, Converter={StaticResource Show}}" />
+                                    <Button x:Name="SendAlsoWithoutEncryptionShortcut" Command="{Binding SendAlsoWithoutEncryption}" HorizontalAlignment="Left" Margin="0,8,0,0" AutomationProperties.Name="Send without encryption to the second destination" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}"><TextBlock Text="Send without encryption (second destination)" TextWrapping="Wrap" /></Button>
                                 </StackPanel>
                             </ScrollViewer>
                         </DockPanel>
