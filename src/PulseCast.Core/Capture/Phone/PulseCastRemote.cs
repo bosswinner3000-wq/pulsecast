@@ -9,7 +9,7 @@ public static class PulseCastRemote
 
     public const string BrowserCameraHonesty =
         "The Milestone 3.3 browser page stays the no-install phone-as-camera path; remote control is a "
-        + "separate /remote page that can run on the same phone at the same time.";
+        + "separate page with its own code.";
 
     public const string LocalNetworkHonesty =
         "PulseCast Remote works on the local network only — same Wi-Fi as the PC, no third-party cloud.";

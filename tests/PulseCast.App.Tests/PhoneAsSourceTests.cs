@@ -32,7 +32,7 @@ public class PhoneAsSourceTests
         Assert.Contains("Use my phone", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("USB", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Phone Link", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("not wired", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("browser over Wi-Fi", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("scan QR", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("8787", entry.HonestyNote, StringComparison.Ordinal);
         Assert.DoesNotContain("deferred", entry.HonestyNote, StringComparison.OrdinalIgnoreCase);
@@ -131,7 +131,7 @@ public class PhoneAsSourceTests
         Assert.Contains("placeholder", session.StatusLine, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("ready", session.StatusLine, StringComparison.OrdinalIgnoreCase);
         Assert.False(session.WebRtcIngestLive);
-        Assert.Contains("not wired", session.IngestHonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("local HTTPS", session.IngestHonestyNote, StringComparison.OrdinalIgnoreCase);
 
         session.MarkWifiDropped();
         Assert.Equal(PhonePairingState.Reconnecting, session.State);
@@ -151,13 +151,12 @@ public class PhoneAsSourceTests
         Assert.Contains("PulseCast", html, StringComparison.Ordinal);
         Assert.Contains("AB12CD", html, StringComparison.Ordinal);
         Assert.Contains("flip camera", html, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("mute mic", html, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Unmute mic", html, StringComparison.Ordinal);
-        Assert.Contains("aria-pressed", html, StringComparison.Ordinal);
+        Assert.Contains("Start camera", html, StringComparison.Ordinal);
+        Assert.Contains("audio: false", html, StringComparison.Ordinal);
+        Assert.Contains("/api/phone/", html, StringComparison.Ordinal);
         Assert.Contains("720p", html, StringComparison.Ordinal);
         Assert.Contains("1080p", html, StringComparison.Ordinal);
         Assert.Contains("Reconnecting", html, StringComparison.Ordinal);
-        Assert.Contains("placeholder", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("live on the PC", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("tipping", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("live chat", html, StringComparison.OrdinalIgnoreCase);
@@ -181,7 +180,7 @@ public class PhoneAsSourceTests
         var layer = PreviewLayer.CreateDefault(PreviewLayerKind.PhoneStub);
         Assert.True(layer.IsDeviceStub);
         Assert.Contains("Use my phone", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("not wired", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("over Wi-Fi", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("scan QR", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("8787", layer.HonestyNote, StringComparison.Ordinal);
         Assert.DoesNotContain("deferred", layer.HonestyNote, StringComparison.OrdinalIgnoreCase);
