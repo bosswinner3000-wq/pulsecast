@@ -1,0 +1,58 @@
+name: PulseCast FFmpeg Build
+
+# Builds PulseCast's LGPL FFmpeg and its source archive in one job.
+# Nothing is uploaded or published: storage for these files still needs Colin's approval.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "feat/**"
+      - "fix/**"
+      - "cursor/**"
+    paths:
+      - .github/workflows/ffmpeg-build.yml
+      - scripts/ffmpeg/**
+      - src/PulseCast.Core/Licenses/**
+  pull_request:
+    branches:
+      - main
+      - "cursor/**"
+    paths:
+      - .github/workflows/ffmpeg-build.yml
+      - scripts/ffmpeg/**
+      - src/PulseCast.Core/Licenses/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix mingw-w64-tools binutils-mingw-w64-x86-64 \
+            cmake make nasm pkg-config jq zip perl xz-utils wine
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+      - name: Build FFmpeg and archive sources
+        run: bash scripts/ffmpeg/build-ffmpeg.sh "$RUNNER_TEMP/out"
+      - name: Check the build under Wine
+        env:
+          WINEDEBUG: -all
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          unzip -q out/*-win64.zip -d bin
+          ff() { wine bin/ffmpeg.exe -hide_banner "$@" | tr -d '\r'; }
+          ff -version | tee version.txt
+          if grep -E -- '--enable-(gpl|nonfree)' version.txt; then exit 1; fi
+          ff -L | grep -c 'Lesser General Public License'
+          ff -loglevel error -f lavfi -i sine=frequency=1000:sample_rate=44100 -t 1 -c:a aac -ar 44100 -ac 2 -f mpegts out.ts
+          ff -loglevel error -f lavfi -i sine=frequency=1000 -t 1 -af aresample=async=1:first_pts=0 -c:a libopus -f null -
+          test -s out.ts
