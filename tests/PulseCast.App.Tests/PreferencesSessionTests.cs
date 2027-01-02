@@ -52,7 +52,7 @@ public class PreferencesSessionTests : IDisposable
 
         Assert.Equal("rtmp://localhost/live", prefs.ServerUrl);
         Assert.Equal(OutputDestination.LocalTest, prefs.Destination);
-        Assert.Equal(EncoderLabels.X264, prefs.Encoder);
+        Assert.Equal(EncoderLabels.Windows, prefs.Encoder);
         Assert.Equal(StreamConfigValidator.MinBitrateKbps, prefs.BitrateKbps);
         Assert.Null(prefs.LocalRecordingPath);
         Assert.Equal(DualOutput.Off, prefs.AlsoSendTo);

@@ -42,7 +42,7 @@ internal sealed class Rig : IDisposable
         Service = failLaunch
             ? new StreamService(_ => throw new InvalidOperationException("launch failed for " + Key)) { FfmpegPath = _stub }
             : MockHardwareHarness.CreateIdleService(_stub, Launches, capture ? _pipes : null);
-        Service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["libx264", "h264_mf"]));
+        Service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf"]));
         var dispatcher = Dispatcher.CurrentDispatcher;
         var vm = new ShellViewModel(Service, new SessionHost
         {

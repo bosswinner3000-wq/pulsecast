@@ -48,6 +48,7 @@ internal sealed class EngineAdapter : IAsyncDisposable
         _bridge = new CapturePipeBridge(
             _session, Frames.Width, Frames.Height, UnpacedFrameRate, CompositionMode.Letterbox,
             _service.Preview, _service.Layers, _service.Vertical, _service.VerticalPreview);
+        _bridge.DisableCatchUp(UnpacedFrameRate);
         _output = new byte[_bridge.VideoWidth * _bridge.VideoHeight * 4];
         _reader = new NamedPipeClientStream(".", Path.GetFileName(_bridge.VideoPipePath), PipeDirection.In, PipeOptions.Asynchronous);
     }

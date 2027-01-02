@@ -26,6 +26,10 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 `CapturePipeBridge` reads back and composes only the newest screen frame in each output slot. `WgcCaptureSource` holds that frame until the slot and reuses its staging texture and frame buffers. `StreamService` skips the per-frame copy when replay, virtual camera, and studio are off. Privacy off discards the held frame. Automated tests: **PASS** in Windows CI on `5bff297`; results for the final head are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
 
+## Engine timing and overload detection
+
+`CaptureFramePacer` keeps output slots on the wall clock. `CapturePipeBridge` fills missed slots by repeating the latest frame, up to 1 second per catch-up (skipped while the encoder reads too slowly), and repaints overlays on every slot so the camera keeps moving on a static screen. Frames from before privacy off are never repeated. `StreamHealthMonitor` scores the last 3 seconds, excludes repeated frames from the frame rate, and records trigger details in `pipeline-last.json`. Step-down stays click-only with the 500 kbps floor. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
 ## Engine separation
 
 Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free `src/PulseCast.Core` library. `HotkeyKey` replaces WinForms `Keys` with the same names and values, and `UiThreadDispatcher` implements `IUiThreadDispatcher`. Slice 2 moves preferences loading, saved-key restore and persistence, saving at start, and first-run completion from `MainForm` into `PreferencesSession`. The saved-key rules and their tests are unchanged. Slice 3 moves readiness, start/stop, status, lane status, health warnings, click-only step-down, and privacy off into `StreamSessionController`. Slice 4 moves hotkey and remote commands, replay saving, and studio Take into `SessionCommandController`, and the remote listener lifecycle into `RemoteHost`. UI-thread dispatch, timeouts, and lockouts are unchanged. Slice 5 moves camera and mode choices, Use my phone, phone rebinding, layout choice, and studio staging into `CameraLayoutController`. This completes the planned slices. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
@@ -38,7 +42,7 @@ Theme switching, panel collapse, and the Settings panel work. Every engine contr
 
 Approved default: after "Hide everything", the stream ends cleanly. This default was chosen on Jan 1, 2027 when Colin skipped the question, and he can change it. The go live slice will connect it here. The setup guide will open automatically on first launch once that slice is built.
 
-Slice 2 connects `PulseCast.Studio` to `PulseCast.Core`: screen picking, preview while live, Go live and stop, Hide everything, status, click-only quality step-down, output settings, and opt-in saved keys. Destination, encoder discovery, sound device, and screen picker rules moved from `MainForm` into `OutputSettings.cs`, and both windows use them. `SessionEvents` delivers engine events to the UI thread and stops the session on close. Hide everything goes through `StreamSessionController.TurnPrivacyOff` (PR #37), which ends a starting or running stream. Settings save when the panel closes, and an unreadable settings file is left alone. Replay, studio mode, virtual camera, and hotkey values carry over unchanged. No licenses view yet, because its data is not on `main`. Local run with a stub encoder and fake capture: **PASS** (31 of 31). Real screen picker, real streaming, and Dell checks: **NOT RUN**.
+Slice 2 connects `PulseCast.Studio` to `PulseCast.Core`: screen picking, preview while live, Go live and stop, Hide everything, status, click-only quality step-down, output settings, and opt-in saved keys. Destination, encoder discovery, sound device, and screen picker rules moved from `MainForm` into `OutputSettings.cs`, and both windows use them. `SessionEvents` delivers engine events to the UI thread and stops the session on close. Hide everything goes through `StreamSessionController.TurnPrivacyOff` (PR #37), which ends a starting or running stream. Settings save when the panel closes, and an unreadable settings file is left alone. Replay, studio mode, virtual camera, and hotkey values carry over unchanged. No licenses view yet, because its data is not on `main`. Local run with a stub encoder and fake capture: **PASS** (34 of 34). Real screen picker, real streaming, and Dell checks: **NOT RUN**.
 
 Next WPF slice: first-run guide. It and later screens use the `BrandLogo` control.
 
@@ -124,6 +128,10 @@ Automated tests with a stub encoder cover hiding first, ending the stream, grace
 - `ff31876e92908978bf274ae4c372f2ba3adbac2a`: push run 52866810740 **PASS**; PR run 52866819731 **PASS**. These runs exercised the real first-run guide OK/Cancel paths.
 - `273038556a8ca5accd1ac59f272bb01d6adf74d0`: push run 52868466547 **PASS**; PR run 52868474160 **PASS**. Temporary stage diagnostics and 20 extra stalled-client attempts ran in each job: 42 attempts total, all passed. The temporary instrumentation was removed afterward.
 - Final-head push and PR checks remain required and are recorded on PR #20. A green rerun alone is not treated as proof of the original failure's root cause.
+
+## Logo and release wording
+
+The PulseCast logo lives in `assets/brand` as SVG sources with PNG and `.ico` exports. It appears in the WinForms and WPF headers, window and taskbar icons, both `.exe` files, the installer, the WinForms first-run guide, an About section in WPF Settings, the phone remote and phone camera pages (with favicon), and the README. "Early build" wording is gone from the app. The WPF setup guide and the licenses view are not built yet; `Controls/BrandLogo.cs` is ready for them. CI results are recorded on the PR. Dell check: **NOT RUN**.
 
 ## Milestone 5.5 notes
 

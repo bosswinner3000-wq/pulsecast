@@ -17,7 +17,7 @@ public class MainFormStartStopTests
         StreamKeyStore.ResetForTests();
         File.Delete(ConfigurationService.ConfigFilePath);
         var service = MockHardwareHarness.CreateIdleService(MockHardwareHarness.CreateStubFfmpeg(out var dir));
-        service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["libx264"]));
+        service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf"]));
         Exception? fault = null;
         var thread = new Thread(() =>
         {

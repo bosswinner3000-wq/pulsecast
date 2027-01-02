@@ -517,7 +517,7 @@ public class StreamSessionControllerTests : IAsyncLifetime
         }
     }
 
-    private static StreamConfig Config() => MockHardwareHarness.SyntheticConfig(EncoderLabels.X264, "libx264");
+    private static StreamConfig Config() => MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows, "h264_mf");
 
     private static void Clean()
     {

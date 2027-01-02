@@ -8,7 +8,7 @@ They exist so encoder selection, RTMPS launch arguments, overload handling, prev
 
 | Check | Mock coverage | Evidence |
 | --- | --- | --- |
-| Milestone 1.5 encoder probe and Auto selection | Scripted `-version` / `-encoders` / `640x360` runtime probes for NVENC, QSV, AMF, and x264, including runtime-probe failure fallback and launch-time hardware fallback to `libx264` | `MockHardwareEncoderMatrixTests` |
+| Milestone 1.5 encoder probe and Auto selection | Scripted `-version` / `-encoders` / `640x360` runtime probes for NVENC, QSV, AMF, and Windows, including runtime-probe failure fallback and launch-time hardware fallback to `h264_mf` | `MockHardwareEncoderMatrixTests` |
 | Milestone 1.5 RTMPS ingest arguments | `rtmps://` launch args get `-tls_verify 1`, `-verifyhost`, optional `-ca_file`. Stream keys stay in the real FFmpeg argument list and are absent from `LaunchArgumentsRedacted` | `MockHardwareRtmpsRecordingTests` |
 | Milestone 1.5 Save a copy | One encode via `-f tee` to FLV + MP4, parent directory creation, TLS on the FLV slave only | `MockHardwareRtmpsRecordingTests` |
 | Milestone 1.5 disconnect recovery | Simulated RTMP abort (`-10053` on Windows) republishes and keeps the stream key out of diagnostics | `MockHardwareRtmpsRecordingTests` |

@@ -7,21 +7,28 @@ public static class EncoderLabels
     public const string Nvenc = "NVENC";
     public const string Qsv = "QSV";
     public const string Amf = "AMF";
-    public const string X264 = "x264";
+    /// <summary>Windows Media Foundation software encoder, the fallback for every other choice.</summary>
+    public const string Windows = "Windows";
+
+    /// <summary>FFmpeg id behind <see cref="Windows"/>. Available in LGPL FFmpeg builds.</summary>
+    public const string FallbackFfmpegId = "h264_mf";
+
+    public const string FallbackUnavailableHelp =
+        "The Windows video encoder isn't available on this PC. On Windows N editions, add the Media Feature Pack in Windows Settings under Optional features, then restart.";
 
     public static readonly string[] AllSelectable =
     [
-        Auto, Nvenc, Qsv, Amf, X264
+        Auto, Nvenc, Qsv, Amf, Windows
     ];
 
     /// <summary>
-    /// Blank/unknown persisted labels become x264 (not Auto). Explicit Auto is preserved.
+    /// Blank/unknown persisted labels, including the retired "x264", become Windows (not Auto). Explicit Auto is preserved.
     /// </summary>
     public static string NormalizeSaved(string? encoder)
     {
         if (string.IsNullOrWhiteSpace(encoder))
         {
-            return X264;
+            return Windows;
         }
 
         var trimmed = encoder.Trim();
@@ -33,7 +40,7 @@ public static class EncoderLabels
             }
         }
 
-        return X264;
+        return Windows;
     }
 }
 
@@ -52,7 +59,7 @@ public sealed record EncoderSelectionResult(
     IReadOnlyList<EncoderCapability> Capabilities);
 
 /// <summary>
-/// Capability-based encoder selection. Auto prefers NVENC → QSV → AMF → x264.
+/// Capability-based encoder selection. Auto prefers NVENC → QSV → AMF → Windows.
 /// Manual selection fails closed unless <paramref name="allowFallback"/> is true.
 /// Never marks an encoder Available unless the FFmpeg probe listed its id
 /// (and, when runtime-verified, passed a short lavfi encode).
@@ -83,17 +90,17 @@ public static class EncoderSelectionPolicy
                     : $"{id} not present in FFmpeg probe (missing from -encoders or runtime encode failed)."));
         }
 
-        var x264 = FfmpegProbe.SupportsVideoEncoder(probe, "libx264");
+        var windows = FfmpegProbe.SupportsVideoEncoder(probe, EncoderLabels.FallbackFfmpegId);
         list.Add(new EncoderCapability(
-            EncoderLabels.X264,
-            "libx264",
-            x264,
-            x264 ? "Probe listed libx264." : "libx264 not present in FFmpeg -encoders output."));
+            EncoderLabels.Windows,
+            EncoderLabels.FallbackFfmpegId,
+            windows,
+            windows ? "Probe listed h264_mf." : "h264_mf not present in FFmpeg probe (missing from -encoders or runtime encode failed)."));
         return list;
     }
 
     /// <summary>
-    /// Labels safe to show in UI as selectable hardware (plus Auto and x264 when available).
+    /// Labels safe to show in UI as selectable hardware (plus Auto and Windows when available).
     /// Unsupported HW is omitted so we never advertise it.
     /// </summary>
     public static IReadOnlyList<string> AdvertisedLabels(FfmpegProbeResult probe)
@@ -108,11 +115,11 @@ public static class EncoderSelectionPolicy
             }
         }
 
-        if (!labels.Contains(EncoderLabels.X264, StringComparer.OrdinalIgnoreCase))
+        if (!labels.Contains(EncoderLabels.Windows, StringComparer.OrdinalIgnoreCase))
         {
-            // Still show x264 as the documented compatibility target even if probe failed;
-            // Start will fail with an explainable message if libx264 is truly missing.
-            labels.Add(EncoderLabels.X264);
+            // Still show Windows as the documented compatibility target even if probe failed;
+            // Start will fail with an explainable message if h264_mf is truly missing.
+            labels.Add(EncoderLabels.Windows);
         }
 
         return labels;
@@ -124,7 +131,25 @@ public static class EncoderSelectionPolicy
         bool allowFallback = true)
     {
         ArgumentNullException.ThrowIfNull(probe);
-        // Blank/unknown → x264, not Auto (Auto must be chosen explicitly).
+        if (!probe.FallbackRuntimeFailed)
+        {
+            return SelectCore(requestedLabel, probe, allowFallback);
+        }
+
+        // The build has h264_mf but this PC cannot run it, so launching would only fail later.
+        var result = SelectCore(requestedLabel, probe, allowFallback: false);
+        return string.IsNullOrEmpty(result.FfmpegId) &&
+               (allowFallback || result.RequestedLabel is EncoderLabels.Auto or EncoderLabels.Windows)
+            ? result with { Explanation = EncoderLabels.FallbackUnavailableHelp }
+            : result;
+    }
+
+    private static EncoderSelectionResult SelectCore(
+        string requestedLabel,
+        FfmpegProbeResult probe,
+        bool allowFallback)
+    {
+        // Blank/unknown → Windows, not Auto (Auto must be chosen explicitly).
         var requested = EncoderLabels.NormalizeSaved(requestedLabel);
         var caps = BuildCapabilities(probe);
         EncoderCapability Cap(string label) =>
@@ -147,36 +172,36 @@ public static class EncoderSelectionPolicy
                 }
             }
 
-            var soft = Cap(EncoderLabels.X264);
+            var soft = Cap(EncoderLabels.Windows);
             if (soft.Available || allowFallback)
             {
                 return new EncoderSelectionResult(
                     requested,
-                    EncoderLabels.X264,
-                    "libx264",
+                    EncoderLabels.Windows,
+                    EncoderLabels.FallbackFfmpegId,
                     FellBack: true,
                     Explanation: soft.Available
-                        ? "Auto: no hardware encoder in probe; using x264 (libx264)."
-                        : "Auto: no hardware encoder and libx264 missing from probe; forcing x264 label for explicit failure at encode init.",
+                        ? "Auto: no hardware encoder in probe; using Windows (h264_mf)."
+                        : "Auto: no hardware encoder and h264_mf missing from probe; forcing Windows label for explicit failure at encode init.",
                     caps);
             }
 
             return Fail(requested, caps, "Auto could not select any encoder.");
         }
 
-        if (string.Equals(requested, EncoderLabels.X264, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(requested, EncoderLabels.Windows, StringComparison.OrdinalIgnoreCase))
         {
-            var soft = Cap(EncoderLabels.X264);
+            var soft = Cap(EncoderLabels.Windows);
             if (soft.Available || allowFallback)
             {
                 return new EncoderSelectionResult(
                     requested,
-                    EncoderLabels.X264,
-                    "libx264",
+                    EncoderLabels.Windows,
+                    EncoderLabels.FallbackFfmpegId,
                     FellBack: !soft.Available,
                     Explanation: soft.Available
-                        ? "Manual x264: libx264 available."
-                        : "Manual x264 requested; libx264 not in probe (encode may fail).",
+                        ? "Manual Windows: h264_mf available."
+                        : "Manual Windows requested; h264_mf not in probe (encode may fail).",
                     caps);
             }
 
@@ -203,22 +228,22 @@ public static class EncoderSelectionPolicy
 
         if (allowFallback)
         {
-            var soft = Cap(EncoderLabels.X264);
+            var soft = Cap(EncoderLabels.Windows);
             if (!soft.Available)
             {
                 return Fail(
                     requested,
                     caps,
-                    $"Manual {manual.Label} unavailable ({manual.Detail}); libx264 also unavailable ({soft.Detail}).");
+                    $"Manual {manual.Label} unavailable ({manual.Detail}); h264_mf also unavailable ({soft.Detail}).");
             }
 
             return new EncoderSelectionResult(
                 requested,
-                EncoderLabels.X264,
-                "libx264",
+                EncoderLabels.Windows,
+                EncoderLabels.FallbackFfmpegId,
                 FellBack: true,
                 Explanation:
-                    $"Manual {manual.Label} unavailable ({manual.Detail}); falling back to x264.",
+                    $"Manual {manual.Label} unavailable ({manual.Detail}); falling back to Windows.",
                 caps);
         }
 

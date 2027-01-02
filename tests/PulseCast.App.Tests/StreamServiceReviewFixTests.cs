@@ -40,8 +40,8 @@ public class StreamServiceReviewFixTests
             {
                 ServerUrl = "rtmp://localhost/live",
                 StreamKey = "unit-test-key",
-                Encoder = "x264",
-                ResolvedFfmpegEncoder = "libx264",
+                Encoder = "Windows",
+                ResolvedFfmpegEncoder = "h264_mf",
                 BitrateKbps = 2500,
                 RecordLocally = true,
                 LocalRecordingPath = recording

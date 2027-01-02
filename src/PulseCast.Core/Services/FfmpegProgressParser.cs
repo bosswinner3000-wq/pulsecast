@@ -134,8 +134,8 @@ public sealed record FfmpegProgressSnapshot(
             return us;
         }
 
-        var ms = ParseInt64(values, "out_time_ms");
-        return ms is null ? null : ms.Value * 1000;
+        // Despite its name, FFmpeg writes out_time_ms in microseconds.
+        return ParseInt64(values, "out_time_ms");
     }
 
     private static long? ParseInt64(IReadOnlyDictionary<string, string> values, string key)
