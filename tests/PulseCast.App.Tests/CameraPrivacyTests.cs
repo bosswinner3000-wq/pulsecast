@@ -248,6 +248,45 @@ public class CameraPrivacyTests : IAsyncLifetime
     }
 
     [Fact]
+    public void RestoredPhone_UnpluggedMidSession_IsNotReplaced()
+    {
+        var chosen = Device("phone-a", CameraDeviceKind.Phone);
+        var other = Device("phone-b", CameraDeviceKind.Phone);
+        var run = Launch(chosen);
+        run.Cameras.UseMyPhone(id => run.Cameras.ApplyCamera(id, Slow));
+        run.Store.Dispose();
+
+        var again = Launch(other, chosen);
+        var own = Assert.Single(again.Service.Layers.Layers);
+        Assert.Equal("phone-a", own.BoundDeviceId);
+        void Refresh()
+        {
+            again.Hub.Refresh();
+            again.Cameras.RefreshPhoneBindings();
+        }
+
+        again.Devices.Remove("phone-a");
+        Refresh();
+        Refresh();
+        Assert.False(own.IsBoundToDevice);
+
+        again.Devices.Add(chosen);
+        Refresh();
+        Assert.Equal(("phone-a", Slow.IdentityKey), (own.BoundDeviceId, own.BoundModeKey));
+
+        again.Cameras.ApplyCamera("phone-b", Fast);
+        again.Devices.Remove("phone-b");
+        Refresh();
+        Refresh();
+        Assert.False(own.IsBoundToDevice);
+
+        again.Cameras.ApplyCamera(null, null);
+        again.Devices.Add(other);
+        Refresh();
+        Assert.False(own.IsBoundToDevice);
+    }
+
+    [Fact]
     public void LegacySavedOtherDevice_StaysInItsOwnLayer()
     {
         File.WriteAllText(Path.Combine(_dir, "layouts.json"),

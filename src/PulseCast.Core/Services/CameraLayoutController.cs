@@ -54,8 +54,9 @@ internal sealed class CameraLayoutController
     /// <summary>A phone was bound without necessarily becoming <see cref="ChosenCameraId"/>.</summary>
     internal event Action<CameraDeviceInfo>? PhoneChosen;
 
-    internal void RestoreCameraChoice(string? deviceId, bool phoneUnbound)
+    internal void RestoreCameraChoice(string? deviceId, bool phoneUnbound, string? heldPhoneId = null)
     {
+        _heldPhoneId = heldPhoneId;
         _chosenCameraId = deviceId;
         _awaitingChosenCamera = deviceId is not null;
         _phoneLayersExplicitlyUnbound = phoneUnbound;
