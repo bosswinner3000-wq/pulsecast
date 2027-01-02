@@ -97,9 +97,13 @@ public sealed class LocalReportsTests : IDisposable
         recorder.OnStatus(StreamStatus.Starting, null, false);
         recorder.OnStatus(StreamStatus.Running, null, true);
         recorder.Observe(MockHardwareHarness.Snap(30, Url, 5));
+        recorder.ObserveLanes(StreamStatus.Reconnecting, StreamStatus.Stopped);
         recorder.OnStatus(StreamStatus.Reconnecting, null, true);
+        recorder.KeepLatency(Latency(100));
+        recorder.EncoderStarted();
+        recorder.ObserveLanes(StreamStatus.Running, StreamStatus.Stopped);
         recorder.OnStatus(StreamStatus.Running, null, true);
-        recorder.Observe(MockHardwareHarness.Snap(20, Key, 2));
+        recorder.Observe(MockHardwareHarness.Snap(20, Key, 8));
         recorder.OnStatus(StreamStatus.Failed, "h264_nvenc", true);
         Assert.True(recorder.Flush(TimeSpan.FromSeconds(5)));
         Assert.False(Directory.Exists(_reports.Folder));
@@ -113,14 +117,25 @@ public sealed class LocalReportsTests : IDisposable
         AssertClean(text);
         using var doc = JsonDocument.Parse(text);
         Assert.Equal("failed", doc.RootElement.GetProperty("outcome").GetString());
-        Assert.Equal(7, doc.RootElement.GetProperty("encoderDroppedFrames").GetInt64());
+        Assert.Equal(13, doc.RootElement.GetProperty("encoderDroppedFrames").GetInt64());
+        Assert.Equal(100, doc.RootElement.GetProperty("p95LatencyMs").GetDouble());
         Assert.Equal(25, doc.RootElement.GetProperty("averageFps").GetDouble());
         Assert.Equal(1, doc.RootElement.GetProperty("reconnects").GetInt32());
         Assert.Equal(0, doc.RootElement.GetProperty("captureDroppedFrames").GetInt64());
     }
 
-    [Fact]
-    public async Task StreamService_WritesOneCleanReportPerSession()
+    private static PipelineTelemetry Latency(int ms)
+    {
+        var telemetry = new PipelineTelemetry();
+        telemetry.RecordCompose(TimeSpan.FromMilliseconds(1), 1);
+        telemetry.RecordPublishedVideo(1 + ms * 10_000L);
+        return telemetry;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamService_WritesOneCleanReportPerSession(bool secondLaneFails)
     {
         var recorder = new SessionReportRecorder(_reports);
         await using var service = MockHardwareHarness.CreateIdleService(MockHardwareHarness.CreateStubFfmpeg(out var stub));
@@ -132,6 +147,15 @@ public sealed class LocalReportsTests : IDisposable
             config.StreamKey = Key;
             await service.StartAsync(config);
             Assert.Equal(StreamStatus.Running, service.Status);
+            if (secondLaneFails)
+            {
+                service.Lanes.EnableAlso("Also");
+                service.Lanes.Also!.SetStatus(StreamStatus.Reconnecting);
+                service.Lanes.Also.SetStatus(StreamStatus.Reconnecting);
+                service.Lanes.Also.SetFailed(Key);
+                Assert.Equal(StreamStatus.Running, service.Lanes.AggregateStatus);
+            }
+
             await service.StopAsync();
             await service.StopAsync();
             Assert.True(recorder.Flush(TimeSpan.FromSeconds(5)));
@@ -139,7 +163,8 @@ public sealed class LocalReportsTests : IDisposable
             var text = File.ReadAllText(Assert.Single(Directory.GetFiles(_reports.Folder)));
             AssertClean(text);
             using var doc = JsonDocument.Parse(text);
-            Assert.Equal("stopped", doc.RootElement.GetProperty("outcome").GetString());
+            Assert.Equal(secondLaneFails ? "partial" : "stopped", doc.RootElement.GetProperty("outcome").GetString());
+            Assert.Equal(secondLaneFails ? 1 : 0, doc.RootElement.GetProperty("reconnects").GetInt32());
             Assert.NotEqual("unknown", doc.RootElement.GetProperty("encoder").GetString());
         }
         finally

@@ -112,6 +112,7 @@ public sealed class StreamService : IAsyncDisposable
         _cameraFactory = cameraFactory ?? throw new ArgumentNullException(nameof(cameraFactory));
         Layouts = new LayoutSession(Layers, Cameras);
         CameraFrames = new CameraLayerCapturePump(Layers, Cameras, _cameraFactory);
+        Lanes.Changed += () => ReportRecorder?.ObserveLanes(Lanes.Primary.Status, Lanes.Also?.Status ?? StreamStatus.Stopped);
         _progressParser.ProgressUpdated += snapshot =>
         {
             LastProgress = snapshot;
@@ -321,7 +322,6 @@ public sealed class StreamService : IAsyncDisposable
 
             // Keep the caller's FfmpegPath setting (e.g. bare "ffmpeg"); use resolved path only for launch.
             _startInFlight = true;
-            ReportRecorder?.Begin(config.StreamKey, config.AlsoStreamKey, config.ServerUrl, config.AlsoServerUrl);
             LastFailure = null;
             LastProgress = null;
             LastStderrRedacted = string.Empty;
@@ -340,6 +340,7 @@ public sealed class StreamService : IAsyncDisposable
             _rtmpRetryCount = 0;
             _alsoRtmpRetryCount = 0;
             PrepareLanes(config);
+            ReportRecorder?.Begin(config.StreamKey, config.AlsoStreamKey, config.ServerUrl, config.AlsoServerUrl);
             LastEncoderSelectionExplanation = null;
             LastEncoderSelection = null;
             LastHealthWarning = null;
@@ -1326,6 +1327,7 @@ public sealed class StreamService : IAsyncDisposable
         _captureBridge = null;
         if (oldBridge is not null)
         {
+            ReportRecorder?.KeepLatency(oldBridge.Compositor.Telemetry);
             try { await oldBridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         }
 
@@ -2054,6 +2056,7 @@ public sealed class StreamService : IAsyncDisposable
 
     private async Task DrainStdoutAsync(Process process)
     {
+        ReportRecorder?.EncoderStarted();
         var remainder = string.Empty;
         var buffer = new char[1024];
         try

@@ -17,23 +17,36 @@ internal sealed class SessionReportRecorder
     private sealed class Session
     {
         public readonly Stopwatch Clock = Stopwatch.StartNew();
-        public StreamStatus Last = StreamStatus.Starting;
+        public readonly List<double> Latency = [];
+        public StreamStatus Primary;
+        public StreamStatus Also;
         public bool Ran;
         public bool Failed;
+        public bool LaneFailed;
         public int Reconnects;
         public double FpsSum;
         public int FpsCount;
         public long? Drops;
-        public long DropsBeforeReconnect;
+        public long DropsEarlier;
         public long DropsCurrent;
         public long? CaptureDrops;
-        public double? P95;
     }
 
     public void Begin(params string?[] secrets)
     {
         _reports.RememberSecrets(secrets);
         lock (_gate) _session = new Session();
+    }
+
+    /// <summary>A new encoder process starts its drop counter at zero.</summary>
+    public void EncoderStarted()
+    {
+        lock (_gate)
+        {
+            if (_session is not { } s) return;
+            s.DropsEarlier += s.DropsCurrent;
+            s.DropsCurrent = 0;
+        }
     }
 
     public void Observe(FfmpegProgressSnapshot snapshot)
@@ -50,29 +63,42 @@ internal sealed class SessionReportRecorder
             if (snapshot.Raw.TryGetValue("drop_frames", out var raw)
                 && long.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var drops))
             {
-                // FFmpeg restarts its counter on every relaunch.
-                if (drops < s.DropsCurrent) s.DropsBeforeReconnect += s.DropsCurrent;
                 s.DropsCurrent = drops;
-                s.Drops = s.DropsBeforeReconnect + drops;
+                s.Drops = s.DropsEarlier + drops;
             }
+        }
+    }
+
+    /// <summary>The overall status hides one destination's trouble while the other stays live.</summary>
+    public void ObserveLanes(StreamStatus primary, StreamStatus also)
+    {
+        lock (_gate)
+        {
+            if (_session is not { } s) return;
+            if (primary == StreamStatus.Reconnecting && s.Primary != primary) s.Reconnects++;
+            if (also == StreamStatus.Reconnecting && s.Also != also) s.Reconnects++;
+            s.LaneFailed |= primary == StreamStatus.Failed || also == StreamStatus.Failed;
+            s.Primary = primary;
+            s.Also = also;
+        }
+    }
+
+    /// <summary>Keeps latency from a capture bridge that a reconnect replaces.</summary>
+    public void KeepLatency(PipelineTelemetry telemetry)
+    {
+        lock (_gate)
+        {
+            if (_session is { } s) telemetry.CopyPipelineSamplesTo(s.Latency);
         }
     }
 
     public void CaptureFinished(PipelineTelemetry? telemetry, CopyAccounting copies)
     {
-        try
+        lock (_gate)
         {
-            var p95 = telemetry?.PercentilePipelineLatencyMs(0.95);
-            lock (_gate)
-            {
-                if (_session is not { } s) return;
-                s.CaptureDrops = copies.DroppedVideoFrames;
-                s.P95 = p95 > 0 ? p95 : null;
-            }
-        }
-        catch
-        {
-            // Reports must not disturb teardown.
+            if (_session is not { } s) return;
+            s.CaptureDrops = copies.DroppedVideoFrames;
+            telemetry?.CopyPipelineSamplesTo(s.Latency);
         }
     }
 
@@ -88,9 +114,7 @@ internal sealed class SessionReportRecorder
             {
                 if (_session is not { } s) return;
                 if (status == StreamStatus.Running) s.Ran = true;
-                if (status == StreamStatus.Reconnecting && s.Last != status) s.Reconnects++;
                 if (status == StreamStatus.Failed) s.Failed = true;
-                s.Last = status;
 
                 if (status is not (StreamStatus.Stopped or StreamStatus.Failed)) return;
                 if (status == StreamStatus.Failed && captureStillOpen) return;
@@ -100,9 +124,13 @@ internal sealed class SessionReportRecorder
                 var summary = new PerformanceSummary(
                     encoder, s.Failed, s.Clock.Elapsed.TotalSeconds,
                     s.FpsCount > 0 ? s.FpsSum / s.FpsCount : null,
-                    s.Drops, s.CaptureDrops, s.P95, s.Reconnects);
+                    s.Drops, s.CaptureDrops, null, s.Reconnects, s.LaneFailed);
+                var latency = s.Latency;
                 _pendingWrite = _pendingWrite.ContinueWith(
-                    _ => _reports.WritePerformance(summary), TaskScheduler.Default);
+                    _ => _reports.WritePerformance(latency.Count > 0
+                        ? summary with { P95LatencyMs = PipelineTelemetry.P95(latency) }
+                        : summary),
+                    TaskScheduler.Default);
             }
         }
         catch

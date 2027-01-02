@@ -16,7 +16,8 @@ internal sealed record PerformanceSummary(
     long? EncoderDroppedFrames,
     long? CaptureDroppedFrames,
     double? P95LatencyMs,
-    int Reconnects);
+    int Reconnects,
+    bool DestinationFailed = false);
 
 /// <summary>
 /// Writes small crash and performance reports on this PC only. Every field is allowlisted:
@@ -115,7 +116,7 @@ internal sealed class LocalReports
                 }
             }
 
-            return Write("crash", new
+            var report = new
             {
                 schema = "pulsecast.crash.v1",
                 writtenUtc = Now(),
@@ -123,7 +124,14 @@ internal sealed class LocalReports
                 os = Environment.OSVersion.Version.ToString(),
                 source = source.ToString(),
                 exceptions
-            });
+            };
+            // A dedicated thread avoids a starved pool; a stalled disk delays the handler 2 s at most.
+            var write = Task.Factory.StartNew(() =>
+            {
+                try { return Write("crash", report); }
+                catch { return null; }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            return write.Wait(TimeSpan.FromSeconds(2)) ? write.Result : null;
         }
         catch
         {
@@ -141,7 +149,7 @@ internal sealed class LocalReports
                 writtenUtc = Now(),
                 version = _version,
                 encoder = summary.Encoder is { } id && KnownEncoders.Contains(id) ? Clean(id) : "unknown",
-                outcome = summary.Failed ? "failed" : "stopped",
+                outcome = summary.Failed ? "failed" : summary.DestinationFailed ? "partial" : "stopped",
                 durationSeconds = Round(summary.DurationSeconds),
                 averageFps = Round(summary.AverageFps),
                 encoderDroppedFrames = summary.EncoderDroppedFrames,
