@@ -15,6 +15,7 @@ internal sealed class AudioMixPipeline
     private bool _running;
     private object? _holdOwner;
     private bool _restartPending;
+    private HeadphoneMonitorSession? _monitor;
 
     public AudioMixPipeline(CaptureSession session)
     {
@@ -31,6 +32,13 @@ internal sealed class AudioMixPipeline
             _restartPending = false;
             _clock.Restart(now);
             _running = _session.Microphone is not null || _session.Loopback is not null;
+            _monitor?.Stop();
+            _monitor = null;
+            if (_running && _session.MonitorPlaybackEnabled)
+            {
+                _monitor = new HeadphoneMonitorSession(_session.Mixer, _session.Loopback, _session.Privacy);
+                _monitor.Start();
+            }
         }
     }
 
@@ -39,6 +47,8 @@ internal sealed class AudioMixPipeline
         lock (_gate)
         {
             _running = false;
+            _monitor?.Stop();
+            _monitor = null;
             ClearLocked();
         }
     }
@@ -168,6 +178,7 @@ internal sealed class AudioMixPipeline
             var mic = _microphone.Read();
             var desktop = _desktop.Read();
             mixer.ProcessAlignedPair(mic, desktop);
+            _monitor?.Offer(mic, desktop);
             var mixed = AudioFormatConverter.MixS16Stereo(mic, desktop);
             _session.Copies.AddCpuFormatConversion(mixed.Length);
             return mixed;
@@ -175,6 +186,7 @@ internal sealed class AudioMixPipeline
 
         var solo = haveMic ? _microphone.Read() : _desktop.Read();
         mixer.ProcessAlignedSolo(haveMic ? AudioMixerChannelId.Microphone : AudioMixerChannelId.Desktop, solo);
+        _monitor?.Offer(haveMic ? solo : null, haveMic ? null : solo);
         return solo;
     }
 
@@ -202,6 +214,7 @@ internal sealed class AudioMixPipeline
         _microphone.Clear();
         _desktop.Clear();
         _session.MixedAudioQueue.Flush();
+        _monitor?.Clear();
         _session.Mixer.ResetMeters();
     }
 }

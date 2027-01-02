@@ -23,6 +23,8 @@ internal static class AppDataPaths
 
     internal static string DataDirectory => Volatile.Read(ref _dataDirectory);
 
+    internal static void UseDirectoryForTests(string directory) => Volatile.Write(ref _dataDirectory, directory);
+
     internal static string InstalledDataDirectory(string localAppData) =>
         Path.Combine(localAppData, "PulseCast", "data");
 

@@ -234,10 +234,12 @@ internal sealed class SavedLayouts : IDisposable
 
     private bool AnyCameraMissing()
     {
+        // The browser phone is always absent at launch, so it is not reported missing.
+        const string browser = PulseCast.App.Capture.Phone.PhoneCameraFeed.DeviceId;
         var chosen = _cameras.ChosenCameraId;
-        if (chosen is not null && _service.Cameras.FindById(chosen) is null) return true;
+        if (chosen is not null && chosen != browser && _service.Cameras.FindById(chosen) is null) return true;
         var live = _service.Layers.Layers;
-        lock (_gate) return live.Any(l => _missing.ContainsKey(l.Id) && !l.IsBoundToDevice);
+        lock (_gate) return live.Any(l => _missing.TryGetValue(l.Id, out var m) && m.DeviceId != browser && !l.IsBoundToDevice);
     }
 
     /// <summary>Writes now if anything changed. Returns false when the write failed.</summary>
@@ -463,10 +465,18 @@ internal sealed class SavedLayouts : IDisposable
             if (string.IsNullOrWhiteSpace(preferred)) preferred = null;
         }
 
+        // Keep the layer's mode so it survives an unplug and replug.
+        if (preferred is not null && !modes.ContainsKey(preferred)
+            && file.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub && l.DeviceId == preferred)?.Mode is { } layerMode
+            && !string.IsNullOrWhiteSpace(layerMode))
+        {
+            modes[preferred] = layerMode;
+        }
+
         _service.Layouts.ImportState(new LayoutSession.State(file.Layout, preferred, file.CameraOff, modes, placements, hidden));
         foreach (var layer in graph.Layers.Where(l => l.IsBoundToDevice)) _missing.Remove(layer.Id);
-        if (file.CameraOff) file.CameraId = null;
-        _cameras.RestoreCameraChoice(string.IsNullOrWhiteSpace(file.CameraId) ? null : file.CameraId, file.PhoneOff);
+        var chosen = file.CameraOff ? null : string.IsNullOrWhiteSpace(file.CameraId) ? preferred : file.CameraId;
+        _cameras.RestoreCameraChoice(chosen, file.PhoneOff);
         graph.NotifyMutated();
     }
 

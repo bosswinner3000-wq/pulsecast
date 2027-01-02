@@ -11,6 +11,7 @@ public sealed class CameraDeviceHub : IDisposable
     private readonly CameraModeProbeCache? _modeCache;
     private readonly object _gate = new();
     private IReadOnlyList<CameraDeviceInfo> _devices = Array.Empty<CameraDeviceInfo>();
+    private CameraDeviceInfo? _extra;
     private bool _probing;
     private bool _probeAgain;
     private bool _disposed;
@@ -175,7 +176,7 @@ public sealed class CameraDeviceHub : IDisposable
                 return null;
             }
 
-            _devices = _modeCache is null ? snapshot : ApplyCachedModes(snapshot);
+            _devices = WithExtra(_modeCache is null ? snapshot : ApplyCachedModes(snapshot));
             if (listed)
             {
                 _listed = true;
@@ -189,6 +190,27 @@ public sealed class CameraDeviceHub : IDisposable
 
         return listed;
     }
+
+    /// <summary>Lists or removes the browser phone without enumerating hardware again.</summary>
+    internal void SetExtraDevice(CameraDeviceInfo? device)
+    {
+        lock (_gate)
+        {
+            if (_disposed || (_extra is null && device is null))
+            {
+                return;
+            }
+
+            var previous = _extra?.Id;
+            _extra = device;
+            _devices = WithExtra(_devices.Where(d => d.Id != previous).ToArray());
+        }
+
+        Changed?.Invoke();
+    }
+
+    private IReadOnlyList<CameraDeviceInfo> WithExtra(IReadOnlyList<CameraDeviceInfo> devices) =>
+        _extra is null ? devices : devices.Append(_extra).ToArray();
 
     public IEnumerable<CameraDeviceInfo> OfKind(CameraDeviceKind kind) =>
         Devices.Where(d => d.Kind == kind);

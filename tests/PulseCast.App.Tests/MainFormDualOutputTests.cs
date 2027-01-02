@@ -56,6 +56,22 @@ public class MainFormDualOutputTests
                 Assert.NotNull(alsoLane);
                 Assert.True(alsoLane!.Visible);
                 Assert.Contains("Vertical", alsoLane.Text, StringComparison.OrdinalIgnoreCase);
+
+                var alsoUrl = form.Controls.Find("alsoServerUrlTextBox", true).OfType<TextBox>().Single();
+                var alsoKey = form.Controls.Find("alsoStreamKeyTextBox", true).OfType<TextBox>().Single();
+                Assert.True(alsoUrl.Visible);
+
+                alsoBox.SelectedItem = OutputDestination.RecordToThisPc;
+                Application.DoEvents();
+                Assert.False(alsoUrl.Visible);
+                Assert.False(alsoKey.Visible);
+                Assert.True(alsoLane.Visible);
+                Assert.Contains("vertical canvas", honesty.Text, StringComparison.OrdinalIgnoreCase);
+
+                alsoBox.SelectedItem = OutputDestination.YouTube;
+                Application.DoEvents();
+                Assert.True(alsoUrl.Visible);
+                Assert.Contains("pending", honesty.Text, StringComparison.OrdinalIgnoreCase);
             }
             catch (Exception ex)
             {

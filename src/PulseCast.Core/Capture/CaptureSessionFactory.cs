@@ -24,7 +24,7 @@ public static class CaptureSessionFactory
         var mic = new WasapiCaptureSource(ResolveConcrete(micInfo, WasapiEndpointEnumerator.EnumerateMicrophones()));
         var loop = new WasapiCaptureSource(ResolveConcrete(loopInfo, WasapiEndpointEnumerator.EnumerateLoopbackRenderDevices()));
         var video = new WgcCaptureSource(videoItem);
-        return new CaptureSession(video, mic, loop, mixer: mixer);
+        return new CaptureSession(video, mic, loop, mixer: mixer) { MonitorPlaybackEnabled = true };
     }
 
     private static AudioEndpointInfo ResolveConcrete(AudioEndpointInfo resolved, IReadOnlyList<AudioEndpointInfo> list)

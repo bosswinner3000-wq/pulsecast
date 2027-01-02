@@ -15,6 +15,8 @@ using Xunit;
 
 namespace PulseCast.App.Tests;
 
+// Kept out of the parallel tests, whose timing checks are sensitive to extra load.
+[Collection("PulseCastConfigFile")]
 public sealed class UpdateSafetyTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("pc-safety-").FullName;

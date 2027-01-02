@@ -65,6 +65,8 @@ public sealed class CaptureSession : IAsyncDisposable
     public CopyAccounting Copies { get; }
     public CaptureMonotonicClock Clock { get; }
     internal AudioMixPipeline AudioPipeline { get; }
+    /// <summary>Only real capture opens a playback device for monitoring.</summary>
+    internal bool MonitorPlaybackEnabled { get; set; }
     public int Generation => Volatile.Read(ref _generation);
     public bool HasFatalFault => Volatile.Read(ref _fatal) != 0;
 

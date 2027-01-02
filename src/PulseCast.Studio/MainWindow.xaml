@@ -39,8 +39,12 @@
                     <Button x:Name="SettingsButton" Content="Settings" Command="{Binding OpenSettings}" Margin="8,0,0,0" />
                     <Button x:Name="ThemeButton" Content="{Binding ThemeToggleLabel}" Command="{Binding ToggleTheme}" Margin="8,0,0,0" />
                 </StackPanel>
-                <!-- Filler keeps the buttons on the right. -->
-                <Border />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource LiveBrush}" CornerRadius="11" Padding="10,2" Margin="0,0,10,0"
+                            Visibility="{Binding HasBadge, Converter={StaticResource Show}}">
+                        <TextBlock x:Name="LiveBadge" Text="{Binding Badge}" FontWeight="Bold" Foreground="{DynamicResource LiveTextBrush}" />
+                    </Border>
+                </StackPanel>
             </DockPanel>
 
             <Grid Grid.Row="1">
@@ -90,6 +94,11 @@
                         </DockPanel>
                         <ScrollViewer x:Name="SourcesBody" VerticalScrollBarVisibility="Auto"
                                       Visibility="{Binding IsSourcesOpen, Converter={StaticResource Show}}">
+                            <StackPanel>
+                            <TextBlock Text="Your screen" Style="{StaticResource FieldLabel}" />
+                            <TextBlock x:Name="SourceLabel" Text="{Binding SourceLabel}" Style="{StaticResource MutedText}" Margin="0,0,0,6" />
+                            <Button x:Name="PickScreenButton" Content="Choose screen" Command="{Binding PickScreen}" Margin="4,0,4,12"
+                                    AutomationProperties.Name="Choose screen or window" />
                             <StackPanel IsEnabled="{Binding AreFeaturesConnected}">
                                 <TextBlock Text="Layout" Style="{StaticResource FieldLabel}" />
                                 <ComboBox ItemsSource="{Binding Layouts}" SelectedIndex="0" Margin="0,0,0,8" AutomationProperties.Name="Layout" />
@@ -115,6 +124,7 @@
                                     <Button Content="Add" AutomationProperties.Name="Add source" />
                                     <Button Content="Remove" AutomationProperties.Name="Remove source" />
                                 </UniformGrid>
+                            </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                     </DockPanel>
@@ -143,8 +153,21 @@
                                 <TextBlock DockPanel.Dock="Top" Text="What viewers see" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,0,0,4" />
                                 <c:AspectBox>
                                     <Border x:Name="PreviewSurface" CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
-                                        <TextBlock Text="Preview will appear here" Style="{StaticResource MutedText}" FontSize="16"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="8" />
+                                        <Grid>
+                                            <c:PreviewImage x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="What viewers see" />
+                                            <TextBlock x:Name="PreviewMessage" Text="{Binding PreviewMessage}" FontSize="16"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="8">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasFrame, ElementName=Preview}" Value="True">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
                                     </Border>
                                 </c:AspectBox>
                             </DockPanel>
@@ -162,20 +185,45 @@
                             <TextBlock DockPanel.Dock="Left" Text="Where to stream" Style="{StaticResource Heading}" VerticalAlignment="Center"
                                        Visibility="{Binding IsDestinationOpen, Converter={StaticResource Show}}" />
                         </DockPanel>
-                        <ScrollViewer x:Name="DestinationBody" VerticalScrollBarVisibility="Auto"
-                                      Visibility="{Binding IsDestinationOpen, Converter={StaticResource Show}}">
-                            <StackPanel IsEnabled="{Binding AreFeaturesConnected}">
-                                <TextBlock Text="Destination" Style="{StaticResource FieldLabel}" />
-                                <ComboBox ItemsSource="{Binding Destinations}" SelectedIndex="0" Margin="0,0,0,8" AutomationProperties.Name="Destination" />
-                                <TextBlock Text="Stream key" Style="{StaticResource FieldLabel}" />
-                                <PasswordBox Margin="0,0,0,4" AutomationProperties.Name="Stream key" />
-                                <CheckBox Content="Remember my key" />
-                                <TextBlock Text="Video quality" Style="{StaticResource FieldLabel}" Margin="0,8,0,3" />
-                                <ComboBox ItemsSource="{Binding Qualities}" SelectedIndex="0" Margin="0,0,0,6" AutomationProperties.Name="Video quality" />
-                                <CheckBox Content="Save a copy on this PC" />
-                                <Button x:Name="GoLiveButton" Content="Go live" Style="{StaticResource GoLiveButton}" Command="{Binding GoLive}" Margin="0,8,0,0" />
+                        <DockPanel x:Name="DestinationBody" Visibility="{Binding IsDestinationOpen, Converter={StaticResource Show}}">
+                            <StackPanel DockPanel.Dock="Bottom">
+                                <Button x:Name="GoLiveButton" Content="{Binding GoLiveLabel}" Command="{Binding GoLive}" Margin="4,8,4,4">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource GoLiveButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" MaxHeight="54" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
                             </StackPanel>
-                        </ScrollViewer>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel IsEnabled="{Binding IsEditing}" Margin="4">
+                                    <TextBlock Text="Destination" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox x:Name="DestinationBox" ItemsSource="{Binding Destinations}" SelectedItem="{Binding Destination}" Margin="0,0,0,8" AutomationProperties.Name="Destination" />
+                                    <StackPanel Visibility="{Binding IsServerUrlVisible, Converter={StaticResource Show}}">
+                                        <TextBlock Text="Server address" Style="{StaticResource FieldLabel}" />
+                                        <TextBlock x:Name="ServerUrlHintText" Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasServerUrlHint, Converter={StaticResource Show}}" />
+                                        <TextBox x:Name="ServerUrlBox" Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Server address" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding ProtocolNote}" Style="{StaticResource MutedText}" Margin="0,0,0,8" Visibility="{Binding HasProtocolNote, Converter={StaticResource Show}}" />
+                                    <StackPanel x:Name="KeyFields" Visibility="{Binding IsStreaming, Converter={StaticResource Show}}">
+                                        <TextBlock Text="{Binding KeyLabel}" Style="{StaticResource FieldLabel}" />
+                                        <PasswordBox x:Name="KeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding KeyLabel}" PasswordChanged="OnKeyChanged" />
+                                        <CheckBox x:Name="RememberKeyBox" Content="Remember my key" IsChecked="{Binding RememberKey}" HorizontalAlignment="Left" />
+                                    </StackPanel>
+                                    <TextBlock Text="Video quality" Style="{StaticResource FieldLabel}" Margin="0,8,0,3" />
+                                    <ComboBox x:Name="QualityBox" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" Margin="0,0,0,6" AutomationProperties.Name="Video quality" />
+                                    <CheckBox Content="Save a copy on this PC" IsChecked="{Binding SaveCopy}" HorizontalAlignment="Left"
+                                              Visibility="{Binding IsStreaming, Converter={StaticResource Show}}" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
                     </DockPanel>
                 </c:Region>
             </Grid>
@@ -209,8 +257,12 @@
             </c:Region>
 
             <!-- Status -->
-            <TextBlock x:Name="StatusText" Grid.Row="3" Margin="0,8,0,0" MinHeight="24" Padding="0,4,0,0" TextWrapping="Wrap"
-                       Text="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
+            <DockPanel Grid.Row="3" Margin="0,8,0,0" MinHeight="28">
+                <Button x:Name="LowerQualityButton" DockPanel.Dock="Right" Content="Lower video quality" Command="{Binding LowerQuality}" Margin="8,0,4,0"
+                        Visibility="{Binding IsStepDownVisible, Converter={StaticResource Show}}" />
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="58" TextTrimming="CharacterEllipsis"
+                           Text="{Binding Status}" ToolTip="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
         </Grid>
 
         <!-- Settings -->
@@ -230,12 +282,45 @@
                                            Text="PulseCast picks the best settings for you. Turn on Advanced for more options."
                                            Visibility="{Binding IsAdvancedClosed, Converter={StaticResource Show}}" />
                                 <StackPanel x:Name="AdvancedSection" Visibility="{Binding IsAdvancedOpen, Converter={StaticResource Show}}">
-                                    <TextBlock Text="Replay" Style="{StaticResource SubHeading}" />
+                                    <StackPanel IsEnabled="{Binding IsEditing}">
+<TextBlock Text="Video" Style="{StaticResource SubHeading}" />
+<TextBlock Text="Encoder" Style="{StaticResource FieldLabel}" />
+<ComboBox ItemsSource="{Binding Encoders}" SelectedItem="{Binding Encoder}" Margin="0,0,0,8" AutomationProperties.Name="Encoder" />
+<TextBlock Text="Bitrate (kbps)" Style="{StaticResource FieldLabel}" />
+<TextBox Text="{Binding BitrateText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Bitrate (kbps)" />
+<TextBlock Text="Video source" Style="{StaticResource FieldLabel}" />
+<ComboBox ItemsSource="{Binding Inputs}" SelectedItem="{Binding Input}" Margin="0,0,0,8" AutomationProperties.Name="Video source" />
+<TextBlock Text="Recording file" Style="{StaticResource FieldLabel}" />
+<TextBox Text="{Binding RecordingPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Recording file" />
+<TextBlock Text="Sound devices" Style="{StaticResource SubHeading}" />
+<TextBlock Text="Microphone" Style="{StaticResource FieldLabel}" />
+<ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone}" Margin="0,0,0,8" AutomationProperties.Name="Microphone" />
+<TextBlock Text="Computer sound" Style="{StaticResource FieldLabel}" />
+<ComboBox ItemsSource="{Binding Loopbacks}" SelectedItem="{Binding Loopback}" Margin="0,0,0,8" AutomationProperties.Name="Computer sound" />
+<TextBlock Text="Also send to" Style="{StaticResource SubHeading}" />
+<TextBlock Text="Second destination" Style="{StaticResource FieldLabel}" />
+<ComboBox ItemsSource="{Binding AlsoDestinations}" SelectedItem="{Binding AlsoSendTo}" Margin="0,0,0,8" AutomationProperties.Name="Second destination" />
+<StackPanel Visibility="{Binding HasAlso, Converter={StaticResource Show}}">
+<TextBlock Text="{Binding AlsoNote}" Style="{StaticResource MutedText}" Margin="0,0,0,6" />
+<TextBlock Text="Second server address" Style="{StaticResource FieldLabel}" />
+<TextBlock Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasAlsoServerUrlHint, Converter={StaticResource Show}}" />
+<TextBox Text="{Binding AlsoServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Second server address" />
+<TextBlock Text="{Binding AlsoKeyLabel}" Style="{StaticResource FieldLabel}" />
+<PasswordBox x:Name="AlsoKeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding AlsoKeyLabel}" PasswordChanged="OnKeyChanged" />
+<CheckBox Content="Remember my second key" IsChecked="{Binding RememberAlsoKey}" HorizontalAlignment="Left" />
+<TextBlock Text="{Binding LaneStatus}" Style="{StaticResource MutedText}" />
+</StackPanel>
+<TextBlock Text="Connection security" Style="{StaticResource SubHeading}" />
+<CheckBox Content="Check the server's security certificate" IsChecked="{Binding TlsVerify}" HorizontalAlignment="Left" Margin="0,0,0,6" />
+<TextBlock Text="Certificate file (optional)" Style="{StaticResource FieldLabel}" />
+<TextBox Text="{Binding TlsCaFilePath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Certificate file (optional)" />
+</StackPanel>
+<TextBlock Text="Replay" Style="{StaticResource SubHeading}" />
                                     <CheckBox Content="Keep the last moments ready to save" IsChecked="{Binding IsReplayOn}" IsEnabled="{Binding AreFeaturesConnected}" HorizontalAlignment="Left" />
                                     <TextBlock Text="Studio mode" Style="{StaticResource SubHeading}" />
                                     <CheckBox Content="Set up the next look before viewers see it" IsChecked="{Binding IsStudioModeOn}" IsEnabled="{Binding AreFeaturesConnected}" HorizontalAlignment="Left" />
                                     <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SubHeading}" />
-                                    <TextBlock Text="These options are not connected yet." Style="{StaticResource MutedText}" />
+                                    <TextBlock Text="Replay, studio mode, and keyboard shortcuts are not connected yet." Style="{StaticResource MutedText}" />
                                 </StackPanel>
 
                                 <TextBlock Text="About" Style="{StaticResource SubHeading}" />

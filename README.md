@@ -30,7 +30,7 @@ The former GitLab project and older GitHub mirrors are historical; do not treat 
 
 ## Installer
 
-`scripts/Build-Installer.ps1` builds an unsigned Windows installer with Velopack, and the manual `PulseCast Installer` workflow does the same in CI. It bundles .NET but not FFmpeg yet. See `docs/MILESTONE-6.1.md`.
+`scripts/Build-Installer.ps1` builds an unsigned Windows installer with Velopack, and the manual `PulseCast Installer` workflow does the same in CI. It bundles .NET and a custom LGPL FFmpeg build. See `docs/MILESTONE-6.1.md` and `docs/FFMPEG.md`.
 
 ## MVP Goals
 - RTMP/RTMPS streaming
