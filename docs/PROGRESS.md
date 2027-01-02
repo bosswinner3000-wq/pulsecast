@@ -39,6 +39,14 @@ Colin approved local HTTPS on Jan 2, 2027. When no USB or Phone Link camera is l
 
 Desktop Edge on a cloud VM with a simulated camera, after clicking through the real certificate warning: **PASS** for decoding the QR code and pairing from its link, manual pairing, frames reaching the layer, flip, quality, reconnect, privacy blanking, reload, and stop. Automated test results are recorded on the PR. Real iPhone Safari and Android Chrome, Dell check, and frames reaching an encoder: **NOT RUN**. Public reports disagree on whether iOS Safari allows the camera after clicking through a self-signed certificate warning: **NEEDS CONFIRMATION**.
 
+## Recording files and destination fixes
+
+- Recordings never replace an earlier file. The default name gets the date and time (`recording-20270102-030405.mp4`). A custom name is used while free and gets the date and time after that. Each reconnect writes a new file. The saved setting is unchanged, and the main window shows the file in use.
+- "Save a copy" works when the recording path has an apostrophe.
+- RTMP stream keys keep a `?query` suffix. Diagnostics mask both parts.
+- Settings remember that an SRT server used a passphrase, without the passphrase. After a restart, Go live waits until the address with its passphrase is entered again or the user clicks "Send without encryption".
+- Automated tests only. Real UI, Dell, and live servers: **NOT RUN**.
+
 ## Frame processing (PR #30)
 
 `CapturePipeBridge` reads back and composes only the newest screen frame in each output slot. `WgcCaptureSource` holds that frame until the slot and reuses its staging texture and frame buffers. `StreamService` skips the per-frame copy when replay, virtual camera, and studio are off. Privacy off discards the held frame. The held-frame test now changes frames from inside the pump's read, so a slow runner cannot miss the output slot (13 of 13 **PASS** in five local runs). Automated tests: **PASS** in Windows CI on `5bff297`; results for the final head are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
@@ -148,7 +156,7 @@ The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press 
 
 These address three failures from the Dell pass on `bc987a8`.
 
-- While recovering from a dropped stream, a refused connection (FFmpeg exit code -138) is retried. Up to 12 attempts wait 2, 4, 6, 8, then 10 seconds each, 100 seconds in total. A stream that stays up for 60 seconds gets a fresh set. A server that never accepted the first connection still fails at once. No other timeout changed. With Save a copy on, a reconnect keeps the earlier file and continues in a numbered one beside it, which the status line names.
+- While recovering from a dropped stream, a refused connection (FFmpeg exit code -138) is retried. Up to 12 attempts wait 2, 4, 6, 8, then 10 seconds each, 100 seconds in total. A stream that stays up for 60 seconds gets a fresh set. A server that never accepted the first connection still fails at once. No other timeout changed. With Save a copy on, a reconnect keeps the earlier file and continues in a new timestamped one beside it, which the status line names.
 - A reconnecting second destination gets new vertical pipes. If both destinations drop, each keeps retrying on the shared capture bridge.
 - When a graphics encoder cannot open after the pipes connect, that output relaunches once with `h264_mf`, and the window says so. Network and certificate failures do not trigger this.
 - Local run on a Windows Server 2022 VM: 16 of 16 new engine tests **PASS**, with the 10 and 60 second outages simulated by counting the waits. RTMP tests with the bundled FFmpeg: 8 of 8 **PASS**. A real 60 second outage and the Dell retest: **NOT RUN**.

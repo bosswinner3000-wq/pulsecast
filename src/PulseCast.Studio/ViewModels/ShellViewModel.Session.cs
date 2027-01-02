@@ -343,7 +343,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             var parts = new List<string>();
             if (OutputSettingsRules.RecordsLocally(Destination, SaveCopy))
             {
-                parts.Add($"Recording file: {System.IO.Path.GetFileName(RecordingPath)}");
+                parts.Add(RecordingSummary());
             }
 
             if (HasAlso) parts.Add(NeedsAlsoDetails ? $"Also sending a vertical version to {AlsoSendTo}." : "Also recording a vertical version to this PC.");
@@ -440,6 +440,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             new StartSaveOptions(IsAdvancedOpen, _rememberKey, _rememberAlsoKey));
         if (_session.Generation != generation)
         {
+            _settings.RememberSrtEncryption();
             SetHidden(false);
         }
 
@@ -548,7 +549,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             ? PreferencesSession.TrySaveAdvancedVisible(IsAdvancedOpen)
             : StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } invalid
                 ? $"Settings were not saved. {invalid}"
-                : _preferences.SaveSettings(BuildConfig(), IsAdvancedOpen);
+                : SaveOutputSettings();
 
         var showingSaveNotice = _saveNotice is not null && _notice == _saveNotice;
         if (problem is null)
@@ -705,6 +706,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
         else text = WithLanes(text);
         if (_notice is not null) text = $"{PlainMessages.Notice(_notice)} {text}";
         Status = DiagnosticRedactor.Redact(text, StreamKey, AlsoStreamKey);
+        RefreshRecordingSummary();
+        RefreshSrtEncryption();
     }
 
     private string Plain(string text)

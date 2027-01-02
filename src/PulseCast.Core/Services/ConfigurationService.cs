@@ -154,6 +154,8 @@ public static class ConfigurationService
             TlsCaFilePath = string.IsNullOrWhiteSpace(preferences.TlsCaFilePath)
                 ? null
                 : preferences.TlsCaFilePath.Trim(),
+            SrtEncryptionRequired = SrtEncryption.Remember(preferences.ServerUrl, preferences.SrtEncryptionRequired),
+            AlsoSrtEncryptionRequired = SrtEncryption.Remember(preferences.AlsoServerUrl, preferences.AlsoSrtEncryptionRequired),
             ReplayBufferEnabled = preferences.ReplayBufferEnabled,
             ReplayBufferSeconds = ReplayBuffer.ClampSeconds(
                 preferences.ReplayBufferSeconds <= 0 ? ReplayBuffer.DefaultSeconds : preferences.ReplayBufferSeconds),

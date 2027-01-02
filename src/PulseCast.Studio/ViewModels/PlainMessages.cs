@@ -27,6 +27,11 @@ internal static class PlainMessages
 
     public static string Describe(string text)
     {
+        if (text == AlsoPrefix + SrtEncryption.RequiredMessage)
+        {
+            return "Second destination: This server used encryption before. In Settings under Advanced, paste the full server address again, including its ?passphrase= part, or choose Send without encryption.";
+        }
+
         if (text.StartsWith(AlsoPrefix, StringComparison.Ordinal))
         {
             var inner = text[AlsoPrefix.Length..];
@@ -84,6 +89,8 @@ internal static class PlainMessages
     {
         switch (text)
         {
+            case SrtEncryption.RequiredMessage or SrtEncryption.SharedMessage or SrtEncryption.SpellingMessage:
+                return text;
             case "Stream Key must not include leading or trailing whitespace.":
                 return "Remove the spaces at the start or end of your stream key.";
             case "WHIP token must not include leading or trailing whitespace.":

@@ -99,11 +99,11 @@ public sealed class ReconnectFallbackTests : IDisposable
     public async Task Reconnect_KeepsTheEarlierCopy_AndRecordsToANewFile()
     {
         var first = Path.Combine(_dir, "copy.mp4");
-        string Part(int n) => Path.Combine(_dir, $"copy-{n}.mp4");
-        await using var service = Service((n, _) =>
+        static string Target(List<string> args) => args[^1][(args[^1].LastIndexOf(']') + 1)..];
+        await using var service = Service((n, args) =>
         {
             if (n == 1) File.WriteAllText(first, "before");
-            if (n == 3) File.WriteAllText(Part(2), "between");
+            if (n == 3) File.WriteAllText(Target(args).Replace(@"\'", "'"), "between");
             return n switch { 1 or 3 => "exit -10054", 2 => "exit -138", _ => Idle };
         });
         service.RepublishBackoff = TimeSpan.Zero;
@@ -114,11 +114,42 @@ public sealed class ReconnectFallbackTests : IDisposable
         await service.StartAsync(config);
         await WaitFor(() => _launches.Count == 4 && service.Status == StreamStatus.Running);
 
+        var files = service.RecordingPaths.ToArray();
+        Assert.Equal(3, files.Length);
+        Assert.Equal(first, files[0]);
+        Assert.Matches(@"copy-\d{8}-\d{6}", files[1]);
+        Assert.Matches(@"copy-\d{8}-\d{6}", files[2]);
+        var targets = _launches.Select(l => Target(l.Args)).ToArray();
+        // The refused second attempt wrote nothing, so its name is free to reuse.
+        Assert.NotEqual(targets[0], targets[1]);
         Assert.Equal(
-            new[] { first, Part(2), Part(2), Part(3) }.Select(FfmpegCommandBuilder.NormalizeTeeTarget),
-            _launches.Select(l => l.Args[^1][(l.Args[^1].LastIndexOf(']') + 1)..]));
-        Assert.Equal(Part(3), service.ContinuedRecordingPath);
+            files.Select(FfmpegCommandBuilder.NormalizeTeeTarget),
+            new[] { targets[0], targets[2], targets[3] });
+        Assert.Equal(files[2], service.ContinuedRecordingPath);
         Assert.Equal(first, config.LocalRecordingPath);
+    }
+
+    [Fact(Timeout = 20000)]
+    public async Task FallbackAfterReconnect_NamesTheFileInUse()
+    {
+        await using var service = Service((n, args) =>
+        {
+            if (n == 3) return Idle;
+            var target = args[^1][(args[^1].LastIndexOf(']') + 1)..];
+            File.WriteAllText(target.Replace(@"\'", "'"), "video");
+            return n == 1 ? "exit -10054" : EncoderFailed;
+        });
+        service.RepublishBackoff = TimeSpan.Zero;
+        var config = Gpu(MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows, "h264_mf"));
+        config.RecordLocally = true;
+        config.LocalRecordingPath = Path.Combine(_dir, "copy.mp4");
+
+        await service.StartAsync(config);
+        await WaitFor(() => _launches.Count == 3 && service.Status == StreamStatus.Running);
+
+        Assert.Equal("h264_mf", _launches.Last().Encoder);
+        Assert.Equal(3, service.RecordingPaths.Count);
+        Assert.Equal(service.RecordingPaths[2], service.ContinuedRecordingPath);
     }
 
     [Fact(Timeout = 25000)]
