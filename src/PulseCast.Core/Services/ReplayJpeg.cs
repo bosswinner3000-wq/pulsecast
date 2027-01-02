@@ -1,6 +1,8 @@
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace PulseCast.App.Services;
 
@@ -51,6 +53,7 @@ internal sealed class ReplayJpegEncoder : IDisposable
     private int[] _y0 = [];
     private int[] _y1 = [];
     private int[] _yWeight = [];
+    private uint[] _mixedRow = [];
 
     public ReplayJpegEncoder()
     {
@@ -114,6 +117,7 @@ internal sealed class ReplayJpegEncoder : IDisposable
         _bitmap = new Bitmap(outW, outH, PixelFormat.Format32bppRgb);
         _width = width;
         _height = height;
+        _mixedRow = new uint[width];
         BuildTaps(width, outW, 1, out _x0, out _x1, out _xWeight);
         BuildTaps(height, outH, width, out _y0, out _y1, out _yWeight);
     }
@@ -148,22 +152,44 @@ internal sealed class ReplayJpegEncoder : IDisposable
             return;
         }
 
-        for (var y = 0; y < outH; y++)
+        // Every tap lies inside a _width by _height frame, and the caller checked that length.
+        fixed (uint* pixels = source, mixed = _mixedRow)
+        fixed (int* x0s = _x0, x1s = _x1, xws = _xWeight)
         {
-            var top = source.Slice(_y0[y], _width);
-            var bottom = source.Slice(_y1[y], _width);
-            var wy = (uint)_yWeight[y];
-            var row = (uint*)(start + (long)y * data.Stride);
-            for (var x = 0; x < outW; x++)
+            for (var y = 0; y < outH; y++)
             {
-                var x0 = _x0[x];
-                var x1 = _x1[x];
-                var wx = (uint)_xWeight[x];
-                row[x] = Blend(Blend(top[x0], top[x1], wx), Blend(bottom[x0], bottom[x1], wx), wy);
+                BlendRows(pixels + _y0[y], pixels + _y1[y], mixed, _width, (uint)_yWeight[y]);
+                var row = (uint*)(start + (long)y * data.Stride);
+                for (var x = 0; x < outW; x++)
+                {
+                    row[x] = Blend(mixed[x0s[x]], mixed[x1s[x]], (uint)xws[x]);
+                }
             }
         }
     }
 
+    private static unsafe void BlendRows(uint* a, uint* b, uint* result, int count, uint weight)
+    {
+        var i = 0;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var wb = Vector128.Create((ushort)weight);
+            var wa = Vector128.Create((ushort)(256 - weight));
+            for (; i <= count - 4; i += 4)
+            {
+                var (a0, a1) = Vector128.Widen(Vector128.Load((byte*)(a + i)));
+                var (b0, b1) = Vector128.Widen(Vector128.Load((byte*)(b + i)));
+                Vector128.Narrow((a0 * wa + b0 * wb) >> 8, (a1 * wa + b1 * wb) >> 8).Store((byte*)(result + i));
+            }
+        }
+
+        for (; i < count; i++)
+        {
+            result[i] = Blend(a[i], b[i], weight);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint Blend(uint a, uint b, uint weight)
     {
         var inverse = 256 - weight;
