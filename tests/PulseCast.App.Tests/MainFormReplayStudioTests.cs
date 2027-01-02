@@ -68,6 +68,7 @@ public class MainFormReplayStudioTests
                 Assert.NotNull(form.Controls.Find("hotkeyLayoutSwitchTextBox", true).FirstOrDefault());
                 Assert.NotNull(form.Controls.Find("hotkeySaveReplayTextBox", true).FirstOrDefault());
                 Assert.NotNull(form.Controls.Find("hotkeyTakeTextBox", true).FirstOrDefault());
+                Assert.True(form.Controls.Find("licensesButton", true).OfType<Button>().Single().Visible);
                 Assert.NotNull(form.Controls.Find("saveReplayButton", true).FirstOrDefault());
 
                 var virtualCamBox = form.Controls.Find("virtualCameraCheckBox", true).OfType<CheckBox>().First();

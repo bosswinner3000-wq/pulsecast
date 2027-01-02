@@ -6,7 +6,8 @@ Refuses to run if PulseCast is already installed or has user data.
 param(
     [Parameter(Mandatory)][string]$Setup,
     # Optional folder holding a newer build's releases. When set, the app updates itself to it.
-    [string]$UpdateFeed
+    [string]$UpdateFeed,
+    [switch]$WithoutFfmpeg
 )
 $ErrorActionPreference = 'Stop'
 
@@ -52,6 +53,19 @@ try {
     if (Test-Path $data) { throw 'An installer hook started the app and created user data.' }
     Write-Host 'PASS install'
 
+    if (-not $WithoutFfmpeg) {
+        $bundle = Join-Path $installRoot 'current\ffmpeg'
+        $manifest = Get-Content -Raw (Join-Path $bundle 'ffmpeg-bundle.json') | ConvertFrom-Json
+        foreach ($name in 'ffmpeg.exe', 'ffmpeg.txt', 'FFMPEG-NOTICE.txt') {
+            if (-not $manifest.files.$name) { throw "FFmpeg bundle manifest lacks $name." }
+        }
+        foreach ($file in $manifest.files.PSObject.Properties) {
+            if ((Get-FileHash -LiteralPath (Join-Path $bundle $file.Name) -Algorithm SHA256).Hash -ne $file.Value) { throw "Bundled $($file.Name) does not match its hash." }
+        }
+        if (-not (Test-Path (Join-Path (Split-Path -Parent $Setup) "ffmpeg-$($manifest.version)-sources.tar"))) { throw 'The FFmpeg source archive is missing beside the installer.' }
+        Write-Host 'PASS bundled FFmpeg'
+    }
+
     $app = Start-Process $exe -PassThru
     Wait-Until { Test-Path $data } 'the user data folder'
     Wait-Until { $app.Refresh(); $app.HasExited -or $app.MainWindowHandle -ne 0 } 'the app window'
@@ -69,7 +83,9 @@ try {
         $dummy = 'update-test-dummy-key'
         Set-Content $config '{"FirstRunCompleted":true,"SaveKeyForReuse":true,"BitrateKbps":4321}' -Encoding ascii
         [IO.File]::WriteAllBytes($keyFile, [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($dummy), $null, 'CurrentUser'))
-        $before = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash -join ','
+        $layouts = Join-Path $data 'pulsecast-layouts.json'
+        Set-Content $layouts '{"Version":1,"Layout":"Screen","Layers":[{"Kind":"Text","Text":"update test"}]}' -Encoding ascii
+        $before = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash, (Get-FileHash $layouts).Hash -join ','
         $marker = Join-Path $installRoot 'current\pulsecast.installed'
         $oldVersion = (Get-Content $marker -Raw).Trim()
 
@@ -91,8 +107,8 @@ try {
         if ($app.HasExited) { throw "The updated app exited with $($app.ExitCode)." }
         [void]$app.CloseMainWindow()
         if (-not $app.WaitForExit(60000)) { throw 'The updated app did not close.' }
-        $after = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash -join ','
-        if ($before -ne $after) { throw 'Settings or the saved key changed during the update.' }
+        $after = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash, (Get-FileHash $layouts).Hash -join ','
+        if ($before -ne $after) { throw 'Settings, the saved key, or the saved layout changed during the update.' }
         $plain = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($keyFile), $null, 'CurrentUser'))
         if ($plain -ne $dummy) { throw 'The saved key could not be read after the update.' }
         Write-Host 'PASS settings and saved key survive the update'

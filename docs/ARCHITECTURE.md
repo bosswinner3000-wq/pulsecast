@@ -10,6 +10,7 @@ Hotkeys use the `HotkeyKey` enum, and the WinForms `UiThreadDispatcher` implemen
 `SessionCommandController` owns hotkey and remote commands, replay saving, and studio Take through `ISessionCommandView`.
 `RemoteHost` starts and stops the opt-in local remote listener and sends its calls through an `IUiThreadDispatcher`.
 `CameraLayoutController` owns camera and mode choices, Use my phone, phone rebinding, layout choice, and studio staging.
+`SavedLayouts` restores and autosaves that state in `pulsecast-layouts.json` under `AppDataPaths.DataDirectory`.
 
 Milestone 5.1 wires SRT, WHIP, and Save a copy / Record to this PC in the publisher path.
 WHIP uses https:// endpoints, `-authorization` for an optional Bearer token, and `-bf 0`.
@@ -48,4 +49,4 @@ The pipeline bridge to FFmpeg remains CPU named
 pipes.
 
 Auto selects NVENC, QSV, AMF, then the Windows Media Foundation encoder (`h264_mf`), which also
-encodes replays. See `docs/FFMPEG.md`.
+encodes replays. Installed builds carry a verified FFmpeg in `ffmpeg\` beside the app. See `docs/FFMPEG.md`.
