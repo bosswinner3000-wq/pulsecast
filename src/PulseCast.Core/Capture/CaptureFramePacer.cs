@@ -46,7 +46,7 @@ public sealed class CaptureFramePacer
 
     public int MaxCatchUpFrames { get; }
 
-    /// <summary>Missed slots to fill along with the slot just claimed.</summary>
+    /// <summary>Missed slots to fill before the slot just claimed.</summary>
     public int CatchUpFrames { get; private set; }
 
     /// <summary>Missed slots beyond the cap, given up when the slot was just claimed.</summary>
@@ -79,6 +79,24 @@ public sealed class CaptureFramePacer
         }
 
         return _next - now;
+    }
+
+    /// <summary>
+    /// Moves the claimed slot forward over slots missed while catching up, within what
+    /// is left of the cap, so the next new frame still lands at its real time.
+    /// </summary>
+    internal int ExtendCatchUp(TimeSpan now)
+    {
+        var room = MaxCatchUpFrames - CatchUpFrames;
+        if (!_started || room <= 0 || now < _next)
+        {
+            return 0;
+        }
+
+        var extra = (int)Math.Min(room, (now - _next).Ticks / _period.Ticks + 1);
+        CatchUpFrames += extra;
+        _next += TimeSpan.FromTicks(extra * _period.Ticks);
+        return extra;
     }
 
     public void Reset()

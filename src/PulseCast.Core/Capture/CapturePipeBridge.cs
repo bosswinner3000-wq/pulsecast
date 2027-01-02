@@ -30,6 +30,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private byte[]? _latestPortrait;
     private CaptureFramePacer _pacer;
     private byte[]? _overlayCanvas;
+    private long _videoWritesStarted;
 
     public CapturePipeBridge(
         CaptureSession session,
@@ -78,6 +79,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     public int VideoWidth { get; }
     public int VideoHeight { get; }
     public D3D11FrameCompositor Compositor => _compositor;
+
+    /// <summary>Landscape writes begun. Read under the privacy transition lock for an exact cut.</summary>
+    internal long VideoWritesStarted => Interlocked.Read(ref _videoWritesStarted);
 
     /// <summary>For the unpaced performance harness. Call before <see cref="BeginAccept"/>.</summary>
     internal void DisableCatchUp(double frameRate) => _pacer = new CaptureFramePacer(frameRate, TimeSpan.Zero);
@@ -382,6 +386,32 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 epoch = heldEpoch = _session.Privacy.Epoch;
             }
 
+            if (latest is not null && _pacer.CatchUpFrames > 0)
+            {
+                // Fill missed slots with what was on screen then, so the frame
+                // composed below lands at its real time and stays in sync with audio.
+                var repeats = _pacer.CatchUpFrames;
+                while (repeats > 0 && IsCurrent(epoch))
+                {
+                    for (var i = 0; i < repeats && IsCurrent(epoch); i++)
+                    {
+                        if (!await WriteVideoAsync(pipe, latest, epoch, repeated: true, token).ConfigureAwait(false))
+                        {
+                            return;
+                        }
+                    }
+
+                    repeats = _pacer.ExtendCatchUp(clock.Elapsed);
+                }
+
+                if (!IsCurrent(epoch))
+                {
+                    DropHeldFrames();
+                    continue;
+                }
+            }
+
+            telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
             var fresh = false;
             _session.VideoQueue.PullDeferred();
             if (_session.VideoQueue.TryDequeueNewest(out var frame) && frame is not null)
@@ -456,17 +486,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 break;
             }
 
-            // Repeat the frame just composed to fill missed slots. Composing first keeps
-            // new content from waiting behind a burst when the reader is slow.
-            telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
-            var repeats = _pacer.CatchUpFrames;
-            for (var i = 0; i < repeats && IsCurrent(epoch); i++)
-            {
-                if (!await WriteVideoAsync(pipe, latest!, epoch, repeated: true, token).ConfigureAwait(false))
-                {
-                    return;
-                }
-            }
+
         }
     }
 
@@ -482,7 +502,19 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     {
         try
         {
-            await pipe.WriteAsync(frame, token).ConfigureAwait(false);
+            ValueTask write;
+            lock (_session.Privacy.TransitionLock)
+            {
+                if (!IsCurrent(epoch))
+                {
+                    return true;
+                }
+
+                write = pipe.WriteAsync(frame.AsMemory(), token);
+                Interlocked.Increment(ref _videoWritesStarted);
+            }
+
+            await write.ConfigureAwait(false);
             _session.Copies.AddPipeWrite(frame.Length);
             _session.Copies.AddPublishedVideo();
             // Publish clock (monotonic), not capture timestamp — static/sparse sources
@@ -520,10 +552,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             _compositor.Telemetry.RecordFreshFrame();
         }
 
-        if (IsCurrent(epoch))
-        {
-            await TryWriteVerticalVideoAsync(token).ConfigureAwait(false);
-        }
+        await TryWriteVerticalVideoAsync(epoch, token).ConfigureAwait(false);
 
         return true;
     }
@@ -597,7 +626,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
     }
 
-    private async Task TryWriteVerticalVideoAsync(CancellationToken token)
+    private async Task TryWriteVerticalVideoAsync(long epoch, CancellationToken token)
     {
         var verticalPipe = _verticalVideoPipe;
         var portrait = _latestPortrait;
@@ -608,7 +637,18 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
         try
         {
-            await verticalPipe.WriteAsync(portrait, token).ConfigureAwait(false);
+            ValueTask write;
+            lock (_session.Privacy.TransitionLock)
+            {
+                if (!IsCurrent(epoch))
+                {
+                    return;
+                }
+
+                write = verticalPipe.WriteAsync(portrait.AsMemory(), token);
+            }
+
+            await write.ConfigureAwait(false);
             _session.Copies.AddPipeWrite(portrait.Length);
         }
         catch (OperationCanceledException)

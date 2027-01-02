@@ -72,6 +72,18 @@ public class CaptureFramePacerTests
     }
 
     [Fact]
+    public void ExtendCatchUp_CoversSlotsMissedDuringCatchUp_WithinCap()
+    {
+        var pacer = new CaptureFramePacer(10);
+        pacer.DelayUntilEmit(TimeSpan.Zero);
+        pacer.DelayUntilEmit(TimeSpan.FromMilliseconds(400)); // Three missed, slot 400 claimed.
+        Assert.Equal(0, pacer.ExtendCatchUp(TimeSpan.FromMilliseconds(450)));
+        Assert.Equal(2, pacer.ExtendCatchUp(TimeSpan.FromMilliseconds(610)));
+        Assert.Equal(5, pacer.ExtendCatchUp(TimeSpan.FromSeconds(9)));
+        Assert.Equal(0, pacer.ExtendCatchUp(TimeSpan.FromSeconds(9)));
+    }
+
+    [Fact]
     public void RejectsNonPositiveFrameRate()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new CaptureFramePacer(0));

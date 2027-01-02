@@ -14,7 +14,7 @@ public class EngineTimingTests
     private const int Size = 128;
 
     [Fact]
-    public async Task Stall_IsFilledByRepeatingTheLatestFrame()
+    public async Task Stall_IsFilledWithPreviousFrame_SoNewFrameKeepsItsTime()
     {
         await using var session = new CaptureSession(null, null, null);
         await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 20);
@@ -23,15 +23,16 @@ public class EngineTimingTests
         session.VideoQueue.TryEnqueue(Sample(10));
         Assert.Equal(10, await ReadAsync(client));
 
-        await Task.Delay(400);
+        await Task.Delay(400); // Eight 50 ms slots.
         session.VideoQueue.TryEnqueue(Sample(20));
-        await ReadUntilAsync(client, 20);
-        var clock = Stopwatch.StartNew();
-        while (bridge.Compositor.Telemetry.RepeatedFrames < 3)
+        var repeats = 0;
+        while (await ReadAsync(client) == 10)
         {
-            Assert.True(clock.Elapsed < PipeTestIo.DefaultReadTimeout, "Missed slots were not filled.");
-            Assert.Equal(20, await ReadAsync(client));
+            Assert.True(++repeats < 200);
         }
+
+        Assert.True(repeats >= 6, $"Only {repeats} repeated frames.");
+        Assert.True(bridge.Compositor.Telemetry.RepeatedFrames >= 5);
         Assert.True(bridge.Compositor.Telemetry.FreshFrames >= 1);
     }
 
@@ -48,18 +49,8 @@ public class EngineTimingTests
         await Task.Delay(600);
         Assert.Equal(10, await ReadAsync(client));
         Assert.Equal(10, await ReadAsync(client));
-        session.Privacy.PrivacyOff(session.VideoQueue);
-        session.Privacy.EnableCapture();
-        session.VideoQueue.TryEnqueue(Sample(99));
 
-        var stale = 0;
-        while (await ReadAsync(client) == 10)
-        {
-            stale++;
-        }
-
-        // Only a write already in flight may still arrive.
-        Assert.InRange(stale, 0, 1);
+        await AssertOnlyInFlightFrameSurvivesAsync(session, bridge, client, framesRead: 3);
     }
 
     [Fact]
@@ -75,18 +66,58 @@ public class EngineTimingTests
         session.VideoQueue.TryEnqueue(Sample(10));
         Assert.Equal(10, await ReadAsync(client));
 
-        session.Privacy.PrivacyOff(session.VideoQueue);
+        await AssertOnlyInFlightFrameSurvivesAsync(session, bridge, client, framesRead: 1);
+    }
+
+    [Fact]
+    public async Task PrivacyOff_StartsNoFurtherWrites()
+    {
+        await using var session = new CaptureSession(null, null, null);
+        await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 20);
+        bridge.BeginAccept();
+        using var client = PipeTestIo.Connect(bridge.VideoPipePath);
+        session.VideoQueue.TryEnqueue(Sample(10));
+        Assert.Equal(10, await ReadAsync(client));
+
+        await Task.Delay(300);
+        var started = CutPrivacy(session, bridge);
+        Assert.InRange(started - 1, 0, 1);
+        if (started == 2)
+        {
+            Assert.Equal(10, await ReadAsync(client));
+        }
+
+        session.VideoQueue.TryEnqueue(Sample(11));
+        await Task.Delay(300);
+        Assert.Equal(started, bridge.VideoWritesStarted);
+    }
+
+    private static long CutPrivacy(CaptureSession session, CapturePipeBridge bridge)
+    {
+        lock (session.Privacy.TransitionLock)
+        {
+            session.Privacy.PrivacyOff(session.VideoQueue);
+            return bridge.VideoWritesStarted;
+        }
+    }
+
+    private static async Task AssertOnlyInFlightFrameSurvivesAsync(
+        CaptureSession session, CapturePipeBridge bridge, Stream client, int framesRead)
+    {
+        var inFlight = CutPrivacy(session, bridge) - framesRead;
+        Assert.InRange(inFlight, 0, 1);
         session.Privacy.EnableCapture();
         session.VideoQueue.TryEnqueue(Sample(99));
 
-        // A write that began before the toggle may still arrive on a slow runner.
-        var stale = 0;
-        while (await ReadAsync(client) == 10)
+        if (inFlight == 1)
         {
-            stale++;
+            Assert.Equal(10, await ReadAsync(client));
         }
 
-        Assert.InRange(stale, 0, 1);
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(99, await ReadAsync(client));
+        }
     }
 
     [Fact]

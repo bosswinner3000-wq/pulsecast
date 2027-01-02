@@ -75,16 +75,19 @@ public class FrameProcessingTests
         source.Offer(new FakeFrame(1));
 
         const int slots = 6;
-        for (var i = 0; i < slots; i++)
+        var read = 0;
+        // A stalled runner can fill the first reads with catch-up repeats.
+        while (read < slots || (read < 200 && bridge.Compositor.Telemetry.ComposeSamples < 2))
         {
             await ReadAsync(client);
+            read++;
             for (var j = 0; j < 5; j++)
             {
                 source.Offer(new FakeFrame(2));
             }
         }
 
-        Assert.InRange(bridge.Compositor.Telemetry.ComposeSamples, 2, slots + 1);
+        Assert.InRange(bridge.Compositor.Telemetry.ComposeSamples, 2, read + 1);
     }
 
     [Fact]
