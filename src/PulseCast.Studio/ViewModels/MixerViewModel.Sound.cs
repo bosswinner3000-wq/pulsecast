@@ -30,6 +30,8 @@ public sealed partial class MixerViewModel
         Restore(mixer.Microphone, saved.MicrophoneVolume, saved.MicrophoneMuted);
         Restore(mixer.Desktop, saved.ComputerVolume, saved.ComputerMuted);
         Restore(mixer.Phone, saved.PhoneVolume, saved.PhoneMuted);
+        if (saved.MicrophoneMutedByHotkey || saved.PhoneMutedByHotkey)
+            mixer.HotkeyMuted = (saved.MicrophoneMutedByHotkey, saved.PhoneMutedByHotkey);
         _phone.Refresh();
         Refresh();
     }
@@ -48,7 +50,9 @@ public sealed partial class MixerViewModel
         ComputerVolume = Percent(_mixer.Desktop),
         ComputerMuted = _mixer.Desktop.IsMuted,
         PhoneVolume = Percent(_mixer.Phone),
-        PhoneMuted = _mixer.Phone.IsMuted
+        PhoneMuted = _mixer.Phone.IsMuted,
+        MicrophoneMutedByHotkey = _mixer.HotkeyMuted?.Mic == true,
+        PhoneMutedByHotkey = _mixer.HotkeyMuted?.Phone == true
     });
 
     private static double Percent(AudioMixerChannel channel) => Math.Round(channel.Level * 100.0, 2);

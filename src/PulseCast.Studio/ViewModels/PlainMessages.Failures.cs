@@ -27,7 +27,7 @@ internal static partial class PlainMessages
 
         switch (text)
         {
-            case SafeMode.ReadOnlyNotice or VerticalRecording.StartFailedMessage or VerticalRecording.StalledMessage
+            case SafeMode.ReadOnlyNotice or LocalRecordingPaths.FolderUnavailableMessage or VerticalRecording.StartFailedMessage or VerticalRecording.StalledMessage
                 or EncoderLabels.FallbackUnavailableHelp or "Capture stopped while starting. Try again.":
                 return text;
             case "Capture source is already closed.":

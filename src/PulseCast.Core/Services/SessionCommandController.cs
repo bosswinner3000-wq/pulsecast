@@ -255,6 +255,11 @@ internal sealed partial class SessionCommandController
             if (HideHandler is not null) HideHandler();
             else _view.ShowActivity(_session.TurnPrivacyOff());
         }
+        else
+        {
+            // A restore still waiting to lift the cover must give up.
+            _session.KeepCovered();
+        }
     }
 
     // Remote outcomes use fixed wording so paths and destination details stay on the PC.

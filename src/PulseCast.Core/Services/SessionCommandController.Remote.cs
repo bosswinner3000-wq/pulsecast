@@ -11,8 +11,10 @@ internal sealed partial class SessionCommandController
     private RemoteSessionStatus DescribeForRemote(RemoteSessionStatus status)
     {
         var destination = Destination?.Invoke();
-        var recordOnly = OutputDestination.IsRecordOnly(destination);
         var also = status.AlsoSendToPlain;
+        var recordOnly = VerticalRecording.RecordsOnly(destination, also);
+        // With a recording as the main output, the live service is the second one.
+        var live = OutputDestination.IsRecordOnly(destination) ? also : destination;
         var lanes = _service.Lanes;
         return status with
         {
@@ -25,7 +27,7 @@ internal sealed partial class SessionCommandController
                 }
                 : status.StreamStatusPlain,
             RecordOnly = recordOnly,
-            ServiceName = destination is OutputDestination.Twitch or OutputDestination.YouTube ? destination : null,
+            ServiceName = live is OutputDestination.Twitch or OutputDestination.YouTube ? live : null,
             AlsoSendToPlain = also is null || OutputDestination.All.Contains(also) ? also : "another destination",
             LoadWarningPlain = status.LoadWarningPlain is { } warning ? RemoteWarning(warning) : null,
             Outputs = status.IsStreaming && lanes.Also is { } second

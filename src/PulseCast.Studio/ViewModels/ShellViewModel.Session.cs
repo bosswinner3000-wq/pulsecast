@@ -291,7 +291,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             // Going live with a second output turns the canvas on even when its preview is off.
             if (!HasAlso) _service.Vertical.Enabled = false;
             Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(NeedsAlsoDetails), nameof(AlsoNote),
-                nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary));
+                nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary), nameof(GoLiveLabel));
             ShowNotice(notice);
             RefreshLanes();
         }
@@ -324,6 +324,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     }
 
     private bool IsRecordOnly => OutputDestination.IsRecordOnly(Destination);
+    private bool RecordsOnly => VerticalRecording.RecordsOnly(Destination, AlsoSendTo);
     public bool IsStreaming => !IsRecordOnly;
     public bool IsServerUrlVisible => IsStreaming && (IsAdvancedOpen || OutputSettingsRules.NeedsServerUrl(Destination));
     public string KeyLabel => OutputSettingsRules.IsWhip(Destination) ? "WHIP token (optional)" : "Stream key";
@@ -359,8 +360,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public bool IsEditing => _editing;
     public bool IsRunning => !_editing;
     public string GoLiveLabel => IsRunning
-        ? (IsRecordOnly ? "Stop recording" : "Stop streaming")
-        : (IsRecordOnly ? "Start recording" : "Go live");
+        ? (RecordsOnly ? "Stop recording" : "Stop streaming")
+        : (RecordsOnly ? "Start recording" : "Go live");
 
     public string Badge => _badge;
     public bool HasBadge => _badge.Length > 0;
@@ -678,7 +679,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _statusCore = view.StatusText;
         _badge = view.Status switch
         {
-            StreamStatus.Running => IsRecordOnly ? "REC" : "LIVE",
+            StreamStatus.Running => RecordsOnly ? "REC" : "LIVE",
             StreamStatus.Starting or StreamStatus.Reconnecting => view.BadgeText,
             _ => string.Empty
         };
@@ -720,16 +721,17 @@ public sealed partial class ShellViewModel : IStreamSessionView
 
     private string Plain(string text)
     {
-        var where = Destination is OutputDestination.Twitch or OutputDestination.YouTube ? Destination : "your server";
+        var live = IsRecordOnly ? AlsoSendTo : Destination;
+        var where = live is OutputDestination.Twitch or OutputDestination.YouTube ? live : "your server";
         if (text == "Ready")
         {
-            return IsRecordOnly ? "Ready to record to this PC." : $"Ready to go live on {where}.";
+            return RecordsOnly ? "Ready to record to this PC." : $"Ready to go live on {where}.";
         }
 
         if (text.StartsWith("Running", StringComparison.Ordinal))
         {
             if (_hidden) return "Everything is hidden.";
-            return IsRecordOnly ? "Recording to this PC." : $"You are live on {where}.";
+            return RecordsOnly ? "Recording to this PC." : $"You are live on {where}.";
         }
 
         if (_service.Status == StreamStatus.Failed && !text.StartsWith("Failed", StringComparison.Ordinal)
@@ -747,7 +749,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             "Also send to: Stream Key is required." => "Enter the second stream key in Settings under Advanced.",
             "Failed" => "Something went wrong. Try again.",
             _ when text.StartsWith("Failed: ", StringComparison.Ordinal) => "Could not continue: " + PlainMessages.Describe(text[8..]),
-            "Stopped" => IsRecordOnly ? "Recording ended." : "Stream ended.",
+            "Stopped" => RecordsOnly ? "Recording ended." : "Stream ended.",
             // Match the text only: probing capture support on every status update can stall the UI.
             _ when text.StartsWith("WGC unsupported", StringComparison.Ordinal) => "Screen capture is not available on this PC.",
             _ => PlainMessages.Describe(text)

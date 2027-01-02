@@ -7,7 +7,10 @@ namespace PulseCast.App.Tests;
 [Collection("PulseCastConfigFile")]
 public class SoundPreferencesTests : IDisposable
 {
-    private static readonly SoundPreferences Chosen = new() { MicrophoneId = "usb-mic", MicrophoneVolume = 40, ComputerMuted = true };
+    private static readonly SoundPreferences Chosen = new() {
+        MicrophoneId = "usb-mic", MicrophoneVolume = 40, ComputerMuted = true,
+        MicrophoneMuted = true, PhoneMuted = true, PhoneMutedByHotkey = true
+    };
 
     public SoundPreferencesTests() => Clean();
     public void Dispose() => Clean();

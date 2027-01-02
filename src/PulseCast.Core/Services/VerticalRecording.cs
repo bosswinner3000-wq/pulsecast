@@ -23,6 +23,10 @@ public static class VerticalRecording
     public static bool IsSelected(string? alsoSendTo) =>
         DualOutput.IsEnabled(alsoSendTo) && OutputDestination.IsRecordOnly(alsoSendTo);
 
+    /// <summary>True when no output of the session reaches viewers. Use this for wording.</summary>
+    public static bool RecordsOnly(string? destination, string? alsoSendTo) =>
+        OutputDestination.IsRecordOnly(destination) && !NeedsPublishDetails(alsoSendTo);
+
     /// <summary>True when the second destination needs a server URL and stream key.</summary>
     public static bool NeedsPublishDetails(string? alsoSendTo) =>
         DualOutput.IsEnabled(alsoSendTo) && !IsSelected(alsoSendTo);

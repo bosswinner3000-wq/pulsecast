@@ -159,7 +159,7 @@ public static class StreamConfigValidator
         }
 
         var invalid = Path.GetInvalidPathChars();
-        if (config.LocalRecordingPath.IndexOfAny(invalid) >= 0)
+        if (config.LocalRecordingPath.IndexOfAny(invalid) >= 0 || LocalRecordingPaths.HasInvalidName(config.LocalRecordingPath))
         {
             return "Local recording path contains invalid characters.";
         }

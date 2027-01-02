@@ -6,7 +6,7 @@ namespace PulseCast.App.Capture;
 /// Defaults stay Default microphone / Default desktop audio at the device picker;
 /// this strip adds level, mute, optional monitoring, and filters off until asked.
 /// </summary>
-public sealed class AudioMixer
+public sealed partial class AudioMixer
 {
     private readonly AudioDelayBuffer _microphoneDelay = new();
     private readonly AudioDelayBuffer _desktopDelay = new();

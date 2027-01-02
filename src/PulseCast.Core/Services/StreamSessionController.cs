@@ -234,7 +234,7 @@ internal sealed partial class StreamSessionController
         _privacyStopError = null;
         _service.ReleasePrivacyCover();
 
-        _recordOnly = config.IsRecordOnly;
+        _recordOnly = VerticalRecording.RecordsOnly(config.Destination, config.AlsoSendTo);
         if (CleanSessionCompleted is not null) WatchForCleanSession();
         StartRequested = true;
         var generation = ++Generation;

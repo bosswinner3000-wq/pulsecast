@@ -6,6 +6,9 @@ internal sealed partial class StreamSessionController
 {
     private int _hides;
 
+    /// <summary>Cancels a pending restore when hiding is asked for again.</summary>
+    internal void KeepCovered() => _hides++;
+
     /// <summary>True when the cover can be lifted for the local preview.</summary>
     public bool CanShowPreviewAgain => !IsBusy && StopInFlight.IsCompleted && _privacyStopError is null;
 

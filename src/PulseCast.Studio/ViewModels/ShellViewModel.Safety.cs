@@ -31,7 +31,7 @@ public sealed partial class ShellViewModel
     public RelayCommand ShowPreviewAgain { get; private set; } = null!;
 
     public string HideLabel => !IsRunning || !StreamSessionController.EndStreamOnPrivacyOff ? HideEverythingLabel
-        : IsRecordOnly ? "Hide and end recording" : "Hide and end stream";
+        : RecordsOnly ? "Hide and end recording" : "Hide and end stream";
 
     public bool CanOfferPreview => _hidden && _editing && !_stopping && _session.CanShowPreviewAgain;
     public bool ShowCollapsedStop => IsRunning && !IsDestinationOpen;
@@ -113,10 +113,10 @@ public sealed partial class ShellViewModel
         if (!AskBeforeClosing || _closeConfirmed || Maintenance.ClosesWithoutAsking || !SessionNeedsAsking) return false;
         if (_askingToClose && Confirmation.IsOpen) return true;
         _askingToClose = true;
-        var what = IsRecordOnly ? "recording" : "streaming";
+        var what = RecordsOnly ? "recording" : "streaming";
         ((IConfirmation)Confirmation).Ask(new ConfirmationRequest(
             $"End {what} and close?",
-            $"Closing PulseCast ends your {(IsRecordOnly ? "recording" : "stream")}.",
+            $"Closing PulseCast ends your {(RecordsOnly ? "recording" : "stream")}.",
             $"Keep {what}",
             $"End {what} and close",
             () =>

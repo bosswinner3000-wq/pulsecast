@@ -323,7 +323,7 @@ public static class RemoteControlPage
                   function paint(status) {
                     if (ended) return;
                     if (asking && (!!status.streaming !== !!last.streaming || !!status.recordOnly !== !!last.recordOnly
-                      || status.service !== last.service || !!status.privacyOff !== !!last.privacyOff)) closeConfirm();
+                      || status.service !== last.service || status.alsoSendTo !== last.alsoSendTo || !!status.privacyOff !== !!last.privacyOff)) closeConfirm();
                     last = status;
                     document.getElementById('statusBox').setAttribute('aria-busy', busy ? 'true' : 'false');
                     document.getElementById('streamStatus').textContent = status.streamStatus || (status.streaming ? 'Streaming' : 'Not streaming');

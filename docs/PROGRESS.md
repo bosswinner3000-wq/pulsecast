@@ -56,6 +56,13 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 
 Automated tests with simulated capture cover these. Real UI and Dell checks: **NOT RUN**.
 
+## UX review fixes
+
+- Recording to this PC with a live second destination is shown as live on the PC and on Remote. Changing the second destination cancels an open Remote confirmation.
+- Invalid characters in a recording path are rejected, and a recording folder that can't be created gets a plain message.
+- A Remote hide cancels a "Show preview again" that is still waiting.
+- PulseCast remembers which microphones the mute shortcut muted, so after a restart one muted by hand stays muted.
+
 ## Frame processing (PR #30)
 
 `CapturePipeBridge` reads back and composes only the newest screen frame in each output slot. `WgcCaptureSource` holds that frame until the slot and reuses its staging texture and frame buffers. `StreamService` skips the per-frame copy when replay, virtual camera, and studio are off. Privacy off discards the held frame. The held-frame test now changes frames from inside the pump's read, so a slow runner cannot miss the output slot (13 of 13 **PASS** in five local runs). Automated tests: **PASS** in Windows CI on `5bff297`; results for the final head are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.

@@ -30,7 +30,7 @@ public sealed partial class ShellViewModel
     public bool HasAlsoPassphraseError => HasAlsoError && _alsoProblem.StartsWith("The passphrase ", StringComparison.Ordinal);
     public bool HasAlsoFieldError => HasAlsoError && !HasAlsoPassphraseError;
 
-    public string SettingsLockedNote => IsRecordOnly
+    public string SettingsLockedNote => RecordsOnly
         ? "Stop recording to change these settings."
         : "Stop streaming to change these settings.";
 
