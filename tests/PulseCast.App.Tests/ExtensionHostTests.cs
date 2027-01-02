@@ -152,7 +152,8 @@ public sealed class ExtensionHostTests : IDisposable
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         var output = Load("o", new FakeOutput());
-        output.During = () => { entered.Set(); release.Wait(TimeSpan.FromSeconds(10)); };
+        var released = false;
+        output.During = () => { entered.Set(); released = release.Wait(TimeSpan.FromSeconds(10)); };
         _host.SetOutputEnabled("o", true);
         _preview.Publish(Frame, 2, 1);
 
@@ -163,6 +164,7 @@ public sealed class ExtensionHostTests : IDisposable
         release.Set();
 
         Assert.Equal(0, await delivery);
+        Assert.True(released);
         Assert.Null(output.Held);
     }
 
