@@ -30,7 +30,10 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        if (!AppDataPaths.Initialize())
+        var reports = new Services.LocalReports(Services.LocalReports.DefaultFolder);
+        reports.InstallProcessHandlers();
+        UI.ReportsLink.InstallUiHandler(reports);
+        if (!Services.AppDataPaths.Initialize())
         {
             MessageBox.Show(
                 "PulseCast couldn't open its settings folder. Close any other copy of PulseCast, check that your disk has free space, and try again. Your saved settings and keys were not changed.",
@@ -40,7 +43,8 @@ internal static class Program
             return 0;
         }
 
-        var form = new MainForm();
+        var recorder = new Services.SessionReportRecorder(reports);
+        var form = new MainForm(new Services.StreamService { ReportRecorder = recorder });
         using var updates = updater is null ? null : new UI.QuietUpdateHost(form, updater);
         updates?.Start();
         // A crash shortly after the window opens still counts as a failed start.
@@ -49,6 +53,7 @@ internal static class Program
         started.Start();
         Application.Run(form);
         SafeMode.MarkStarted();
+        recorder.Flush(TimeSpan.FromSeconds(2));
         updates?.Finish();
         return 0;
     }

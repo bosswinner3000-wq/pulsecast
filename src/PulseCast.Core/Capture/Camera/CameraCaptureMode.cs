@@ -30,22 +30,18 @@ public sealed record CameraCaptureMode(
         }
     }
 
-    public string DisplayLabel
-    {
-        get
+    public string DisplayLabel => $"{SizeLabel} · {FramesPerSecond} fps";
+
+    internal string SizeLabel =>
+        (Width, Height) switch
         {
-            var size = (Width, Height) switch
-            {
-                (3840, 2160) => "4K",
-                (2560, 1440) => "1440p",
-                (1920, 1080) => "1080p",
-                (1280, 720) => "720p",
-                (640, 480) => "480p",
-                _ => $"{Width}×{Height}"
-            };
-            return $"{size} · {FramesPerSecond} fps";
-        }
-    }
+            (3840, 2160) => "4K",
+            (2560, 1440) => "1440p",
+            (1920, 1080) => "1080p",
+            (1280, 720) => "720p",
+            (640, 480) => "480p",
+            _ => $"{Width}×{Height}"
+        };
 
     /// <summary>MJPEG is shown as JPEG in Basic; other subtypes keep their short name.</summary>
     public string BasicFormatLabel
