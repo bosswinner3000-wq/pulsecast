@@ -59,7 +59,10 @@ internal static class StreamKeyStore
     /// Encrypts and writes <paramref name="key"/>. Empty keys delete the saved blob.
     /// Returns false when encryption or the write fails. Never writes plaintext.
     /// </summary>
-    public static bool TrySave(StreamKeySlot slot, string? key, out string error)
+    public static bool TrySave(StreamKeySlot slot, string? key, out string error) => TrySave(slot, key, null, out error);
+
+    /// <summary>Saves the key with the server it belongs to. A failure keeps the earlier pair.</summary>
+    internal static bool TrySave(StreamKeySlot slot, string? key, StreamKeyTarget? target, out string error)
     {
         error = string.Empty;
         if (SafeMode.IsActive)
@@ -102,6 +105,12 @@ internal static class StreamKeyStore
             {
                 error = "Could not encrypt the stream key. It was not saved.";
                 TryDeleteFile(FilePath(slot));
+                return false;
+            }
+
+            if (target is not null && !StreamKeyBinding.TryWrite(slot, StreamKeyBinding.Hash(protectedBytes), target))
+            {
+                error = "Could not save the stream key. It was not saved.";
                 return false;
             }
 
@@ -223,6 +232,7 @@ internal static class StreamKeyStore
 
         var cleared = TryDeleteFile(FilePath(slot));
         var tempCleared = TryDeleteFile(FilePath(slot) + ".tmp");
+        if (cleared) StreamKeyBinding.Delete(slot);
         return cleared && tempCleared;
     }
 
