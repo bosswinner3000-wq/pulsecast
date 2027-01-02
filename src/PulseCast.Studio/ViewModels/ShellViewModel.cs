@@ -15,7 +15,7 @@ public sealed class ShellViewModel : ObservableObject
     private bool _isAdvancedOpen;
     private bool _isStudioModeOn;
     private bool _isReplayOn;
-    private string _status = "This is an early build of the new window. Streaming is not connected yet.";
+    private string _status = "Streaming is not connected yet.";
 
     public ShellViewModel()
     {

@@ -13,7 +13,9 @@ public sealed record PhoneWebAppPageModel(
 /// </summary>
 public static class PhoneWebAppPage
 {
-    public static string RenderHtml(PhoneWebAppPageModel model)
+    public static string RenderHtml(PhoneWebAppPageModel model) => PulseCast.App.Branding.BrandAssets.BrandPage(RenderPage(model));
+
+    private static string RenderPage(PhoneWebAppPageModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
         if (string.IsNullOrWhiteSpace(model.PairingCode))
