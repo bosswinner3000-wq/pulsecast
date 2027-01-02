@@ -1,6 +1,4 @@
 using System.Drawing;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Windows.Forms;
 using PulseCast.App.Capture;
 using PulseCast.App.Capture.Camera;
@@ -15,7 +13,7 @@ using Windows.Graphics.Capture;
 
 namespace PulseCast.App;
 
-public class MainForm : Form, IStreamSessionView
+public class MainForm : Form, IStreamSessionView, ISessionCommandView
 {
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
     private readonly StreamService _streamService;
@@ -64,7 +62,8 @@ public class MainForm : Form, IStreamSessionView
     private Label _studioPreviewLabel = null!;
     private Label _studioProgramLabel = null!;
     private Label _replayStudioHonestyLabel = null!;
-    private HotkeyDispatcher? _hotkeyDispatcher;
+    private readonly SessionCommandController _commands;
+    private readonly RemoteHost _remote;
     private ComboBox _encoderBox = null!;
     private NumericUpDown _bitrateBox = null!;
     private ComboBox _inputKindBox = null!;
@@ -75,13 +74,8 @@ public class MainForm : Form, IStreamSessionView
     private Label _cameraHonestyLabel = null!;
     private Button _useMyPhoneButton = null!;
     private Label _phonePairingLabel = null!;
-    private PhonePairingSession? _phonePairing;
     private Button _pulseCastRemoteButton = null!;
     private Label _remotePairingLabel = null!;
-    private LocalControlSurface? _localControl;
-    private LocalLanControlRouter? _lanRouter;
-    private LocalLanHttpServer? _lanServer;
-    private IUiThreadDispatcher? _remoteDispatcher;
     private ComboBox _platformBox = null!;
     private Label _destinationHonestyLabel = null!;
     private Label _keyLabel = null!;
@@ -130,6 +124,8 @@ public class MainForm : Form, IStreamSessionView
     {
         _streamService = streamService ?? throw new ArgumentNullException(nameof(streamService));
         _session = new StreamSessionController(_streamService, _preferences, this);
+        _commands = new SessionCommandController(_streamService, _session, this);
+        _remote = new RemoteHost(_commands.Surface, () => new UiThreadDispatcher(this));
         Text = "PulseCast";
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(880, 640);
@@ -409,11 +405,10 @@ public class MainForm : Form, IStreamSessionView
         }
     }
 
-    internal bool BlocksUpdate => _session.BlocksUpdate || _replaySaveInFlight;
+    internal bool BlocksUpdate => _session.BlocksUpdate || _commands.ReplaySaveInFlight;
 
     private bool _closeAfterStop;
     private bool _stopInProgress;
-    private bool _replaySaveInFlight;
 
     private async void OnFormClosingStopStream(object? sender, FormClosingEventArgs e)
     {
@@ -456,8 +451,7 @@ public class MainForm : Form, IStreamSessionView
             _streamService.HealthChanged -= OnHealthChanged;
             _streamService.Layouts.Changed -= OnLayoutSessionChanged;
             _streamService.Cameras.Changed -= OnCameraHubChanged;
-            _hotkeyDispatcher?.Dispose();
-            _hotkeyDispatcher = null;
+            _commands.DisableHotkeys();
             StopLanRemote();
             foreach (var font in _fontCache.Values)
             {
@@ -1623,7 +1617,7 @@ public class MainForm : Form, IStreamSessionView
             return;
         }
 
-        _saveReplayButton.Enabled = _replayBufferToggle.Checked && !_replaySaveInFlight;
+        _saveReplayButton.Enabled = _replayBufferToggle.Checked && !_commands.ReplaySaveInFlight;
     }
 
     private void ApplyStudioModeUiState()
@@ -1901,141 +1895,35 @@ public class MainForm : Form, IStreamSessionView
 
     private void OnPulseCastRemoteClicked()
     {
-        if (_lanServer is { IsRunning: true })
-        {
-            StopLanRemote();
-            _remotePairingLabel.Text = PulseCastRemote.CombinedHonesty + " Remote is off.";
-            _activityLabel.Text = "PulseCast Remote stopped.";
-            _pulseCastRemoteButton.Text = "PulseCast Remote";
-            return;
-        }
-
-        EnsureLocalControlSurface();
-        var host = TryGetLanIPv4() ?? "127.0.0.1";
-        _phonePairing = PhonePairingSession.Start(host, port: LocalLanHttpServer.DefaultPort);
-        EnsureLanRouter(_phonePairing);
-        try
-        {
-            _lanServer ??= new LocalLanHttpServer();
-            // Bind all interfaces so a phone on the same Wi-Fi can reach the LAN URL.
-            // Host-header checks still reject unexpected names.
-            _lanServer.Start(_lanRouter!, "0.0.0.0", LocalLanHttpServer.DefaultPort);
-        }
-        catch (Exception ex)
-        {
-            StopLanRemote();
-            _remotePairingLabel.Text =
-                "Could not start the local remote listener. "
-                + DiagnosticRedactor.RedactException(ex, _phonePairing?.PairingCode);
-            _activityLabel.Text = "PulseCast Remote did not start.";
-            return;
-        }
-
-        _pulseCastRemoteButton.Text = "Stop remote";
-        _remotePairingLabel.Text =
-            $"Code {_phonePairing.PairingCode} — open {_phonePairing.RemoteUrl}. "
-            + "Layouts, mute, privacy, replay, Take, and Go live from the phone. "
-            + "Local HTTP on this Wi-Fi; trusted HTTPS soak is deferred. "
-            + PulseCastRemote.CombinedHonesty;
-        _activityLabel.Text =
-            "PulseCast Remote started — same Wi-Fi pairing as Use my phone. Local network only.";
-    }
-
-    private void EnsureLanRouter(PhonePairingSession pairing)
-    {
-        EnsureLocalControlSurface();
-        if (_localControl is null)
-        {
-            return;
-        }
-
-        var layoutLabels = NamedLayoutCatalog.Entries.Select(e => e.DisplayName).ToArray();
-        var hosts = new List<string> { "127.0.0.1", "localhost", pairingHost(pairing) };
-        _remoteDispatcher?.Detach();
-        IUiThreadDispatcher dispatcher = new UiThreadDispatcher(this);
-        _remoteDispatcher = dispatcher;
-        _lanRouter = new LocalLanControlRouter(
-            pairing,
-            _localControl,
-            phonePageHtml: PhoneWebAppPage.RenderHtml(new PhoneWebAppPageModel(
-                pairing.PairingCode,
-                new[] { "720p", "1080p", "Best the phone reports" })),
-            remotePageHtml: RemoteControlPage.RenderHtml(new RemoteControlPageModel(
-                pairing.PairingCode,
-                layoutLabels)),
-            allowedHosts: hosts,
-            dispatch: work => dispatcher.Invoke(work));
-
-        static string pairingHost(PhonePairingSession session)
-        {
-            try
-            {
-                return new Uri(session.RemoteUrl).Host;
-            }
-            catch (UriFormatException)
-            {
-                return "127.0.0.1";
-            }
-        }
+        var view = _remote.Toggle();
+        _pulseCastRemoteButton.Text = view.ButtonText;
+        _remotePairingLabel.Text = view.PairingText;
+        _activityLabel.Text = view.Activity;
     }
 
     private void StopLanRemote()
     {
-        _remoteDispatcher?.Detach();
-        _remoteDispatcher = null;
-        try { _lanServer?.Stop(); } catch { /* ignore */ }
-        _phonePairing?.Revoke();
-        _lanRouter = null;
+        _remote.Stop();
         if (_pulseCastRemoteButton is not null)
         {
-            _pulseCastRemoteButton.Text = "PulseCast Remote";
+            _pulseCastRemoteButton.Text = RemoteHost.StartLabel;
         }
     }
 
     /// <summary>Test hook for the LAN remote router built from the current pairing session.</summary>
-    internal LocalLanControlRouter? LanRouterForTests => _lanRouter;
+    internal LocalLanControlRouter? LanRouterForTests => _remote.Router;
 
     /// <summary>Test hook for the dispatcher that moves remote requests onto the UI thread.</summary>
-    internal UiThreadDispatcher? RemoteDispatcherForTests => (UiThreadDispatcher?)_remoteDispatcher;
+    internal UiThreadDispatcher? RemoteDispatcherForTests => (UiThreadDispatcher?)_remote.Dispatcher;
 
     /// <summary>Test hook to set a plain-words 1.6-style load warning for remote status.</summary>
     internal void SetLoadWarningForTests(string? plain) => _session.LoadWarning.PlainText = plain;
 
     /// <summary>Test hook for the reusable local control surface.</summary>
-    internal ILocalControlSurface? LocalControlForTests => _localControl;
+    internal ILocalControlSurface? LocalControlForTests => _commands.Surface;
 
     /// <summary>Test hook for the opt-in LAN listener. Null until PulseCast Remote is started.</summary>
-    internal LocalLanHttpServer? LanServerForTests => _lanServer;
-
-    private static string? TryGetLanIPv4()
-    {
-        try
-        {
-            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (nic.OperationalStatus != OperationalStatus.Up
-                    || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback)
-                {
-                    continue;
-                }
-
-                foreach (var addr in nic.GetIPProperties().UnicastAddresses)
-                {
-                    if (addr.Address.AddressFamily == AddressFamily.InterNetwork
-                        && !System.Net.IPAddress.IsLoopback(addr.Address))
-                    {
-                        return addr.Address.ToString();
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // Honesty: fall back to loopback for pairing URL in constrained environments.
-        }
-
-        return null;
-    }
+    internal LocalLanHttpServer? LanServerForTests => _remote.Server;
 
     private void SelectCameraDevice(string deviceId)
     {
@@ -2455,7 +2343,7 @@ public class MainForm : Form, IStreamSessionView
             AccessibleName = "Save Replay",
             AccessibleDescription = "Save the current replay buffer as a playable MP4."
         };
-        _saveReplayButton.Click += (_, _) => ExecuteSaveReplay();
+        _saveReplayButton.Click += (_, _) => _ = _commands.SaveReplayAsync();
 
         _studioTakeButton = new Button
         {
@@ -2470,7 +2358,7 @@ public class MainForm : Form, IStreamSessionView
             AccessibleName = "Take",
             AccessibleDescription = "Take the staged studio preview to program with a cut."
         };
-        _studioTakeButton.Click += (_, _) => ExecuteStudioTake();
+        _studioTakeButton.Click += (_, _) => _commands.Take();
 
         // Hierarchy: primary Go live + Stop first; Save a copy stays in the same parent for layout tests.
         buttons.Controls.Add(_startButton);
@@ -2839,233 +2727,90 @@ public class MainForm : Form, IStreamSessionView
         };
     }
 
-    private void SyncReplayAndVirtualCameraServices()
+    private void SyncReplayAndVirtualCameraServices() => _commands.ApplyReplayAndVirtualCamera(
+        _replayBufferToggle.Checked, (int)_replaySecondsBox.Value, _virtualCameraToggle.Checked);
+
+    private void RebuildHotkeyDispatcher() => _commands.ConfigureHotkeys(new StudioHotkeys
     {
-        if (_replayBufferToggle.Checked)
-        {
-            _streamService.Replay.Enable((int)_replaySecondsBox.Value);
-        }
-        else
-        {
-            _streamService.Replay.Disable();
-        }
-
-        if (_virtualCameraToggle.Checked)
-        {
-            _streamService.VirtualCamera.Enable();
-            _ = _streamService.VirtualCamera.TryStart(out _);
-        }
-        else
-        {
-            _streamService.VirtualCamera.Disable();
-        }
-    }
-
-    private void RebuildHotkeyDispatcher()
-    {
-        EnsureLocalControlSurface();
-        var hotkeys = new StudioHotkeys
-        {
-            GoLive = string.IsNullOrWhiteSpace(_hotkeyGoLiveBox.Text) ? "F9" : _hotkeyGoLiveBox.Text.Trim(),
-            Stop = string.IsNullOrWhiteSpace(_hotkeyStopBox.Text) ? "F10" : _hotkeyStopBox.Text.Trim(),
-            Mute = string.IsNullOrWhiteSpace(_hotkeyMuteBox.Text) ? "F8" : _hotkeyMuteBox.Text.Trim(),
-            LayoutSwitch = string.IsNullOrWhiteSpace(_hotkeyLayoutBox.Text) ? "F7" : _hotkeyLayoutBox.Text.Trim(),
-            SaveReplay = string.IsNullOrWhiteSpace(_hotkeySaveReplayBox.Text) ? "F11" : _hotkeySaveReplayBox.Text.Trim(),
-            Take = string.IsNullOrWhiteSpace(_hotkeyTakeBox.Text) ? "F6" : _hotkeyTakeBox.Text.Trim()
-        };
-        _hotkeyDispatcher?.Dispose();
-        if (!StudioHotkeys.TryValidateSet(hotkeys, out _))
-        {
-            _hotkeyDispatcher = null;
-            return;
-        }
-
-        EnsureLocalControlSurface();
-        _hotkeyDispatcher = new HotkeyDispatcher(hotkeys, _localControl!);
-    }
-
-    private void EnsureLocalControlSurface()
-    {
-        _localControl = new LocalControlSurface(
-            goLive: ExecuteGoLiveFromHotkey,
-            stop: ExecuteStopFromHotkey,
-            mixer: _streamService.Mixer,
-            layouts: _streamService.Layouts,
-            status: () => _streamService.Status,
-            loadWarningPlain: CurrentLoadWarningPlain,
-            afterMuteChanged: SyncMixerMuteUiFromControlSurface,
-            afterLayoutChanged: SyncLayoutUiFromControlSurface,
-            saveReplay: ExecuteSaveReplay,
-            take: ExecuteStudioTake,
-            setPrivacyOff: SetPrivacyOffFromRemote,
-            privacyOff: () => _streamService.Studio.IsPrivacyCoverVisible
-                || _streamService.Preview.IsPrivacyCoverVisible,
-            replayEnabled: () => _streamService.Replay.IsEnabled,
-            studioEnabled: () => _streamService.Studio.IsEnabled,
-            virtualCameraEnabled: () => _streamService.VirtualCamera.IsEnabled,
-            alsoSendToPlain: () => _alsoSendToBox?.SelectedItem?.ToString())
-        {
-            BeginCommand = BeginRemoteCommand
-        };
-    }
-
-    // Remote outcomes use fixed wording so paths and destination details stay on the PC.
-    private Task<string?>? BeginRemoteCommand(string action) => action switch
-    {
-        "go-live" => GoLiveFromRemoteAsync(),
-        "stop" => StopFromRemoteAsync(),
-        "save-replay" => SaveReplayFromRemoteAsync(),
-        _ => null
-    };
-
-    private bool IsStreamActive() => _session.IsActive;
-
-    private async Task<string?> GoLiveFromRemoteAsync()
-    {
-        if (_session.StartRequested || IsStreamActive())
-        {
-            return "PulseCast is already starting or streaming.";
-        }
-
-        if (!_startButton.Enabled)
-        {
-            return "PulseCast is not ready to go live. Check the setup on the PC.";
-        }
-
-        var start = StartStreamAsync();
-        var generation = _session.Generation;
-        await start.ConfigureAwait(true);
-        if (generation != _session.Generation)
-        {
-            return "Going live was cancelled on the PC.";
-        }
-
-        return IsStreamActive() ? null : "PulseCast could not go live. Check the PC for details.";
-    }
-
-    private async Task<string?> StopFromRemoteAsync()
-    {
-        if (!_stopButton.Enabled && _session.StopInFlight.IsCompleted)
-        {
-            return null;
-        }
-
-        await (_stopButton.Enabled ? StopStreamAsync() : _session.StopInFlight).ConfigureAwait(true);
-        return IsStreamActive() ? "PulseCast could not stop the stream. Check the PC." : null;
-    }
-
-    private async Task<string?> SaveReplayFromRemoteAsync()
-    {
-        if (_replaySaveInFlight)
-        {
-            return "A replay is already being saved.";
-        }
-
-        if (await SaveReplayAsync().ConfigureAwait(true))
-        {
-            return null;
-        }
-
-        return _streamService.Replay.IsEnabled
-            ? "Could not save the replay. Check the PC for details."
-            : "Replay is off. Turn it on in Advanced on the PC.";
-    }
-
-    private string? CurrentLoadWarningPlain() => _session.CurrentLoadWarning();
-
-    private void SetPrivacyOffFromRemote(bool privacyOff)
-    {
-        void Apply()
-        {
-            if (!privacyOff)
-            {
-                _activityLabel.Text = "Privacy stays off until the next Go live.";
-                return;
-            }
-
-            if (_streamService.Preview.IsPrivacyCoverVisible)
-            {
-                return;
-            }
-
-            _privacyOffButton.PerformClick();
-        }
-
-        if (IsHandleCreated && InvokeRequired)
-        {
-            BeginInvoke(Apply);
-        }
-        else
-        {
-            Apply();
-        }
-    }
+        GoLive = _hotkeyGoLiveBox.Text,
+        Stop = _hotkeyStopBox.Text,
+        Mute = _hotkeyMuteBox.Text,
+        LayoutSwitch = _hotkeyLayoutBox.Text,
+        SaveReplay = _hotkeySaveReplayBox.Text,
+        Take = _hotkeyTakeBox.Text
+    });
 
     private void SyncMixerMuteUiFromControlSurface()
     {
-        void Apply()
+        var micBox = Controls.Find("micMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
+        if (micBox is not null)
         {
-            var micBox = Controls.Find("micMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
-            if (micBox is not null)
-            {
-                micBox.Checked = _streamService.Mixer.Microphone.IsMuted;
-            }
-
-            var desktopBox = Controls.Find("desktopMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
-            if (desktopBox is not null)
-            {
-                desktopBox.Checked = _streamService.Mixer.Desktop.IsMuted;
-            }
+            micBox.Checked = _streamService.Mixer.Microphone.IsMuted;
         }
 
-        if (IsHandleCreated && InvokeRequired)
+        var desktopBox = Controls.Find("desktopMixerMuteCheckBox", true).OfType<CheckBox>().FirstOrDefault();
+        if (desktopBox is not null)
         {
-            BeginInvoke(Apply);
-        }
-        else
-        {
-            Apply();
+            desktopBox.Checked = _streamService.Mixer.Desktop.IsMuted;
         }
     }
 
     private void SyncLayoutUiFromControlSurface()
     {
-        void Apply()
+        var current = _streamService.Layouts.Current;
+        _suppressLayoutUi = true;
+        try
         {
-            var current = _streamService.Layouts.Current;
-            _suppressLayoutUi = true;
-            try
+            for (var i = 0; i < _layoutBox.Items.Count; i++)
             {
-                for (var i = 0; i < _layoutBox.Items.Count; i++)
+                if (_layoutBox.Items[i] is NamedLayoutCatalog.Entry entry && entry.Kind == current)
                 {
-                    if (_layoutBox.Items[i] is NamedLayoutCatalog.Entry entry && entry.Kind == current)
-                    {
-                        _layoutBox.SelectedIndex = i;
-                        break;
-                    }
+                    _layoutBox.SelectedIndex = i;
+                    break;
                 }
             }
-            finally
-            {
-                _suppressLayoutUi = false;
-            }
-
-            _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
+        }
+        finally
+        {
+            _suppressLayoutUi = false;
         }
 
+        _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
+    }
+
+    bool ISessionCommandView.IsClosed => IsDisposed;
+    bool ISessionCommandView.StudioModeOn => _studioModeToggle.Checked;
+    string? ISessionCommandView.AlsoSendTo => _alsoSendToBox?.SelectedItem?.ToString();
+    Task ISessionCommandView.StartStreamAsync() => StartStreamAsync();
+    void ISessionCommandView.ShowStatusText(string text) => _sessionStatus.Text = text;
+    void ISessionCommandView.ShowActivity(string text) => _activityLabel.Text = text;
+    void ISessionCommandView.SyncReplayAndVirtualCamera() => SyncReplayAndVirtualCameraServices();
+    void ISessionCommandView.RefreshSaveReplayState() => ApplySaveReplayButtonState();
+    void ISessionCommandView.RefreshStudio() => RefreshStudioLookLabels();
+    void ISessionCommandView.SyncMute() => SyncMixerMuteUiFromControlSurface();
+    void ISessionCommandView.SyncLayout() => SyncLayoutUiFromControlSurface();
+
+    void ISessionCommandView.RefreshLayoutAndStudio()
+    {
+        RefreshLayoutHonestyLabel();
+        RefreshStudioLookLabels();
+    }
+
+    void ISessionCommandView.RunOnUiThread(Action action)
+    {
         if (IsHandleCreated && InvokeRequired)
         {
-            BeginInvoke(Apply);
+            BeginInvoke(action);
         }
         else
         {
-            Apply();
+            action();
         }
     }
 
     /// <summary>Test hook for Advanced hotkey dispatch without synthesizing Win32 key messages.</summary>
     internal bool ProcessHotkeyForTests(Keys key, Keys modifiers) =>
-        _hotkeyDispatcher?.TryHandle((HotkeyKey)key, (HotkeyKey)modifiers) ?? false;
+        _commands.TryHandleHotkey((HotkeyKey)key, (HotkeyKey)modifiers);
 
     /// <summary>Test hook for the form ProcessCmdKey path, including typing-target suppression.</summary>
     internal bool ProcessCmdKeyForTests(Keys keyData)
@@ -3083,7 +2828,7 @@ public class MainForm : Form, IStreamSessionView
 
         var key = keyData & Keys.KeyCode;
         var modifiers = keyData & (Keys.Control | Keys.Shift | Keys.Alt);
-        if (_hotkeyDispatcher is not null && _hotkeyDispatcher.TryHandle((HotkeyKey)key, (HotkeyKey)modifiers))
+        if (_commands.TryHandleHotkey((HotkeyKey)key, (HotkeyKey)modifiers))
         {
             return true;
         }
@@ -3091,142 +2836,8 @@ public class MainForm : Form, IStreamSessionView
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private void ExecuteGoLiveFromHotkey()
-    {
-        if (_startButton.Enabled && !_session.StartRequested)
-        {
-            _ = StartStreamAsync();
-        }
-    }
-
-    private void ExecuteStopFromHotkey()
-    {
-        if (_stopButton.Enabled)
-        {
-            _ = StopStreamAsync();
-        }
-    }
-
-    private void ExecuteMuteToggleFromHotkey()
-    {
-        EnsureLocalControlSurface();
-        _localControl!.ToggleMute();
-    }
-
-    private void ExecuteLayoutSwitchFromHotkey()
-    {
-        EnsureLocalControlSurface();
-        _localControl!.SwitchLayout();
-    }
-
-    private void ExecuteSaveReplay() => _ = SaveReplayAsync();
-
-    private async Task<bool> SaveReplayAsync()
-    {
-        if (_replaySaveInFlight)
-        {
-            return false;
-        }
-
-        SyncReplayAndVirtualCameraServices();
-        _replaySaveInFlight = true;
-        ApplySaveReplayButtonState();
-        _sessionStatus.Text = "Saving replay…";
-        try
-        {
-            var result = await Task.Run(() =>
-            {
-                var ok = _streamService.Replay.TrySaveReplay(out var savedPath, out var saveError);
-                return (ok, savedPath, saveError);
-            }).ConfigureAwait(true);
-
-            if (IsDisposed)
-            {
-                return result.ok;
-            }
-
-            if (result.ok)
-            {
-                _activityLabel.Text = "Saved replay: " + result.savedPath;
-                _sessionStatus.Text = "Saved replay: " + result.savedPath;
-                return true;
-            }
-
-            var message = string.IsNullOrWhiteSpace(result.saveError) ? "Could not save replay." : result.saveError;
-            _activityLabel.Text = message;
-            _sessionStatus.Text = message;
-            return false;
-        }
-        catch (Exception)
-        {
-            if (!IsDisposed)
-            {
-                _activityLabel.Text = "Could not save replay.";
-                _sessionStatus.Text = "Could not save replay.";
-            }
-
-            return false;
-        }
-        finally
-        {
-            _replaySaveInFlight = false;
-            if (!IsDisposed)
-            {
-                ApplySaveReplayButtonState();
-            }
-        }
-    }
-
     /// <summary>Test hook for live/busy editing state without starting FFmpeg.</summary>
     internal void SetEditingEnabledForTests(bool enabled) => SetEditingEnabled(enabled);
-
-    private void ExecuteStudioTake()
-    {
-        if (!_studioModeToggle.Checked)
-        {
-            _sessionStatus.Text = "Studio mode is off — turn it on in Advanced before Take.";
-            return;
-        }
-
-        if (!_streamService.Studio.Take(out var applied))
-        {
-            _sessionStatus.Text = "Nothing is staged in Studio Preview to take.";
-            RefreshStudioLookLabels();
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(applied) && applied.StartsWith("layout:", StringComparison.Ordinal))
-        {
-            var look = applied["layout:".Length..];
-            for (var i = 0; i < _layoutBox.Items.Count; i++)
-            {
-                if (_layoutBox.Items[i] is NamedLayoutCatalog.Entry entry
-                    && string.Equals(entry.DisplayName, look, StringComparison.OrdinalIgnoreCase))
-                {
-                    _streamService.Layouts.Apply(entry.Kind);
-                    break;
-                }
-            }
-        }
-
-        RefreshLayoutHonestyLabel();
-        RefreshStudioLookLabels();
-        _activityLabel.Text = "Took studio preview to program.";
-    }
-
-    private sealed class MainFormSessionCommands : ISessionCommands
-    {
-        private readonly MainForm _form;
-
-        public MainFormSessionCommands(MainForm form) => _form = form;
-
-        public void GoLive() => _form.ExecuteGoLiveFromHotkey();
-        public void Stop() => _form.ExecuteStopFromHotkey();
-        public void ToggleMute() => _form.ExecuteMuteToggleFromHotkey();
-        public void SwitchLayout() => _form.ExecuteLayoutSwitchFromHotkey();
-        public void SaveReplay() => _form.ExecuteSaveReplay();
-        public void Take() => _form.ExecuteStudioTake();
-    }
 
     private void RefreshValidation()
     {
