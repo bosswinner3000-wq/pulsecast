@@ -95,6 +95,7 @@ public class ThirdPartyLicensesTests : IDisposable
                 using var form = new LicensesForm(catalog, lightTheme: false);
                 var list = (ListBox)form.Controls.Find("licensesListBox", true).Single();
                 var text = (TextBox)form.Controls.Find("licenseTextBox", true).Single();
+                Assert.Single(form.Controls.Find("licensesLogo", true));
                 Assert.Equal(catalog.Notices.Count, list.Items.Count);
                 Assert.StartsWith(catalog.Notices[0].Title, text.Text);
                 Assert.True(text.TextLength > 40000);

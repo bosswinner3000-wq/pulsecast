@@ -1,7 +1,7 @@
 name: PulseCast FFmpeg Build
 
 # Builds PulseCast's LGPL FFmpeg and its source archive in one job.
-# Nothing is uploaded or published: storage for these files still needs Colin's approval.
+# Nothing is uploaded or published. Storing a new build needs Colin's approval.
 on:
   workflow_dispatch:
   push:
@@ -24,7 +24,7 @@ on:
       - src/PulseCast.Core/Licenses/**
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -71,15 +71,3 @@ jobs:
             -f tee '[f=flv:onfail=abort]out.flv|[f=mp4:movflags=+faststart:onfail=abort]out.mp4'
           test -s out.flv && test -s out.mp4
           ls -l out bin/ffmpeg.exe
-
-      # One-off publish approved by Colin. Removed once the hashes are pinned.
-      - name: Publish the approved prerelease
-        if: github.event_name == 'push' && github.ref == 'refs/heads/cursor/custom-lgpl-ffmpeg-a091'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd "$RUNNER_TEMP/out"
-          gh release create ffmpeg-9.0.2-pulsecast1 --repo "$GITHUB_REPOSITORY" --target main --prerelease --latest=false \
-            --title "FFmpeg 9.0.2-pulsecast1" \
-            --notes "FFmpeg build used by the PulseCast installer, with its complete source archive and build script. This is not a PulseCast app release. $(cat SHA256SUMS.txt)" \
-            ffmpeg-9.0.2-pulsecast1-sources.tar ffmpeg-9.0.2-pulsecast1-win64.zip

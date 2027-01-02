@@ -50,7 +50,7 @@ Status: implemented in `QuietUpdater` (policy) and `VelopackUpdateSource` (GitHu
 - Done when an automated test updates version N to N+1 and settings and a dummy saved key survive.
 
 ### 4. Bundled FFmpeg
-Status: `h264_mf` has replaced `libx264` (see `docs/FFMPEG.md`). The custom build, bundling, and licenses view are implemented. Bundling waits for an approved storage location.
+Status: `h264_mf` has replaced `libx264` (see `docs/FFMPEG.md`). The custom build, bundling, and licenses view are implemented.
 - Build a minimal LGPL FFmpeg in CI with only the libraries the app needs, and archive every pinned input in the same job.
 - Attach source archives to each release, include per-dependency notices, and add an in-app licenses view.
 - Bundle that build in the installer. The app itself still never downloads FFmpeg.

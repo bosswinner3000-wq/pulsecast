@@ -18,9 +18,10 @@ public sealed class LicensesForm : Form
         ShowInTaskbar = false;
         Font = new Font(AppTheme.FontFamily, 9F, FontStyle.Regular, GraphicsUnit.Point);
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Padding = new Padding(12) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4, Padding = new Padding(12) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 70F));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -62,11 +63,20 @@ public sealed class LicensesForm : Form
             list.SelectedIndex = 0;
         }
 
-        layout.Controls.Add(summary, 0, 0);
+        var header = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
+        header.Controls.Add(new BrandLogoBox(32) { Name = "licensesLogo", Anchor = AnchorStyles.Left });
+        header.Controls.Add(new Label
+        {
+            Text = "PulseCast " + ThirdPartyLicenses.Title.ToLowerInvariant(), AutoSize = true, Anchor = AnchorStyles.Left,
+            Font = new Font(AppTheme.FontFamily, 11F, FontStyle.Bold, GraphicsUnit.Point), Tag = "accent"
+        });
+        layout.Controls.Add(header, 0, 0);
+        layout.SetColumnSpan(header, 2);
+        layout.Controls.Add(summary, 0, 1);
         layout.SetColumnSpan(summary, 2);
-        layout.Controls.Add(list, 0, 1);
-        layout.Controls.Add(text, 1, 1);
-        layout.Controls.Add(close, 1, 2);
+        layout.Controls.Add(list, 0, 2);
+        layout.Controls.Add(text, 1, 2);
+        layout.Controls.Add(close, 1, 3);
         Controls.Add(layout);
         CancelButton = close;
         AppTheme.ApplyForm(this, AppTheme.Current(lightTheme));

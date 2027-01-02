@@ -50,12 +50,12 @@ Next WPF slice: preview.
 
 ## 6.1 phase 4: LGPL FFmpeg and the Windows encoder
 
-Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. A follow-up adds a minimal LGPL FFmpeg build in CI with a matching source archive, installer bundling, and an **Open-source licenses** view. Bundling stays off until a stored build is pinned. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
+Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. A follow-up adds a minimal LGPL FFmpeg build in CI with a matching source archive, installer bundling, and an **Open-source licenses** view. The build and its sources are stored in the `ffmpeg-9.0.2-pulsecast1` prerelease. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
 
 - Windows N and KN editions need the Media Feature Pack for `h264_mf`. Without it there is no fallback encoder and replay saving fails.
 - On busy synthetic content `h264_mf` produced more than a 500 kbps request. Real screen content: **NEEDS CONFIRMATION**.
-- Open for Colin: storage for the custom build and its sources, and patent review.
-- CI results are recorded on PR #43.
+- Open for Colin: patent review.
+- CI results are recorded on PRs #43 and #54.
 - Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
 
 ## Background replay encoding

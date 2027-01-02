@@ -38,7 +38,7 @@ To update an input, change its pin and notice, raise the `build` suffix, and upd
 
 `scripts/Build-Installer.ps1` calls `scripts/Add-BundledFfmpeg.ps1`, which fetches the binary and source archives pinned in `scripts/ffmpeg-release.json`. It checks hashes, confirms every pinned input is in the source archive, checks the license flags and required components, and writes `ffmpeg\` inside the app. It puts `ffmpeg-<build>-sources.tar` beside the installer. **Publish that archive in the same release as the installer.**
 
-The pins are empty until Colin approves a storage location. Until then `Build-Installer.ps1` stops, and the installer workflow tests a build without FFmpeg. That workflow uploads checksums only.
+Both archives are stored in the GitHub prerelease `ffmpeg-9.0.2-pulsecast1`, which the updater ignores. Keep that release available. A new FFmpeg build needs a new prerelease approved by Colin. The installer workflow uploads checksums only. `-WithoutFfmpeg` builds a test installer with no FFmpeg.
 
 The app looks for FFmpeg at the configured path, then in `ffmpeg\`, then beside the app, then on PATH. It checks every bundled file against `ffmpeg-bundle.json` and refuses a damaged bundle. The app never downloads FFmpeg.
 
@@ -50,6 +50,6 @@ The app looks for FFmpeg at the configured path, then in `ffmpeg\`, then beside 
 
 | Decision | Owner | Status |
 | --- | --- | --- |
-| Storage location for the custom FFmpeg build and its sources | Colin | Open |
+| Storage location for the custom FFmpeg build and its sources | Colin | Approved: GitHub prerelease |
 | H.264 patent licensing review | Colin | Open |
 | Review of LGPLv3 choice, notices, and toolchain runtime handling | Colin | Open |
