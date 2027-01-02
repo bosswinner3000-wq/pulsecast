@@ -28,9 +28,9 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore
-        run: dotnet restore src/PulseCast.App/PulseCast.App.csproj
+        run: dotnet restore src/PulseCast.Core/PulseCast.Core.csproj
       - name: Build
-        run: dotnet build src/PulseCast.App/PulseCast.App.csproj -c Release --no-restore
+        run: dotnet build src/PulseCast.Core/PulseCast.Core.csproj -c Release --no-restore
       - name: Test App
         env:
           # CI has no webcam. Simulated enumeration avoids Media Foundation /
@@ -39,12 +39,6 @@ jobs:
         run: dotnet test tests/PulseCast.App.Tests/PulseCast.App.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger "console;verbosity=normal"
       - name: Test AvSkew
         run: dotnet test tests/PulseCast.AvSkew.Tests/PulseCast.AvSkew.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s
-      - name: Publish
-        run: dotnet publish src/PulseCast.App/PulseCast.App.csproj -c Release -r win-x64 --self-contained false -o artifacts/PulseCast
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PulseCast-win-x64
-          path: artifacts/PulseCast
 
   studio:
     # WPF interface. A separate job keeps it out of the build job's time budget.
@@ -61,6 +55,12 @@ jobs:
         run: dotnet build src/PulseCast.Studio/PulseCast.Studio.csproj -c Release -warnaserror
       - name: Test Studio
         run: dotnet test tests/PulseCast.Studio.Tests/PulseCast.Studio.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger "console;verbosity=normal"
+      - name: Publish
+        run: dotnet publish src/PulseCast.Studio/PulseCast.Studio.csproj -c Release -r win-x64 --self-contained false -o artifacts/PulseCast
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PulseCast-win-x64
+          path: artifacts/PulseCast
 
   rtmp:
     # Streams through the bundled FFmpeg to loopback receivers. Uploads nothing.

@@ -1,8 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Windows.Forms;
 using PulseCast.App.Services;
-using PulseCast.App.UI;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -86,35 +84,5 @@ public class ThirdPartyLicensesTests : IDisposable
         Assert.DoesNotContain("upload-artifact", build);
         var installer = File.ReadAllText(Path.Combine(root.FullName, ".github", "workflows", "windows-installer.yml"));
         Assert.Contains("path: artifacts/installer/releases/SHA256SUMS.txt", installer);
-    }
-
-    [Fact]
-    public void LicensesForm_ShowsSelectedNotice()
-    {
-        Exception? fault = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                var catalog = ThirdPartyLicenses.Load(_dir);
-                using var form = new LicensesForm(catalog, lightTheme: false);
-                var list = (ListBox)form.Controls.Find("licensesListBox", true).Single();
-                var text = (TextBox)form.Controls.Find("licenseTextBox", true).Single();
-                Assert.Single(form.Controls.Find("licensesLogo", true));
-                Assert.Equal(catalog.Notices.Count, list.Items.Count);
-                Assert.StartsWith(catalog.Notices[0].Title, text.Text);
-                Assert.True(text.TextLength > 40000);
-                list.SelectedIndex = 1;
-                Assert.StartsWith(catalog.Notices[1].Title, text.Text);
-            }
-            catch (Exception ex)
-            {
-                fault = ex;
-            }
-        }) { IsBackground = true };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
-        Assert.Null(fault);
     }
 }

@@ -1,11 +1,9 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using System.Windows.Forms;
 using PulseCast.App.Capture;
 using PulseCast.App.Services;
 using PulseCast.App.Tests.Fakes;
-using PulseCast.App.UI;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -172,46 +170,5 @@ public sealed class LocalReportsTests : IDisposable
         {
             MockHardwareHarness.DeleteQuietly(stub);
         }
-    }
-}
-
-[Collection("PulseCastConfigFile")]
-public class ReportsLinkTests
-{
-    [Fact]
-    public void Link_LivesInAdvanced_FollowsTheme_AndOpensFolder()
-    {
-        Exception? fault = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                using (var form = new MainForm { SuppressFirstRunGuide = true })
-                {
-                    var panel = form.Controls.Find("settingsAdvancedPanel", true)[0];
-                    var link = (LinkLabel)panel.Controls.Find(ReportsLink.ControlName, true)[0];
-                    Assert.Contains(link.LinkColor, new[] { AppTheme.Current(false).Accent, AppTheme.Current(true).Accent });
-                    Assert.True(link.TabStop);
-                }
-
-                using var layout = new TableLayoutPanel();
-                var opened = 0;
-                ReportsLink.AddTo(layout, () => ++opened > 0);
-                var probe = (LinkLabel)layout.Controls[0];
-                AppTheme.ApplyToControl(probe, AppTheme.Current(true));
-                Assert.Equal(AppTheme.Current(true).Accent, probe.LinkColor);
-                typeof(LinkLabel).GetMethod("OnLinkClicked", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(probe, [new LinkLabelLinkClickedEventArgs(probe.Links[0])]);
-                Assert.Equal(1, opened);
-            }
-            catch (Exception ex)
-            {
-                fault = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "STA reports link test timed out.");
-        Assert.Null(fault);
     }
 }

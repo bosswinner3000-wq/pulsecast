@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-if (-not (Test-Path (Join-Path $root "src\PulseCast.App\PulseCast.App.csproj"))) {
+if (-not (Test-Path (Join-Path $root "src\PulseCast.Studio\PulseCast.Studio.csproj"))) {
     $root = "C:\PulseCast"
 }
 

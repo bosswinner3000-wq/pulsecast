@@ -63,7 +63,7 @@ Read `docs/PROGRESS.md` and `docs/ARCHITECTURE.md` at session start, alongside t
   `. .\scripts\Ensure-DotNet.ps1` to provision into `.work/` if the SDK is missing. Do not change
   `global.json` or `TargetFramework` without asking Colin.
 - There is **no `.sln` file** — build/test the project files directly:
-  `src/PulseCast.App/PulseCast.App.csproj`, `tests/PulseCast.App.Tests/...`, `tests/PulseCast.AvSkew.Tests/...`.
+  `src/PulseCast.Studio/PulseCast.Studio.csproj`, `tests/PulseCast.App.Tests/...`, `tests/PulseCast.Studio.Tests/...`, `tests/PulseCast.AvSkew.Tests/...`.
 - **Always set `PULSECAST_CAMERA_BACKEND=sim` for automated tests.** Real Media Foundation /
   DeviceWatcher enumeration can hang parallel tests and touch physical webcams. Clear the variable
   (`Remove-Item Env:PULSECAST_CAMERA_BACKEND`) before launching the real app for hardware checks.
@@ -121,7 +121,7 @@ These behaviors are already fixed and verified; protect them with tests when tou
 - **Saved keys:** unreadable `pulsecast.json` never overwrites preferences defaults over existing
   encrypted keys; finishing or skipping first-run never deletes saved ciphertext; failed re-save
   keeps previous key. Never regress the two-launch regression tests from PR #20.
-- **UI & accessibility:** keep the **dark teal identity** (`UI/AppTheme.cs`). WCAG AA contrast
+- **UI & accessibility:** keep the **dark teal identity** (`src/PulseCast.Studio/Theme/`). WCAG AA contrast
   (accent text ≥ 4.5:1, control borders ≥ 3:1 in both themes), visible keyboard focus, usable at
   880×640 and short windows, responsive web pages from 360px with `prefers-reduced-motion`.
 - **Three design rules:** simpler than OBS (Auto defaults, one-click Go live, one Advanced toggle);

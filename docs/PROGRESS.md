@@ -111,6 +111,13 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 
 `scripts/Build-Installer.ps1` packages `PulseCast.Studio.exe`. The package ID, data folder, bundled FFmpeg, source archive, and update feed are unchanged, so an installed WinForms copy updates to WPF with its settings, saved keys, and layouts, and can go back. `scripts/Test-Installer.ps1` presses Go back through UI Automation. The licenses list adds Velopack and the .NET runtime notices. On a Windows Server 2022 cloud VM with a local feed, updating from WinForms 0.6.1 to WPF 0.6.2 and back: **PASS**. WPF-to-WPF result: **PASS** (0.6.2 to 0.6.4 and back, with bundled FFmpeg). Real GitHub release and Dell checks: **NOT RUN**.
 
+## WinForms app retired
+
+`src/PulseCast.App` is deleted, so the WPF app in `src/PulseCast.Studio` is the only desktop app. `tests/PulseCast.App.Tests` keeps its name and now tests the engine only, and Core keeps the `PulseCast.App.*` namespaces. UI tests moved to `tests/PulseCast.Studio.Tests/Ported*Tests.cs`, including the saved-key, remote, privacy, camera, and dual-output cases. Tests of WinForms-only helpers and omitted informational text were dropped. The camera picker no longer goes blank after a device refresh.
+
+- Local run on a Windows Server 2022 VM with `PULSECAST_CAMERA_BACKEND=sim`: Studio 132 of 132 **PASS**. Engine 1052 of 1053 pass; the one **FAIL** is the known `ReplayBufferTests` `CON.mp4` case on this OS.
+- Installer tests, real app launch, and Dell checks: **NOT RUN**.
+
 ## RTMP streaming tests in CI
 
 The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press Go live in the WPF window and stream through the capture pipes and the bundled FFmpeg to receivers on 127.0.0.1 with dummy keys. The screen and microphone are simulated. They cover decoded video and audio, reconnect after a dropped connection, rejection of an untrusted RTMPS certificate, and two destinations at once. How to run them: `docs/FFMPEG.md`.

@@ -75,27 +75,6 @@ public class ThemeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Palette_MatchesAppTheme(bool light)
-    {
-        var source = File.ReadAllText(FindRepoFile("src/PulseCast.App/UI/AppTheme.cs"));
-        var block = Regex.Match(source, (light ? "Light" : "Dark") + @" \{ get; \} = new\((.*?)\);", RegexOptions.Singleline).Groups[1].Value;
-        var expected = Regex.Matches(block, @"(\w+): Color\.FromArgb\((\d+), (\d+), (\d+)\)");
-        Assert.Equal(14, expected.Count);
-
-        Sta.Run(() =>
-        {
-            var palette = ThemeManager.LoadPalette(light);
-            foreach (Match m in expected)
-            {
-                byte B(int i) => byte.Parse(m.Groups[i].Value, CultureInfo.InvariantCulture);
-                Assert.Equal(Color.FromRgb(B(2), B(3), B(4)), Get(palette, m.Groups[1].Value));
-            }
-        });
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public void Palette_MeetsAaContrast(bool light) => Sta.Run(() =>
     {
         var p = ThemeManager.LoadPalette(light);
@@ -126,17 +105,6 @@ public class ThemeTests
         static double L(Color c) => 0.2126 * Ch(c.R) + 0.7152 * Ch(c.G) + 0.0722 * Ch(c.B);
         var (x, y) = (L(a), L(b));
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
-    }
-
-    private static string FindRepoFile(string relative)
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            var path = Path.Combine(dir.FullName, relative);
-            if (File.Exists(path)) return path;
-        }
-
-        throw new FileNotFoundException(relative);
     }
 }
 

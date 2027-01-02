@@ -1,6 +1,6 @@
-using System.Windows.Forms;
+using System.Security.Cryptography;
+using System.Text;
 using PulseCast.App.Services;
-using PulseCast.App.UI;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -17,24 +17,21 @@ public class CoreSeparationTests
         Assert.Contains("System.Drawing.Common", references);
         Assert.DoesNotContain(references, name =>
             name.StartsWith("System.Windows.Forms", StringComparison.Ordinal)
-            || name is "PulseCast.App" or "PresentationCore" or "PresentationFramework" or "WindowsBase");
+            || name is "PulseCast.App" or "PulseCast.Studio" or "PresentationCore" or "PresentationFramework" or "WindowsBase");
     }
 
     [Fact]
-    public void HotkeyKey_MatchesEveryWinFormsKeyNameAndValue()
+    public void HotkeyKey_KeepsEverySavedKeyNameAndValue()
     {
-        foreach (var name in Enum.GetNames<Keys>())
-        {
-            Assert.True(Enum.TryParse<HotkeyKey>(name, out var key), name);
-            Assert.Equal((int)Enum.Parse<Keys>(name), (int)key);
-        }
-
-        Assert.Equal(Enum.GetNames<Keys>().Length, Enum.GetNames<HotkeyKey>().Length);
+        // Saved shortcuts use the WinForms key names. This digest was taken from System.Windows.Forms.Keys.
+        var names = Enum.GetNames<HotkeyKey>().Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(194, names.Length);
+        var table = string.Join(',', names.Select(n => $"{n}={(int)Enum.Parse<HotkeyKey>(n)}"));
+        Assert.Equal("1C82AF9A4CA0C94E0AC0DD526844016D83ECBF53D8A97FCAF66764B2719A3DF7",
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(table))));
     }
 
-    // Type check only: creating a Control here would install a WinForms context on a
-    // thread-pool thread. MainFormRemoteHttpTests covers the behavior on an STA thread.
     [Fact]
-    public void WinFormsDispatcher_ImplementsCoreInterface() =>
-        Assert.True(typeof(IUiThreadDispatcher).IsAssignableFrom(typeof(UiThreadDispatcher)));
+    public void BoundedDispatcher_ImplementsCoreInterface() =>
+        Assert.True(typeof(IUiThreadDispatcher).IsAssignableFrom(typeof(BoundedUiDispatcher)));
 }

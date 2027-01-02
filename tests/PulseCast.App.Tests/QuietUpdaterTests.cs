@@ -3,10 +3,8 @@ using System.Drawing;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Windows.Forms;
 using PulseCast.App.Services;
 using PulseCast.App.Tests.Fakes;
-using PulseCast.App.UI;
 using Velopack.Locators;
 using Velopack.Sources;
 using Xunit;
@@ -162,7 +160,7 @@ public sealed class QuietUpdaterTests : IDisposable
                 <?xml version="1.0" encoding="utf-8"?>
                 <package xmlns="http://schemas.microsoft.com/packaging/2010/07/nuspec.xsd"><metadata>
                 <id>PulseCastApp</id><version>1.0.1</version><title>PulseCast</title><authors>PulseCast</authors>
-                <description>PulseCast</description><channel>win</channel><mainExe>PulseCast.App.exe</mainExe><os>win</os><rid>win-x64</rid>
+                <description>PulseCast</description><channel>win</channel><mainExe>PulseCast.Studio.exe</mainExe><os>win</os><rid>win-x64</rid>
                 </metadata></package>
                 """);
             Add("lib/app/pulsecast.installed", "1.0.1");
@@ -182,89 +180,5 @@ public sealed class QuietUpdaterTests : IDisposable
             }
         }));
         return feed;
-    }
-}
-
-[Collection("PulseCastConfigFile")]
-public class QuietUpdateHostTests
-{
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ClosingWindow_AppliesOnlyWhenIdle(bool live)
-    {
-        StreamKeyStore.ResetForTests();
-        File.Delete(ConfigurationService.ConfigFilePath);
-        var service = MockHardwareHarness.CreateIdleService(MockHardwareHarness.CreateStubFfmpeg(out var dir));
-        service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf"]));
-        var source = new QuietUpdaterTests.FakeSource();
-        var updater = new QuietUpdater(source, dir, () => false);
-        await updater.CheckOnceAsync();
-        Exception? fault = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                using var form = new MainForm(service)
-                {
-                    SuppressFirstRunGuide = true,
-                    StartPosition = FormStartPosition.Manual,
-                    Location = new Point(-4000, -4000)
-                };
-                using var host = new QuietUpdateHost(form, updater);
-                form.Show();
-                Application.DoEvents();
-                T Find<T>(string name) where T : Control => (T)form.Controls.Find(name, true)[0];
-                var line = Find<Label>("chromeWorkflowHint");
-                var idle = line.Text;
-                host.Refresh();
-                Assert.Equal(QuietUpdater.ReadyStatus, line.Text);
-
-                if (live)
-                {
-                    Find<ComboBox>("destinationComboBox").SelectedItem = OutputDestination.LocalTest;
-                    Find<TextBox>("serverUrlTextBox").Text = "rtmp://localhost/live";
-                    Find<TextBox>("streamKeyTextBox").Text = "update-dummy";
-                    Find<ComboBox>("inputKindComboBox").SelectedIndex = 0;
-                    Find<Button>("startStreamButton").PerformClick();
-                    Pump(() => service.Status == StreamStatus.Running);
-                    host.Refresh();
-                    Assert.Equal(idle, line.Text);
-                }
-
-                form.Close();
-                Pump(() => form.IsDisposed);
-                Assert.Equal(!live, host.Finish());
-                Assert.Equal(live ? 0 : 1, source.Applied.Count);
-            }
-            catch (Exception ex)
-            {
-                fault = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        try
-        {
-            Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "STA update test timed out.");
-            Assert.Null(fault);
-        }
-        finally
-        {
-            StreamKeyStore.ResetForTests();
-            File.Delete(ConfigurationService.ConfigFilePath);
-            MockHardwareHarness.DeleteQuietly(dir);
-        }
-    }
-
-    private static void Pump(Func<bool> done)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!done())
-        {
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), "Timed out.");
-            Application.DoEvents();
-            Thread.Sleep(10);
-        }
     }
 }

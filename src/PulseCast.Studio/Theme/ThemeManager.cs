@@ -2,7 +2,7 @@ using System.Windows;
 
 namespace PulseCast.Studio.Theme;
 
-/// <summary>Swaps the palette dictionary. Palettes mirror PulseCast.App/UI/AppTheme.cs.</summary>
+/// <summary>Swaps the palette dictionary.</summary>
 public static class ThemeManager
 {
     public static ResourceDictionary LoadPalette(bool light)
