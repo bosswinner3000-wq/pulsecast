@@ -8,11 +8,7 @@ internal sealed partial class OutputSettings
     // choice removes one, so saving another address, whether or not that save works, cannot drop it.
     private HashSet<string>? _srtEncrypted;
 
-    /// <summary>SRT ignores the path, so scheme, host, and port identify the server.</summary>
-    private static string Server(string? url) =>
-        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri)
-            ? $"{uri.Scheme}://{uri.Host}:{uri.Port}"
-            : url?.Trim() ?? string.Empty;
+    private static string Server(string? url) => SrtEncryption.Server(url);
 
     private HashSet<string> EncryptedServers
     {
@@ -41,8 +37,11 @@ internal sealed partial class OutputSettings
     /// <summary>Call when these settings are saved, so this window keeps requiring a passphrase used here.</summary>
     public void RememberSrtEncryption()
     {
-        if (SrtEncryption.HasPassphrase(ServerUrl)) EncryptedServers.Add(Server(ServerUrl));
-        if (SrtEncryption.HasPassphrase(AlsoServerUrl)) EncryptedServers.Add(Server(AlsoServerUrl));
+        // An address left on an output that isn't using SRT does not count.
+        if (SrtEncryption.HasPassphrase(ServerUrl) && OutputDestination.ResolveProtocol(Destination) == OutputProtocol.Srt)
+            EncryptedServers.Add(Server(ServerUrl));
+        if (SrtEncryption.HasPassphrase(AlsoServerUrl) && OutputDestination.ResolveProtocol(AlsoSendTo) == OutputProtocol.Srt)
+            EncryptedServers.Add(Server(AlsoServerUrl));
     }
 
     /// <summary>The user chose to send to this SRT server without encryption.</summary>

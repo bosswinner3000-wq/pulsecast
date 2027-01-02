@@ -89,7 +89,7 @@ internal static class PlainMessages
     {
         switch (text)
         {
-            case SrtEncryption.RequiredMessage or SrtEncryption.SpellingMessage:
+            case SrtEncryption.RequiredMessage or SrtEncryption.SharedMessage or SrtEncryption.SpellingMessage:
                 return text;
             case "Stream Key must not include leading or trailing whitespace.":
                 return "Remove the spaces at the start or end of your stream key.";

@@ -29,7 +29,8 @@ public sealed partial class StreamService
         LocalRecordingPaths.EnsureParentDirectory(config.LocalRecordingPath);
         var launch = CloneConfig(config);
         launch.LocalRecordingPath = LocalRecordingPaths.NewFilePath(config.LocalRecordingPath, DateTime.Now, LastVerticalRecordingPath);
-        if (reconnect && _recordingPaths.Any(p =>
+        // Once a continuation is announced, later relaunches such as encoder fallback keep it current.
+        if ((reconnect || ContinuedRecordingPath is not null) && _recordingPaths.Any(p =>
                 !string.Equals(p, launch.LocalRecordingPath, StringComparison.OrdinalIgnoreCase)
                 && VerticalRecording.HasContent(p)))
         {

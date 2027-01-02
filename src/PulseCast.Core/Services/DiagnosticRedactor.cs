@@ -57,6 +57,12 @@ public static class DiagnosticRedactor
             {
                 if (string.IsNullOrEmpty(secret) || !secret.Contains('?')
                     || secret[..secret.IndexOf('?')].Contains("://", StringComparison.Ordinal)) continue;
+                // A query holding an address would be cut apart by the address mask.
+                foreach (var whole in StreamKeyQuery.WholeForms(secret))
+                {
+                    if (DestinationUriPattern.IsMatch(whole)) result = ReplaceAllOrdinal(result, whole, Mask);
+                }
+
                 // A key part such as "rtmp" must not break an address before it is masked.
                 result = DestinationUriPattern.Replace(result, DestinationMask);
                 foreach (var part in StreamKeyQuery.SecretParts(secret))

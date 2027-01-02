@@ -38,19 +38,29 @@ internal static class StreamKeyQuery
         return builder.ToString();
     }
 
+    /// <summary>The whole key and whole query in the forms they may be printed in, longest first.</summary>
+    public static IEnumerable<string> WholeForms(string key)
+    {
+        if (!TrySplit(key, out var name, out var query)) return [];
+
+        var encoded = Encode(query);
+        return Ordered(
+        [
+            Uri.EscapeDataString(name) + "?" + encoded,
+            Uri.EscapeDataString(name) + "&" + encoded,
+            query,
+            encoded,
+            Uri.UnescapeDataString(query)
+        ]);
+    }
+
     /// <summary>Other forms of a key with a query that must be masked, longest first.</summary>
     public static IEnumerable<string> SecretParts(string key)
     {
         if (!TrySplit(key, out var name, out var query)) return [];
 
-        var encoded = Encode(query);
-        var parts = new List<string>
+        var parts = new List<string>(WholeForms(key))
         {
-            Uri.EscapeDataString(name) + "?" + encoded,
-            Uri.EscapeDataString(name) + "&" + encoded,
-            query,
-            encoded,
-            Uri.UnescapeDataString(query),
             name,
             Uri.EscapeDataString(name)
         };
@@ -63,6 +73,9 @@ internal static class StreamKeyQuery
             parts.Add(Uri.UnescapeDataString(value));
         }
 
-        return parts.Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).OrderByDescending(p => p.Length);
+        return Ordered(parts);
     }
+
+    private static IEnumerable<string> Ordered(IEnumerable<string> parts) =>
+        parts.Where(p => p.Length > 0).Distinct(StringComparer.Ordinal).OrderByDescending(p => p.Length);
 }

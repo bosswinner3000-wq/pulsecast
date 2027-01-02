@@ -129,6 +129,29 @@ public sealed class ReconnectFallbackTests : IDisposable
         Assert.Equal(first, config.LocalRecordingPath);
     }
 
+    [Fact(Timeout = 20000)]
+    public async Task FallbackAfterReconnect_NamesTheFileInUse()
+    {
+        await using var service = Service((n, args) =>
+        {
+            if (n == 3) return Idle;
+            var target = args[^1][(args[^1].LastIndexOf(']') + 1)..];
+            File.WriteAllText(target.Replace(@"\'", "'"), "video");
+            return n == 1 ? "exit -10054" : EncoderFailed;
+        });
+        service.RepublishBackoff = TimeSpan.Zero;
+        var config = Gpu(MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows, "h264_mf"));
+        config.RecordLocally = true;
+        config.LocalRecordingPath = Path.Combine(_dir, "copy.mp4");
+
+        await service.StartAsync(config);
+        await WaitFor(() => _launches.Count == 3 && service.Status == StreamStatus.Running);
+
+        Assert.Equal("h264_mf", _launches.Last().Encoder);
+        Assert.Equal(3, service.RecordingPaths.Count);
+        Assert.Equal(service.RecordingPaths[2], service.ContinuedRecordingPath);
+    }
+
     [Fact(Timeout = 25000)]
     public async Task SecondDestination_ReconnectsOnNewPipes_WhilePrimaryContinues()
     {

@@ -9,6 +9,9 @@ public static class SrtEncryption
     public const string RequiredMessage =
         "This server used encryption before. Paste the full server address again, including its ?passphrase= part, or choose Send without encryption.";
 
+    public const string SharedMessage =
+        "Your other output uses encryption on this same server. Paste the full server address here too, including its ?passphrase= part, or use a different server.";
+
     public const string SpellingMessage =
         "Write the word passphrase in the server address in plain lowercase letters.";
 
@@ -33,14 +36,28 @@ public static class SrtEncryption
     internal static bool Remember(string? serverUrl, bool required) =>
         IsSrt(serverUrl) && (required || HasPassphrase(serverUrl));
 
-    internal static string? Validate(string? serverUrl, bool required) =>
-        required && !HasPassphrase(serverUrl) ? RequiredMessage : null;
+    /// <summary>SRT ignores the path, so scheme, host, and port identify the server.</summary>
+    internal static string Server(string? url) =>
+        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri)
+            ? $"{uri.Scheme}://{uri.Host}:{uri.Port}"
+            : url?.Trim() ?? string.Empty;
+
+    /// <summary>The server's requirement can't be dropped while the other output encrypts to it.</summary>
+    internal static bool EncryptedElsewhere(string? serverUrl, string? otherDestination, string? otherUrl) =>
+        HasPassphrase(otherUrl)
+        && OutputDestination.ResolveProtocol(otherDestination) == OutputProtocol.Srt
+        && string.Equals(Server(serverUrl), Server(otherUrl), StringComparison.OrdinalIgnoreCase);
+
+    internal static string? Validate(string? serverUrl, bool required, string? otherDestination, string? otherUrl) =>
+        !required || HasPassphrase(serverUrl) ? null
+        : EncryptedElsewhere(serverUrl, otherDestination, otherUrl) ? SharedMessage
+        : RequiredMessage;
 
     /// <summary>True when a usable address is held back only by the missing passphrase.</summary>
     internal static bool Blocks(string? destination, string? serverUrl, bool required) =>
         required
         && OutputDestination.ResolveProtocol(destination) == OutputProtocol.Srt
-        && Validate(serverUrl, required) is not null
+        && !HasPassphrase(serverUrl)
         && Validation.StreamConfigValidator.ValidateUrl(serverUrl, OutputProtocol.Srt) is null;
 
     private static bool IsSrt(string? serverUrl) =>
