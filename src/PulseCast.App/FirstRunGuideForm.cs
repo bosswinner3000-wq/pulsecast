@@ -34,7 +34,6 @@ public sealed class FirstRunGuideForm : Form
     public FirstRunGuideForm(bool lightTheme)
     {
         Text = "PulseCast — first run";
-        Icon = BrandLogo.WindowIcon;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
