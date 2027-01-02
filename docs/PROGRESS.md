@@ -47,12 +47,12 @@ The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was foun
 
 ## Milestone 6.1
 
-Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg is not included yet.
+Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. Phase 4 adds FFmpeg (see above).
 
 Phase 3 adds quiet updates from GitHub Releases. They download in the background and apply when the app closes while idle, or on the next launch if it was closed during a session. `scripts/Test-Installer.ps1 -UpdateFeed` passed on a Windows Server 2022 cloud VM (0.6.1 to 0.6.2 from a local feed; settings and a dummy saved key survived). Updating from a real GitHub release: **NOT RUN** (no release is published). Dell check: **NOT RUN**.
 
 ### Exact next step
-- 6.1 phase 5 (local crash and performance reports). Phase 4 (bundled FFmpeg) is handled separately.
+- 6.1 phase 5 (local crash and performance reports). For phase 4, Colin confirms the open FFmpeg decisions in `docs/FFMPEG.md`.
 
 ## Live camera capture (PR #22)
 
