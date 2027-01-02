@@ -107,13 +107,14 @@ The WPF app hides the "Local test (MediaMTX)" destination, the test pattern inpu
 
 ## 6.1 phase 4: LGPL FFmpeg and the Windows encoder
 
-Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. A follow-up adds a minimal LGPL FFmpeg build in CI with a matching source archive, installer bundling, and an **Open-source licenses** view. The build and its sources are stored in the `ffmpeg-9.0.2-pulsecast1` prerelease. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
+Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. A follow-up adds a minimal LGPL FFmpeg build in CI with a matching source archive, installer bundling, and an **Open-source licenses** view. The build and its sources are stored in the `ffmpeg-9.0.2-pulsecast2` prerelease. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
 
 - Windows N and KN editions need the Media Feature Pack for `h264_mf`. Without it there is no fallback encoder, and replay saving works only through a hardware encoder.
 - On busy synthetic content `h264_mf` produced more than a 500 kbps request. Real screen content: **NEEDS CONFIRMATION**.
 - Open for Colin: patent review.
 - CI results are recorded on PRs #43 and #54.
-- Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
+- WHIP failed with `9.0.2-pulsecast1` because FFmpeg's SChannel DTLS backend mishandles STUN packets and skips `use_srtp`. `9.0.2-pulsecast2` moves DTLS to OpenSSL, checks the receiver's certificate fingerprint, and keeps TLS on SChannel. On a Windows Server 2022 VM, WHIP to local MediaMTX, aiortc, and werift receivers, and rejection of a mismatched fingerprint: **PASS**.
+- Real Windows N edition, live network output, and Dell hardware with `9.0.2-pulsecast2`: **NOT RUN**.
 
 ## WPF remote, replay, studio mode, and app upkeep
 
