@@ -204,6 +204,27 @@ public class AdvancedTests
     });
 
     [Fact]
+    public void RemoteLayout_WaitsInStudioMode() => Run(rig =>
+    {
+        rig.Advanced = RemoteRig(FreePort());
+        var vm = rig.OpenReady();
+        vm.Remote.Toggle.Execute(null);
+        vm.IsStudioModeOn = true;
+        var staged = Send(vm, """{"action":"apply-layout","layout":"Camera"}""");
+        Assert.Equal(200, staged.StatusCode);
+        Assert.Contains("\"upNext\":\"Camera\"", staged.BodyText);
+        Assert.Equal(NamedLayoutKind.Screen, rig.Service.Layouts.Current);
+        Assert.Equal(NamedLayoutKind.Camera, vm.UpNext.Staged!.Kind);
+
+        Send(vm, """{"action":"take"}""");
+        Assert.Equal(NamedLayoutKind.Camera, rig.Service.Layouts.Current);
+
+        vm.IsStudioModeOn = false;
+        Send(vm, """{"action":"apply-layout","layout":"Screen"}""");
+        Assert.Equal(NamedLayoutKind.Screen, rig.Service.Layouts.Current);
+    });
+
+    [Fact]
     public void Hotkeys_RunValidateAndPersist() => Run(rig =>
     {
         var vm = rig.OpenReady();

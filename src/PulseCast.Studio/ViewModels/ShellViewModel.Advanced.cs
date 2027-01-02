@@ -61,6 +61,8 @@ public sealed partial class ShellViewModel : ISessionCommandView
             HideHandler = Hide,
             StopHandler = StopAsync,
             NextLayoutHandler = NextLayout,
+            LayoutHandler = StageFromRemote,
+            UpNextName = () => _isStudioModeOn && UpNext.HasNext ? UpNext.Staged!.DisplayName : null,
             // Live frames also fill the studio slot; only a staged layout changes what viewers see.
             CanTake = () => UpNext.HasNext
         };
@@ -132,16 +134,17 @@ public sealed partial class ShellViewModel : ISessionCommandView
         else _layoutChoices.ChooseLayout(entry, studioModeOn: false);
     }
 
+    private bool StageFromRemote(NamedLayoutKind kind)
+    {
+        if (!_isStudioModeOn) return false;
+        ChooseLayout(kind);
+        if (!_hidden) ShowCommandNotice($"Up next: {NamedLayoutCatalog.Get(kind).DisplayName}.");
+        return true;
+    }
+
     private void NextLayout()
     {
         var next = StudioHotkeys.NextLayout((_isStudioModeOn ? UpNext.Staged?.Kind : null) ?? _service.Layouts.Current);
-        if (_isStudioModeOn)
-        {
-            ChooseLayout(next);
-            if (!_hidden) ShowCommandNotice($"Up next: {NamedLayoutCatalog.Get(next).DisplayName}.");
-            return;
-        }
-
         _commands.Surface.ApplyLayout(next);
     }
 

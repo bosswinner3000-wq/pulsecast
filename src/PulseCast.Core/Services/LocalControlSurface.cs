@@ -44,7 +44,8 @@ public sealed record RemoteSessionStatus(
     bool ReplayEnabled = false,
     bool StudioEnabled = false,
     bool VirtualCameraEnabled = false,
-    string? AlsoSendToPlain = null);
+    string? AlsoSendToPlain = null,
+    string? UpNextPlain = null);
 
 /// <summary>Default PC-side control surface backed by mixer, layouts, and session start/stop.</summary>
 public sealed class LocalControlSurface : ILocalControlSurface
@@ -129,8 +130,14 @@ public sealed class LocalControlSurface : ILocalControlSurface
         _afterMuteChanged?.Invoke();
     }
 
-    /// <summary>Optional handler for the next-layout hotkey.</summary>
+    /// <summary>Optional host handler for the next-layout hotkey.</summary>
     public Func<Action?>? NextLayout { get; init; }
+
+    /// <summary>Optional host handler for a chosen layout. Returns true when the host handled it.</summary>
+    public Func<NamedLayoutKind, bool>? ChooseLayout { get; init; }
+
+    /// <summary>Optional name of the layout waiting in studio mode.</summary>
+    public Func<string?>? UpNext { get; init; }
 
     public void SwitchLayout()
     {
@@ -140,6 +147,7 @@ public sealed class LocalControlSurface : ILocalControlSurface
 
     public void ApplyLayout(NamedLayoutKind kind)
     {
+        if (ChooseLayout?.Invoke(kind) == true) return;
         _layouts.Apply(kind);
         _afterLayoutChanged?.Invoke();
     }
@@ -172,6 +180,7 @@ public sealed class LocalControlSurface : ILocalControlSurface
             ReplayEnabled: _replayEnabled?.Invoke() ?? false,
             StudioEnabled: _studioEnabled?.Invoke() ?? false,
             VirtualCameraEnabled: _virtualCameraEnabled?.Invoke() ?? false,
-            AlsoSendToPlain: _alsoSendToPlain?.Invoke());
+            AlsoSendToPlain: _alsoSendToPlain?.Invoke(),
+            UpNextPlain: UpNext?.Invoke());
     }
 }

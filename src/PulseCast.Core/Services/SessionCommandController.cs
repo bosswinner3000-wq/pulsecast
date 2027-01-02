@@ -59,7 +59,9 @@ internal sealed class SessionCommandController
             alsoSendToPlain: () => view.AlsoSendTo)
         {
             BeginCommand = BeginRemoteCommand,
-            NextLayout = () => NextLayoutHandler
+            NextLayout = () => NextLayoutHandler,
+            ChooseLayout = kind => LayoutHandler?.Invoke(kind) == true,
+            UpNext = () => UpNextName?.Invoke()
         };
     }
 
@@ -69,6 +71,8 @@ internal sealed class SessionCommandController
     public Action? HideHandler { get; init; }
     public Func<Task>? StopHandler { get; init; }
     public Action? NextLayoutHandler { get; init; }
+    public Func<NamedLayoutKind, bool>? LayoutHandler { get; init; }
+    public Func<string?>? UpNextName { get; init; }
 
     /// <summary>Optional check that something worth showing is staged.</summary>
     public Func<bool>? CanTake { get; init; }

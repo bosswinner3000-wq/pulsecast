@@ -258,6 +258,7 @@ public static class RemoteControlPage
                       (status.privacyOff ? 'Everything is hidden' : 'Nothing is hidden')
                       + '; replay ' + (status.replayEnabled ? 'on' : 'off')
                       + '; studio ' + (status.studioEnabled ? 'on' : 'off')
+                      + (status.upNext ? '; up next: ' + status.upNext : '')
                       + '; virtual camera ' + (status.virtualCameraEnabled ? 'on' : 'off')
                       + (status.alsoSendTo ? '; also send to ' + status.alsoSendTo : '');
                     document.querySelectorAll('#layouts .layout').forEach(function (btn) {
