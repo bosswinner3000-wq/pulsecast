@@ -36,7 +36,7 @@ The script downloads all inputs into the source archive and builds only from tho
 
 In `9.0.2-pulsecast1`, WHIP used FFmpeg's SChannel DTLS backend and could not connect. That backend treats a STUN packet that arrives during the handshake as DTLS and fails with `0x80090331`. It also never negotiates the `use_srtp` extension that WebRTC receivers require, and its handshake has no timeout. The same limits affect receivers other than MediaMTX.
 
-From `9.0.2-pulsecast2`, the build script edits FFmpeg so that OpenSSL handles DTLS and SChannel keeps handling TLS. The edits are in `scripts/ffmpeg/build-ffmpeg.sh`, which the source archive carries. OpenSSL is built with `no-autoload-config`, and DTLS skips default CA paths and non-DTLS packets. As in upstream FFmpeg 9.0.2, WHIP requires a fingerprint in the SDP answer but does not compare it with the receiver's DTLS certificate.
+From `9.0.2-pulsecast2`, the build script edits FFmpeg so that OpenSSL handles DTLS and SChannel keeps handling TLS. The edits are in `scripts/ffmpeg/build-ffmpeg.sh`, which the source archive carries. OpenSSL is built with `no-autoload-config`, and DTLS skips default CA paths and non-DTLS packets. Upstream FFmpeg 9.0.2 stores the fingerprint from the SDP answer without checking it. This build requires a SHA-256 fingerprint there and ends the connection before sending media unless the receiver's DTLS certificate matches it.
 
 To update an input, change its pin and notice, raise the `build` suffix, and update `scripts/ffmpeg-release.json`.
 

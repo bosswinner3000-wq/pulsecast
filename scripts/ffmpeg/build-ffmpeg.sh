@@ -117,6 +117,134 @@ edit libavformat/tls_schannel.c 's/^(int ff_\w+_unused\(.*\))$/$1;\n$1/mg'
 edit libavformat/tls_openssl.c 's/\bff_tls_protocol\b/ff_tls_protocol_unused/g'
 # DTLS peers use self-signed certificates. Never read default CA files under C:\ssl.
 edit libavformat/tls_openssl.c 's/\} else \{\n(\s*if \(!SSL_CTX_set_default_verify_paths)/} else if (!s->is_dtls) {\n$1/'
+# WHIP must fail unless the peer's DTLS certificate matches the SHA-256 fingerprint in the SDP
+# answer. Upstream 9.0.2 stores that fingerprint but never compares it. Based on upstream peer_fp.
+GIT_CEILING_DIRECTORIES="$work" git apply --verbose - <<'PATCH'
+diff --git a/libavformat/tls.h b/libavformat/tls.h
+index f2f4f89..885a1a2 100644
+--- a/libavformat/tls.h
++++ b/libavformat/tls.h
+@@ -57,6 +57,7 @@ typedef struct TLSShared {
+     const AVClass *class;
+     char *ca_file;
+     int verify;
++    char *peer_fp;
+     char *cert_file;
+     char *key_file;
+     int listen;
+@@ -106,6 +107,7 @@ typedef struct TLSShared {
+     {"mtu", "Maximum Transmission Unit", offsetof(pstruct, options_field . mtu), AV_OPT_TYPE_INT,  { .i64 = 0 }, 0, INT_MAX, .flags = TLS_OPTFL}, \
+     {"cert_pem",   "Certificate PEM string",              offsetof(pstruct, options_field . cert_buf),  AV_OPT_TYPE_STRING, .flags = TLS_OPTFL }, \
+     {"key_pem",    "Private key PEM string",              offsetof(pstruct, options_field . key_buf),   AV_OPT_TYPE_STRING, .flags = TLS_OPTFL }, \
++    {"peer_fp", "Peer certificate SHA-256 fingerprint", offsetof(pstruct, options_field . peer_fp), AV_OPT_TYPE_STRING, .flags = TLS_OPTFL }, \
+     FF_TLS_CLIENT_OPTIONS(pstruct, options_field)
+ 
+ int ff_tls_parse_host(TLSShared *s, char *hostname, int hostname_size, int *port_ptr, const char *uri);
+diff --git a/libavformat/tls_openssl.c b/libavformat/tls_openssl.c
+index 48b4a22..6c16a33 100644
+--- a/libavformat/tls_openssl.c
++++ b/libavformat/tls_openssl.c
+@@ -25,6 +25,8 @@
+ #include "network.h"
+ #include "os_support.h"
+ #include "libavutil/time.h"
++#include "libavutil/avstring.h"
++#include "libavutil/mem.h"
+ #include "libavutil/random_seed.h"
+ #include "url.h"
+ #include "tls.h"
+@@ -630,6 +632,35 @@ static void openssl_info_callback(const SSL *ssl, int where, int ret) {
+     }
+ }
+ 
++/* Accept any chain here. dtls_handshake() checks the fingerprint afterward. */
++static int accept_any_chain(int preverify_ok, X509_STORE_CTX *ctx)
++{
++    return 1;
++}
++
++static int check_peer_fingerprint(URLContext *h)
++{
++    TLSContext *c = h->priv_data;
++    X509 *cert = SSL_get0_peer_certificate(c->ssl);
++    char *fingerprint = NULL;
++    int ret;
++
++    if (!cert) {
++        av_log(h, AV_LOG_ERROR, "No peer certificate for fingerprint verification\n");
++        return AVERROR(EIO);
++    }
++    ret = x509_fingerprint(cert, &fingerprint);
++    if (ret < 0)
++        return ret;
++    if (av_strcasecmp(c->tls_shared.peer_fp, fingerprint)) {
++        av_log(h, AV_LOG_ERROR, "Peer certificate fingerprint mismatch\n");
++        ret = AVERROR(EIO);
++    } else
++        ret = 0;
++    av_freep(&fingerprint);
++    return ret;
++}
++
+ static int dtls_handshake(URLContext *h)
+ {
+     TLSContext *c = h->priv_data;
+@@ -681,8 +712,16 @@ static int dtls_handshake(URLContext *h)
+         }
+     }
+     /* Check whether the handshake is completed. */
+-    if (SSL_is_init_finished(c->ssl) != TLS_ST_OK)
++    if (SSL_is_init_finished(c->ssl) != TLS_ST_OK) {
++        ret = AVERROR(EIO);
+         goto end;
++    }
++
++    if (c->tls_shared.peer_fp) {
++        ret = check_peer_fingerprint(h);
++        if (ret < 0)
++            goto end;
++    }
+ 
+     ret = 0;
+ end:
+@@ -814,6 +853,8 @@ static int tls_open(URLContext *h, const char *uri, int flags, AVDictionary **op
+ 
+     if (s->verify)
+         SSL_CTX_set_verify(c->ctx, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT, NULL);
++    else if (s->peer_fp)
++        SSL_CTX_set_verify(c->ctx, SSL_VERIFY_PEER|SSL_VERIFY_FAIL_IF_NO_PEER_CERT, accept_any_chain);
+ 
+     if (s->is_dtls && s->use_srtp) {
+         /**
+diff --git a/libavformat/whip.c b/libavformat/whip.c
+index ae2c116..54e18d8 100644
+--- a/libavformat/whip.c
++++ b/libavformat/whip.c
+@@ -398,6 +398,11 @@ static av_cold int dtls_initialize(AVFormatContext *s)
+     av_dict_set_int(&opts, "listen", is_dtls_active ? 0 : 1, 0);
+     // Do not verify CA
+     av_dict_set_int(&opts, "verify", 0, 0);
++    if (!whip->remote_fingerprint || !whip->remote_fingerprint[0])
++        return AVERROR(EINVAL);
++    ret = av_dict_set(&opts, "peer_fp", whip->remote_fingerprint, 0);
++    if (ret < 0)
++        goto end;
+     ret = ffurl_open_whitelist(&whip->dtls_uc, buf, AVIO_FLAG_READ_WRITE, &s->interrupt_callback,
+         &opts, s->protocol_whitelist, s->protocol_blacklist, NULL);
+     av_dict_free(&opts);
+@@ -928,8 +933,9 @@ static int parse_answer(AVFormatContext *s)
+         } else if (av_strstart(line, "a=fingerprint:", &ptr) && !whip->remote_fingerprint) {
+             /* SDP a=fingerprint format is "<algo> <hex:hex:...>". Skip
+              * the algo token, store the hex string for post-handshake compare. */
++            /* Only SHA-256 is compared. Other algorithms are skipped. */
+             const char *space = strchr(ptr, ' ');
+-            if (space) {
++            if (space && !av_strncasecmp(ptr, "sha-256 ", 8)) {
+                 whip->remote_fingerprint = av_strdup(space + 1);
+                 if (!whip->remote_fingerprint) {
+                     ret = AVERROR(ENOMEM);
+PATCH
+grep -q check_peer_fingerprint libavformat/tls_openssl.c
 # Drop STUN and other non-DTLS datagrams that arrive during the handshake.
 edit libavformat/tls_openssl.c 's/(    int ret = ffurl_read\(s->is_dtls \? s->udp : s->tcp, buf, len\);\n)/$1    while (s->is_dtls && ret >= 0 && !ff_is_dtls_packet((const uint8_t *)buf, ret))\n        ret = ffurl_read(s->udp, buf, len);\n/'
 ./configure --prefix=/pulsecast --cross-prefix="$host-" --arch=x86_64 --target-os=mingw32 \
@@ -166,8 +294,8 @@ done > "$work/bin/toolchain-runtime.txt"
 cat > "$archive/README.txt" <<EOF
 Source code for the FFmpeg build $build used by PulseCast.
 inputs/ holds every pinned source archive. ffmpeg-components.json lists their origins and SHA-256 hashes.
-build-ffmpeg.sh modifies configure, libavformat/tls_schannel.c, and libavformat/tls_openssl.c in FFmpeg (Jan 2, 2027).
-To rebuild on Ubuntu with the toolchain in BUILDINFO.txt plus cmake, make, nasm, pkg-config, jq, and zip:
+build-ffmpeg.sh modifies configure and libavformat/tls.h, tls_schannel.c, tls_openssl.c, and whip.c in FFmpeg (Jan 2, 2027).
+To rebuild on Ubuntu with the toolchain in BUILDINFO.txt plus git, cmake, make, nasm, pkg-config, jq, and zip:
   bash build-ffmpeg.sh OUTPUT_DIR .
 EOF
 
