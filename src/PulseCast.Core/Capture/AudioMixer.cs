@@ -10,16 +10,20 @@ public sealed class AudioMixer
 {
     private readonly AudioDelayBuffer _microphoneDelay = new();
     private readonly AudioDelayBuffer _desktopDelay = new();
+    private readonly AudioDelayBuffer _phoneDelay = new();
 
     public AudioMixer()
     {
         Microphone = new AudioMixerChannel(AudioMixerChannelId.Microphone, "Microphone");
         Desktop = new AudioMixerChannel(AudioMixerChannelId.Desktop, "Desktop audio");
+        Phone = new AudioMixerChannel(AudioMixerChannelId.Phone, "Phone microphone");
         Monitor = new HeadphoneMonitor(this, HeadphoneMonitor.CreateDefaultBackend());
     }
 
     public AudioMixerChannel Microphone { get; }
     public AudioMixerChannel Desktop { get; }
+    /// <summary>Microphone of the browser phone camera.</summary>
+    public AudioMixerChannel Phone { get; }
     /// <summary>Local headphone playback of the sources marked for monitoring.</summary>
     public HeadphoneMonitor Monitor { get; }
 
@@ -27,7 +31,7 @@ public sealed class AudioMixer
     /// Per-source routing beyond mic + desktop waits on richer 3.x source graphs.
     /// </summary>
     public string MultiSourceRoutingHonesty { get; } =
-        "Mic and desktop only for now — multi-source audio routing comes later.";
+        "Mic, desktop, and phone microphone only for now — multi-source audio routing comes later.";
 
     public string MonitoringHonesty { get; } =
         "Monitor plays a source in your headphones while capture runs. Listen on a different device from the one desktop audio records. If this PC has only one output device, turning Monitor on or off can briefly interrupt desktop audio for viewers. Use headphones so your microphone doesn't pick it up.";
@@ -56,6 +60,7 @@ public sealed class AudioMixer
     {
         AudioMixerChannelId.Microphone => Microphone,
         AudioMixerChannelId.Desktop => Desktop,
+        AudioMixerChannelId.Phone => Phone,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 
@@ -67,6 +72,11 @@ public sealed class AudioMixer
     public double ComputeOutputDelayMs(AudioMixerChannelId id)
     {
         var channel = Get(id);
+        if (id == AudioMixerChannelId.Phone)
+        {
+            return ComputeSoloDelayMs(id);
+        }
+
         var peer = id == AudioMixerChannelId.Microphone ? Desktop : Microphone;
         var compensation = Math.Max(0, peer.ReportedFilterDelayMs - channel.ReportedFilterDelayMs);
         return ClampDelayMs(compensation + channel.ManualSyncOffsetMs);
@@ -108,6 +118,8 @@ public sealed class AudioMixer
     {
         Microphone.ResetMeter();
         Desktop.ResetMeter();
+        Phone.ResetMeter();
+        _phoneDelay.Reset();
         _microphoneDelay.Reset();
         _desktopDelay.Reset();
     }
@@ -124,6 +136,7 @@ public sealed class AudioMixer
     {
         AudioMixerChannelId.Microphone => _microphoneDelay,
         AudioMixerChannelId.Desktop => _desktopDelay,
+        AudioMixerChannelId.Phone => _phoneDelay,
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 

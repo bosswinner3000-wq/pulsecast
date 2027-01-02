@@ -36,6 +36,7 @@ public class StreamServiceCameraIntegrationTests
 
             await service.StartAsync(CaptureConfig(8, 8), captureSession: session, ownsCaptureSession: false);
             Assert.Equal(StreamStatus.Running, service.Status);
+            Assert.Same(service.PhoneCamera.Feed, session.PhoneAudio);
 
             var frame = await ReadUntilAsync(clients[0], f => f[0] == 61 && f[1] == 62 && f[2] == 63);
             Assert.Equal(61, frame[0]);

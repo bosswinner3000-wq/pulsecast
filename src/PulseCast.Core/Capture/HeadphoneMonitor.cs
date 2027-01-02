@@ -43,7 +43,7 @@ public sealed class HeadphoneMonitor
     internal const string SharedUnavailableStatus =
         "Monitoring is silent: this PC can't keep monitored audio out of desktop audio. Connect a second output device and choose it under Listen on.";
     internal const string NoDeviceStatus = "Monitoring is silent: that playback device isn't available.";
-    internal const string FailedStatus = "Monitoring stopped: the playback device couldn't play. Turn Monitor off for both sources, then on again to retry.";
+    internal const string FailedStatus = "Monitoring stopped: the playback device couldn't play. Turn Monitor off for all sources, then on again to retry.";
 
     private readonly AudioMixer _mixer;
     private string? _deviceId;
@@ -64,7 +64,8 @@ public sealed class HeadphoneMonitor
         set => Volatile.Write(ref _deviceId, string.IsNullOrWhiteSpace(value) ? null : value);
     }
 
-    public bool IsRequested => _mixer.Microphone.MonitoringEnabled || _mixer.Desktop.MonitoringEnabled;
+    public bool IsRequested => _mixer.Microphone.MonitoringEnabled || _mixer.Desktop.MonitoringEnabled
+        || _mixer.Phone.MonitoringEnabled;
 
     /// <summary>Plain status line for the UI.</summary>
     public string Status => !IsRequested ? IdleStatus : Volatile.Read(ref _sessionStatus) ?? WaitingStatus;

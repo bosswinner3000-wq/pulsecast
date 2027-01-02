@@ -141,7 +141,7 @@ These behaviors are already fixed and verified; protect them with tests when tou
 5. **Honest scope boundaries — never promised:** running OBS plugins unchanged, browser source,
    deep VST rack, wireless phone screen mirroring (AirPlay/Android cast), non-Windows OS support.
    Known unbuilt items (as of Dec 31, 2026 — verify in code): live Windows camera frames (in progress
-   on `feat/live-camera-capture`), phone mic audio for the browser phone camera, headphone
+   on `feat/live-camera-capture`), headphone
    monitoring audio ("Monitor (mark only)" is mark-only), OS virtual camera driver, timed Fade,
    separate vertical recording, persisted layouts/sources, installer/updater/rollback, OBS import,
    payments/pricing.

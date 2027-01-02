@@ -44,6 +44,7 @@ internal sealed class SavedLayer
     public SavedCrop Crop { get; set; } = new();
     public float Opacity { get; set; } = 1f;
     public string? Text { get; set; }
+    public string? ImagePath { get; set; }
     public string? DeviceId { get; set; }
     public string? Mode { get; set; }
     public SavedRect? VerticalRect { get; set; }
@@ -206,6 +207,7 @@ internal sealed class SavedLayouts : IDisposable
         _service.Vertical.Changed += Schedule;
         _service.Cameras.Changed += OnCamerasChanged;
         _cameras.CameraChosen += OnCameraChosen;
+        _cameras.PhoneChosen += OnDeviceChosen;
         _cameras.IsAwaitingSavedDevice = IsAwaiting;
         // Catch a listing that finished before the subscription.
         OnCamerasChanged();
@@ -277,6 +279,7 @@ internal sealed class SavedLayouts : IDisposable
         _service.Vertical.Changed -= Schedule;
         _service.Cameras.Changed -= OnCamerasChanged;
         _cameras.CameraChosen -= OnCameraChosen;
+        _cameras.PhoneChosen -= OnDeviceChosen;
         _cameras.IsAwaitingSavedDevice = null;
         try { Save(); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or JsonException) { }
@@ -301,9 +304,11 @@ internal sealed class SavedLayouts : IDisposable
         lock (_gate) return _missing.ContainsKey(layerId);
     }
 
-    private void OnCameraChosen()
+    private void OnCameraChosen() =>
+        OnDeviceChosen(_cameras.ChosenCameraId is { } id ? _service.Cameras.FindById(id) : null);
+
+    private void OnDeviceChosen(CameraDeviceInfo? chosen)
     {
-        var chosen = _cameras.ChosenCameraId is { } id ? _service.Cameras.FindById(id) : null;
         var layers = _service.Layers.Layers;
         lock (_bindGate)
         lock (_gate)
@@ -421,6 +426,12 @@ internal sealed class SavedLayouts : IDisposable
             if (saved.Kind == PreviewLayerKind.Text && !string.IsNullOrWhiteSpace(saved.Text))
             {
                 layer.TextContent = saved.Text.Trim();
+            }
+
+            if (saved.Kind == PreviewLayerKind.Image && saved.ImagePath is { } imagePath)
+            {
+                // A bad picture only affects its own layer.
+                graph.RestoreImage(layer, imagePath);
             }
 
             if (saved.HiddenByScreenLayout) hidden.Add(layer.Id);
@@ -545,6 +556,10 @@ internal sealed class SavedLayouts : IDisposable
                 Crop = new SavedCrop { Left = layer.CropLeft, Top = layer.CropTop, Right = layer.CropRight, Bottom = layer.CropBottom },
                 Opacity = layer.Opacity,
                 Text = layer.Kind == PreviewLayerKind.Text ? SafeText(layer.TextContent, secrets) : null,
+                // An empty path restores as an image to choose again, never as a plain color block.
+                ImagePath = layer.Image is { } image
+                    ? LayerImage.IsUsablePath(image.Path) && SafeText(image.Path, secrets) is not null ? image.Path : string.Empty
+                    : null,
                 DeviceId = SafeId(deviceId),
                 Mode = SafeId(mode)
             };

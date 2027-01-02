@@ -381,7 +381,7 @@ OBS 31.1 added additional canvases for Multitrack Video output, but a first-clas
 
 **Depends on:** The camera source contract (1.4) and hot-plug detection (3.2). Browser pairing also needs the layer system (2.2) to place the feed on the preview.
 
-**Done when:** An Android phone in USB webcam mode and a Windows connected camera each appear by name within a few seconds of connecting. An iPhone and an Android phone can pair through the browser by QR code, show on the big preview, and reach the receiver, all without opening Advanced.
+**Done when:** An Android phone in USB webcam mode and a Windows connected camera each appear by name within a few seconds of connecting. An iPhone and an Android phone can pair through the browser by QR code, show on the big preview, and reach the receiver, all without opening Advanced. The browser path also carries the phone's microphone on its own mixer channel with volume and mute, in sync with the phone's video (drift at most 33 ms, skew at most 50 ms). Hide everything silences it, and refusing microphone access leaves video working.
 
 ## 4.x Audio
 
@@ -565,6 +565,7 @@ Release 1.0 is the point where the approved scope below is done, not a date. The
 - The vertical canvas can be recorded separately on the second output
 - Headphone monitoring plays audio
 - A phone can be used as a camera through its browser over local HTTPS, with a self-signed certificate and a one-time trust prompt on the phone
+- The browser phone camera also sends the phone's microphone over the same paired, local-only HTTPS connection. It has its own mixer channel with volume and mute, stays in sync with phone video (drift at most 33 ms, skew at most 50 ms), is silenced by Hide everything, and leaves video working when microphone access is refused
 - A simple timed Fade transition works
 
 ### Update safety and benchmark (6.2, 6.3)
@@ -592,7 +593,7 @@ Colin approved this one real-platform test. Ask him before using the Dell. He ty
 
 - The installer ships the new WPF interface, which replaces the WinForms window once it covers everything that window does
 - Developer options such as the MediaMTX destination are hidden, technical messages are rewritten in plain words, and the app has an icon
-- A full hardware pass on the installed WPF app covers themes, DPI, accessibility, and the required RTMP/RTMPS checks above, including the 30-minute soak over RTMP. Dell testing needs Colin's approval first
+- A full hardware pass on the installed WPF app covers themes, DPI, accessibility, a real-phone microphone check for the browser camera (sound reaches the output in sync with the phone's video, mixer volume and mute work, Hide everything silences it, and refusing the microphone leaves video working), and the required RTMP/RTMPS checks above, including the 30-minute soak over RTMP. Dell testing needs Colin's approval first
 - Colin has decided code signing, pricing, payments, and timing. Any payment code stays off behind a feature flag until he approves it
 - Both Windows CI runs pass on the release commit
 - The release notes and docs list the excluded items below as post-1.0 and not built
@@ -645,7 +646,7 @@ These are post-1.0 and not built. See Beyond 1.0.
 - Windows-first is a choice; it is also a limit
 - Importing every OBS collection, or running OBS plugins unchanged, is not a credible near-term promise
 - Release 1.0 has no OS virtual camera output and no native phone app; both are post-1.0 and not built. A second canvas adds encoder load
-- The browser phone camera sends at most 15 frames per second. It sends video only, with no phone microphone audio. PulseCast does not announce itself on the network, and the phone's camera can be flipped only on the phone
+- The browser phone camera sends at most 15 frames per second. Its sound and picture are kept in sync across up to 400 ms of difference in network delay, and can drift apart beyond that on weak Wi-Fi. PulseCast does not announce itself on the network, and the phone's camera can be flipped only on the phone
 
 Overpowering OBS, on this page, means becoming the better default for Windows streamers who want to go live with a clear picture and few decisions — and then earning performance and reliability with published evidence. It does not mean this app already matches OBS, or that every later feature gets a visible control.
 

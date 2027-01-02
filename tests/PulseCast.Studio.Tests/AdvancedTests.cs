@@ -123,14 +123,36 @@ public class AdvancedTests
     public async Task Dispatcher_BoundsWaitsAndReleasesOnDetach()
     {
         var queued = new List<Action>();
-        var d = new BoundedUiDispatcher(a => { lock (queued) queued.Add(a); }, TimeSpan.FromMilliseconds(50));
+        // The dispatcher treats its creating thread as the UI thread and runs calls from it inline.
+        // Own it from a separate thread, kept alive, so Task.Run below can never land on that thread.
+        using var done = new ManualResetEventSlim();
+        var made = new TaskCompletionSource<(BoundedUiDispatcher, BoundedUiDispatcher)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = DedicatedThread.Run(() =>
+        {
+            made.SetResult((new BoundedUiDispatcher(a => { lock (queued) queued.Add(a); }, TimeSpan.FromMilliseconds(50)),
+                new BoundedUiDispatcher(_ => { })));
+            done.Wait(TimeSpan.FromSeconds(20));
+        });
+        try
+        {
+            var (d, slow) = await made.Task;
+            await CheckDispatcher(queued, d, slow);
+        }
+        finally
+        {
+            done.Set();
+            await owner;
+        }
+    }
+
+    private static async Task CheckDispatcher(List<Action> queued, BoundedUiDispatcher d, BoundedUiDispatcher slow)
+    {
         var ran = false;
         var busy = await Assert.ThrowsAsync<RemoteControlUnavailableException>(() => Task.Run(() => d.Invoke(() => ran = true)));
         Assert.Contains("busy", busy.Message);
         queued[0]();
         Assert.False(ran);
 
-        var slow = new BoundedUiDispatcher(_ => { });
         var waiting = Task.Run(() => slow.Invoke(() => 1));
         while (slow.WaitingCount == 0) await Task.Delay(5);
         slow.Detach();
