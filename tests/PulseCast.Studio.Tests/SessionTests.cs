@@ -265,6 +265,47 @@ public class SessionTests
     });
 
     [Fact]
+    public void OtherPlatform_ClearsPresetsAndKeepsTypedAddresses() => Run(rig =>
+    {
+        var vm = rig.Open();
+        var w = new MainWindow(vm);
+        Rig.Pump();
+        Assert.Equal(Visibility.Collapsed, w.ServerUrlHintText.Visibility);
+        w.DestinationBox.SelectedItem = "Other platform";
+        Rig.Pump();
+        Assert.Equal(string.Empty, w.ServerUrlBox.Text);
+        Assert.True(vm.IsServerUrlVisible);
+        Assert.Equal(Visibility.Visible, w.ServerUrlHintText.Visibility);
+        Assert.Equal("Enter your server address to go live.", vm.Status);
+
+        vm.Destination = OutputDestination.Twitch;
+        vm.ServerUrl = "rtmps://ingest.example.com/live";
+        vm.Destination = OutputDestination.CustomRtmp;
+        Assert.Equal("rtmps://ingest.example.com/live", vm.ServerUrl);
+
+        vm.AlsoSendTo = OutputDestination.YouTube;
+        vm.AlsoSendTo = OutputDestination.CustomRtmp;
+        Assert.Equal(string.Empty, vm.AlsoServerUrl);
+        Assert.True(vm.HasAlsoServerUrlHint);
+        w.Close();
+    });
+
+    [Fact]
+    public void OtherPlatform_LoadsLegacyChoiceWithoutClearing() => Run(rig =>
+    {
+        File.WriteAllText(ConfigurationService.ConfigFilePath,
+            """{"ServerUrl":"rtmp://localhost/live","Destination":"Custom RTMP / RTMPS","Platform":"Custom","AlsoSendTo":"Custom RTMP / RTMPS","AlsoServerUrl":"rtmp://localhost/live"}""");
+        var vm = rig.Open();
+        var w = new MainWindow(vm);
+        Rig.Pump();
+        Assert.Equal("Other platform", w.DestinationBox.SelectedItem);
+        Assert.Equal("rtmp://localhost/live", w.ServerUrlBox.Text);
+        Assert.Equal("Other platform", vm.AlsoSendTo);
+        Assert.Equal("rtmp://localhost/live", vm.AlsoServerUrl);
+        w.Close();
+    });
+
+    [Fact]
     public void SavedKeys_AreOptInAndSurviveRelaunch() => Run(rig =>
     {
         var vm = rig.Open();

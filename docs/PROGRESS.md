@@ -65,6 +65,10 @@ Slice 2 connects `PulseCast.Studio` to `PulseCast.Core`: screen picking, preview
 
 Next WPF slice: first-run guide. It and later screens use the `BrandLogo` control.
 
+## Other platform destination
+
+"Other platform" replaces "Custom RTMP / RTMPS" in both windows and "Custom" in the first-run guide. Settings saved under the old names still load. Switching to it clears a preset server address and keeps a typed one, for the main and "Also send to" destinations. Loading settings never clears an address. The WinForms window now shows the address field as soon as the destination needs it. A cleared address stays empty after a restart. Local run before the review fixes: **PASS** for all 36 WPF tests; WinForms suite 921 of 922, with the known `ReplayBufferTests` reserved-name failure on Windows Server 2022. Final results are on the PR's CI. Dell check: **NOT RUN**.
+
 ## Engine performance test in CI
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
