@@ -56,6 +56,7 @@ public readonly record struct PacedFrameCounts(long Fresh, long Repeated, long S
 /// <item>Rising <c>drop_frames</c> by ≥30 between samples → dropped frames</item>
 /// <item><c>drop_frames</c> staying at 0 (or any delta below the threshold) does not skip fps/speed</item>
 /// <item>The first <see cref="WarmupSamples"/> progress samples are ignored for fps/speed and drop deltas. FFmpeg's cumulative fps/speed ramp at a healthy start (and after reconnect) otherwise looks like overload. Those samples still set the <c>drop_frames</c> baseline.</item>
+/// <item>With <see cref="TolerateRepeatedFrames"/>, output that keeps real time but repeats frames warns only below <see cref="FreshFpsFloorRatio"/> for <see cref="FreshFpsSamples"/> samples, or after the usual streak below <see cref="SevereFreshFpsFloorRatio"/>.</item>
 /// <item>An active warning clears after <see cref="RecoverySamples"/> healthy samples</item>
 /// </list>
 /// Quality is never changed silently — callers must invoke <see cref="ApplyStepDown"/>.
@@ -65,6 +66,19 @@ public sealed class StreamHealthMonitor
 {
     public const double FpsFloorRatio = 0.85;
     public const double SpeedFloor = 0.90;
+    /// <summary>
+    /// Floor for new frames while output keeps real time. The Jan 2, 2027 Dell soak held
+    /// 23-25 new frames/s of 30 at 0.998x with no dropped frames, just under the 85% floor
+    /// set for encoder output, and the warning came and went 43 times.
+    /// </summary>
+    public const double FreshFpsFloorRatio = 0.70;
+    /// <summary>Below this share of new frames the ordinary short streak applies.</summary>
+    public const double SevereFreshFpsFloorRatio = 0.50;
+    /// <summary>New frames must recover to this share before that warning clears.</summary>
+    public const double FreshFpsRecoveryRatio = 0.80;
+    /// <summary>About 10 s, so a brief dip such as one after Go live does not warn.</summary>
+    public const int FreshFpsSamples = 20;
+    public const int FreshFpsRecoverySamples = 10;
     public const long DropFramesDeltaThreshold = 30;
     public const double StepDownFactor = 0.75;
     /// <summary>
@@ -85,6 +99,9 @@ public sealed class StreamHealthMonitor
     private readonly int _warmupSamples;
     private readonly List<StreamHealthEvent> _events = new();
     private int _lowStreak;
+    private bool _tolerateRepeats;
+    private int _lowFreshStreak;
+    private bool _freshWarning;
     private int _healthyStreak;
     private int _warmupRemaining;
     private long? _lastDropFrames;
@@ -140,6 +157,18 @@ public sealed class StreamHealthMonitor
         }
     }
 
+
+    /// <summary>
+    /// Judges repeated frames on their own, slower rule while the encoder keeps real time.
+    /// Slow encoder output is judged as before.
+    /// </summary>
+    internal void TolerateRepeatedFrames()
+    {
+        lock (_sync)
+        {
+            _tolerateRepeats = true;
+        }
+    }
 
     public StreamHealthObservation Observe(FfmpegProgressSnapshot snapshot)
         => Observe(snapshot, System.Diagnostics.Stopwatch.GetElapsedTime(0));
@@ -202,6 +231,28 @@ public sealed class StreamHealthMonitor
                 kind = SampleKind.Overload;
             }
 
+            if (kind == SampleKind.LowFresh)
+            {
+                _healthyStreak = 0;
+                _lowStreak = 0;
+                _lowFreshStreak++;
+                if (_lowFreshStreak >= FreshFpsSamples &&
+                    TryRaise(
+                        StreamHealthKind.EncoderOverload,
+                        "Encoder looks overloaded — output is falling behind.",
+                        "Lower video quality",
+                        $"{detail} streak={_lowFreshStreak}",
+                        out var freshWarning))
+                {
+                    changed = true;
+                    announced = freshWarning;
+                    _freshWarning = true;
+                }
+
+                return Snapshot(changed, announced);
+            }
+
+            _lowFreshStreak = kind == SampleKind.Overload ? _lowFreshStreak + 1 : 0;
             if (kind == SampleKind.Overload)
             {
                 _healthyStreak = 0;
@@ -214,6 +265,7 @@ public sealed class StreamHealthMonitor
                         $"{detail} streak={_lowStreak}",
                         out var overloadWarning))
                 {
+                    _freshWarning = false;
                     changed = true;
                     announced = overloadWarning;
                 }
@@ -230,9 +282,11 @@ public sealed class StreamHealthMonitor
             }
 
             _healthyStreak++;
-            if (_activeWarning is not null && _healthyStreak >= RecoverySamples)
+            if (_activeWarning is not null &&
+                _healthyStreak >= (_freshWarning ? Math.Max(RecoverySamples, FreshFpsRecoverySamples) : RecoverySamples))
             {
                 _activeWarning = null;
+                _freshWarning = false;
                 _healthyStreak = 0;
                 return new StreamHealthObservation(null, true);
             }
@@ -261,6 +315,8 @@ public sealed class StreamHealthMonitor
             {
                 _activeWarning = null;
                 _lowStreak = 0;
+                _lowFreshStreak = 0;
+                _freshWarning = false;
                 _healthyStreak = 0;
                 return new StepDownResult(
                     previous,
@@ -278,6 +334,8 @@ public sealed class StreamHealthMonitor
                 Detail: explanation));
             _activeWarning = null;
             _lowStreak = 0;
+            _lowFreshStreak = 0;
+            _freshWarning = false;
             _healthyStreak = 0;
             return new StepDownResult(previous, next, explanation);
         }
@@ -327,6 +385,8 @@ public sealed class StreamHealthMonitor
     {
         _window.Clear();
         _lowStreak = 0;
+        _lowFreshStreak = 0;
+        _freshWarning = false;
         _healthyStreak = 0;
         _lastDropFrames = null;
         _warmupRemaining = _warmupSamples;
@@ -362,6 +422,7 @@ public sealed class StreamHealthMonitor
     {
         Startup,
         Overload,
+        LowFresh,
         Healthy
     }
 
@@ -403,6 +464,7 @@ public sealed class StreamHealthMonitor
         var span = last.At - first.At;
         var rolling = false;
         long fresh = 0, repeated = 0, skipped = 0;
+        var outputFps = double.NaN;
         if (!stuck && span >= MinimumWindow)
         {
             var seconds = span.TotalSeconds;
@@ -430,6 +492,7 @@ public sealed class StreamHealthMonitor
                 {
                     // Skipped slots already lower FFmpeg's rate; only repeats hide in it.
                     var written = fresh + repeated;
+                    outputFps = fpsKnown ? fps : double.NaN;
                     fps = fpsKnown && written > 0
                         ? fps * fresh / written
                         : fresh / seconds;
@@ -441,20 +504,31 @@ public sealed class StreamHealthMonitor
 
         var fpsLow = fpsKnown && fps < _targetFps * FpsFloorRatio;
         var speedLow = speedKnown && speed < SpeedFloor;
+        var lowFresh = false;
+        if (_tolerateRepeats && !stuck && !speedLow && repeated > 0 &&
+            outputFps >= _targetFps * FpsFloorRatio)
+        {
+            // The encoder keeps up; only the share of new frames is in question.
+            fps = _targetFps * fresh / (fresh + repeated + skipped);
+            var holding = _freshWarning && _activeWarning is not null;
+            fpsLow = fps < _targetFps * SevereFreshFpsFloorRatio;
+            lowFresh = !fpsLow && fps < _targetFps * (holding ? FreshFpsRecoveryRatio : FreshFpsFloorRatio);
+        }
+
         detail = string.Empty;
-        if (!stuck && !fpsLow && !speedLow)
+        if (!stuck && !fpsLow && !speedLow && !lowFresh)
         {
             return SampleKind.Healthy;
         }
 
-        var trigger = stuck ? "no_output" : fpsLow && speedLow ? "fps+speed" : fpsLow ? "fps" : "speed";
+        var trigger = stuck ? "no_output" : lowFresh ? "fresh_fps" : fpsLow && speedLow ? "fps+speed" : fpsLow ? "fps" : "speed";
         var cumulativeSpeed = TryParseSpeed(snapshot.Speed, out var parsed) ? FormatSpeed(parsed) : "n/a";
         detail = $"trigger={trigger} fps={Format(fpsKnown ? fps : null)} target={Format(_targetFps)} " +
             $"speed={(speedKnown ? FormatSpeed(speed) : "n/a")} " +
             $"window={(rolling ? Format(span.TotalSeconds) + "s" : "cumulative")} " +
             $"cumulative_fps={Format(snapshot.Fps)} cumulative_speed={cumulativeSpeed} " +
             $"fresh={fresh} repeated={repeated} skipped={skipped}";
-        return stuck ? SampleKind.Startup : SampleKind.Overload;
+        return stuck ? SampleKind.Startup : lowFresh ? SampleKind.LowFresh : SampleKind.Overload;
     }
 
     private static string FormatSpeed(double speed)

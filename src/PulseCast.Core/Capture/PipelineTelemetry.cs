@@ -43,6 +43,32 @@ public sealed class PipelineTelemetry
     private long _repeatedFrames;
     private long _skippedFrames;
     private readonly List<string> _healthEvents = new();
+    private long _stageFrames;
+    private long _readTicks;
+    private long _prepareTicks;
+    private long _writeTicks;
+    private long _lateTicks;
+    private long _startupRealignments;
+
+    /// <summary>Splits the time of one new frame so a low fresh rate can be traced to a stage.</summary>
+    internal void RecordStages(TimeSpan late, TimeSpan read, TimeSpan prepare, TimeSpan write)
+    {
+        Interlocked.Add(ref _lateTicks, late.Ticks);
+        Interlocked.Add(ref _readTicks, read.Ticks);
+        Interlocked.Add(ref _prepareTicks, prepare.Ticks);
+        Interlocked.Add(ref _writeTicks, write.Ticks);
+        Interlocked.Increment(ref _stageFrames);
+    }
+
+    internal void RecordStartupRealignment() => Interlocked.Increment(ref _startupRealignments);
+
+    internal long StartupRealignments => Interlocked.Read(ref _startupRealignments);
+
+    private double StageMeanMs(ref long ticks)
+    {
+        var frames = Interlocked.Read(ref _stageFrames);
+        return frames == 0 ? 0 : TimeSpan.FromTicks(Interlocked.Read(ref ticks)).TotalMilliseconds / frames;
+    }
 
     /// <summary>Output slots filled with a frame produced for that slot.</summary>
     public long FreshFrames => Interlocked.Read(ref _freshFrames);
@@ -275,6 +301,14 @@ public sealed class PipelineTelemetry
             ["v_repeat"] = RepeatedFrames,
             ["v_skip"] = SkippedFrames,
             ["health_events"] = HealthEventsSnapshot(),
+            ["stage_ms_mean"] = new Dictionary<string, double>
+            {
+                ["late_start"] = StageMeanMs(ref _lateTicks),
+                ["read_compose"] = StageMeanMs(ref _readTicks),
+                ["layers_preview"] = StageMeanMs(ref _prepareTicks),
+                ["pipe_write"] = StageMeanMs(ref _writeTicks)
+            },
+            ["startup_realignments"] = StartupRealignments,
             ["vertical_canvas_frames"] = VerticalCanvasFrames,
             ["vertical_canvas_compose_ms_mean"] = MeanVerticalComposeLatencyMs,
             ["targets"] = new Dictionary<string, object>
@@ -301,6 +335,12 @@ public sealed class PipelineTelemetry
         Interlocked.Exchange(ref _freshFrames, 0);
         Interlocked.Exchange(ref _repeatedFrames, 0);
         Interlocked.Exchange(ref _skippedFrames, 0);
+        Interlocked.Exchange(ref _stageFrames, 0);
+        Interlocked.Exchange(ref _readTicks, 0);
+        Interlocked.Exchange(ref _prepareTicks, 0);
+        Interlocked.Exchange(ref _writeTicks, 0);
+        Interlocked.Exchange(ref _lateTicks, 0);
+        Interlocked.Exchange(ref _startupRealignments, 0);
         Interlocked.Exchange(ref _composeNanosTotal, 0);
         Interlocked.Exchange(ref _composeSamples, 0);
         Interlocked.Exchange(ref _lastComposeTimestamp100Ns, 0);
