@@ -704,6 +704,8 @@ public sealed class StreamService : IAsyncDisposable
 
         Preview.ResetIdle();
         VerticalPreview.ResetIdle();
+        // Every way capture ends comes through here, including a publisher that exits on its own.
+        Replay.EndTimeline();
 
         if (session is not null)
         {
@@ -2000,7 +2002,6 @@ public sealed class StreamService : IAsyncDisposable
         Preview.Changed -= OnPreviewFrameForOutputs;
         _previewOutputsAttached = false;
         Interlocked.Exchange(ref _previewOutputsBuffer, null);
-        Replay.EndTimeline();
     }
 
     private void OnPreviewFrameForOutputs()

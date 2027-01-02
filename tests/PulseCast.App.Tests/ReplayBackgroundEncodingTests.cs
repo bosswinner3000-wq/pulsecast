@@ -191,6 +191,43 @@ public sealed class ReplayBackgroundEncodingTests : IDisposable
     }
 
     [Fact]
+    public void Trim_KeepsUnexpiredPartOfLongFrame()
+    {
+        Queue(Red);
+        Drain();
+        _now += TimeSpan.FromSeconds(10);
+        Queue(Blue);
+        Drain();
+        _now += TimeSpan.FromSeconds(2);
+
+        Assert.True(_buffer.TrySaveReplay(out _, out _));
+        Assert.Equal(10, _buffer.BufferedDurationSeconds, 3);
+        Assert.Equal(300, _muxer.Frames.Count);
+        Assert.True(Center(_muxer.Frames[239]).R > 200);
+        Assert.True(Center(_muxer.Frames[240]).B > 200);
+    }
+
+    [Fact]
+    public async Task StreamService_Stop_EndsTimeline()
+    {
+        await using var service = new StreamService();
+        service.Replay.SaveDirectoryOverride = _dir;
+        service.Replay.MuxerOverride = _muxer;
+        service.Replay.ClockForTests = () => _now;
+        service.Replay.Enable(10);
+        service.AttachPreviewOutputs();
+        service.Preview.Publish(Red, 16, 16);
+        Assert.True(service.Replay.WaitForPendingEncodes(Wait));
+        _now += TimeSpan.FromSeconds(2);
+
+        await service.StopAsync();
+        _now += TimeSpan.FromSeconds(100);
+
+        Assert.True(service.Replay.TrySaveReplay(out _, out _));
+        Assert.Equal(2, service.Replay.BufferedDurationSeconds, 3);
+    }
+
+    [Fact]
     public void EndTimeline_ExcludesIdleTime()
     {
         Queue(Red);

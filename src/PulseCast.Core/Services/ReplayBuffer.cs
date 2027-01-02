@@ -405,6 +405,17 @@ public sealed partial class ReplayBuffer : IDisposable
         while (drop < _chunks.Count
                && (_bufferedSeconds > maxSeconds + 1e-9 || _bufferedBytes > MaxBufferedBytes))
         {
+            var excess = _bufferedSeconds - maxSeconds;
+            if (_hasTimedFrames && _bufferedBytes <= MaxBufferedBytes
+                && _chunks[drop].Duration.TotalSeconds - excess >= 0.001)
+            {
+                // A timed frame can span seconds, so keep the part still inside the window.
+                var kept = _chunks[drop];
+                _chunks[drop] = kept with { Duration = TimeSpan.FromSeconds(kept.Duration.TotalSeconds - excess) };
+                _bufferedSeconds += _chunks[drop].Duration.TotalSeconds - kept.Duration.TotalSeconds;
+                break;
+            }
+
             var oldest = _chunks[drop++];
             _bufferedBytes -= oldest.Jpeg.Length;
             _bufferedSeconds -= oldest.Duration.TotalSeconds;
