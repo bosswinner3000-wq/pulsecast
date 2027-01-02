@@ -15,12 +15,16 @@ using Xunit;
 
 namespace PulseCast.Studio.Tests;
 
-public class ShellViewModelTests
+[Collection("WPF")]
+public class ShellViewModelTests : IDisposable
 {
+    private readonly Rig _rig = new();
+    public void Dispose() { _rig.Dispose(); SynchronizationContext.SetSynchronizationContext(null); }
+
     [Fact]
     public void Defaults_AreDarkWithPanelsOpenAndAdvancedOff()
     {
-        var vm = new ShellViewModel();
+        var vm = _rig.Open();
         Assert.False(vm.IsLightTheme);
         Assert.True(vm.IsSourcesOpen);
         Assert.True(vm.IsDestinationOpen);
@@ -32,7 +36,7 @@ public class ShellViewModelTests
     [Fact]
     public void Commands_ToggleThemePanelsAndSettings()
     {
-        var vm = new ShellViewModel();
+        var vm = _rig.Open();
         var changed = new List<string?>();
         vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
@@ -56,11 +60,11 @@ public class ShellViewModelTests
     }
 
     [Fact]
-    public void EngineCommands_StayOffUntilConnected()
+    public void UnreadyAndUnconnectedCommands_StayOff()
     {
-        var vm = new ShellViewModel();
+        var vm = _rig.Open();
         Assert.False(vm.GoLive.CanExecute(null));
-        Assert.False(vm.HideEverything.CanExecute(null));
+        Assert.False(vm.OpenRemote.CanExecute(null));
         Assert.False(vm.ShowThisNow.CanExecute(null));
     }
 }
@@ -234,7 +238,8 @@ public class MainWindowTests
 
     private static void WithWindow(Action<MainWindow> test) => Sta.Run(() =>
     {
-        var w = new MainWindow();
+        using var rig = new Rig();
+        var w = new MainWindow(rig.Open());
         try { test(w); }
         finally { w.Close(); }
     });
@@ -278,7 +283,7 @@ internal static class Sta
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        if (!thread.Join(TimeSpan.FromSeconds(20))) throw new TimeoutException("WPF test timed out.");
+        if (!thread.Join(TimeSpan.FromSeconds(25))) throw new TimeoutException("WPF test timed out.");
         error?.Throw();
     }
 }

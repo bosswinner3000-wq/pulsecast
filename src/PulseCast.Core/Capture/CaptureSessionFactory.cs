@@ -18,7 +18,7 @@ public static class CaptureSessionFactory
         ArgumentNullException.ThrowIfNull(videoItem);
         var (mic, loop) = CreateAudio(microphoneDeviceId, loopbackDeviceId);
         var video = new WgcCaptureSource(videoItem);
-        return new CaptureSession(video, mic, loop, mixer: mixer);
+        return new CaptureSession(video, mic, loop, mixer: mixer) { MonitorPlaybackEnabled = true };
     }
 
     internal static (IAudioCaptureSource? Microphone, IAudioCaptureSource? Loopback) CreateAudio(
