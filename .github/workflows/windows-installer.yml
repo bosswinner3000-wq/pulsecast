@@ -17,6 +17,7 @@ on:
       - scripts/Test-Installer.ps1
       - scripts/Add-BundledFfmpeg.ps1
       - scripts/ffmpeg-release.json
+      - assets/brand/pulsecast.ico
       - src/PulseCast.App/Program.cs
       - src/PulseCast.App/PulseCast.App.csproj
       - src/PulseCast.Core/PulseCast.Core.csproj

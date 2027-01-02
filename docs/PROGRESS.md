@@ -137,6 +137,10 @@ Automated tests with a stub encoder cover hiding first, ending the stream, grace
 - `273038556a8ca5accd1ac59f272bb01d6adf74d0`: push run 52868466547 **PASS**; PR run 52868474160 **PASS**. Temporary stage diagnostics and 20 extra stalled-client attempts ran in each job: 42 attempts total, all passed. The temporary instrumentation was removed afterward.
 - Final-head push and PR checks remain required and are recorded on PR #20. A green rerun alone is not treated as proof of the original failure's root cause.
 
+## Logo and release wording
+
+The PulseCast logo lives in `assets/brand` as SVG sources with PNG and `.ico` exports. It appears in the WinForms and WPF headers, window and taskbar icons, both `.exe` files, the installer, the WinForms first-run guide, an About section in WPF Settings, the phone remote and phone camera pages (with favicon), and the README. "Early build" wording is gone from the app. The WPF setup guide and the licenses view are not built yet; `Controls/BrandLogo.cs` is ready for them. CI results are recorded on the PR. Dell check: **NOT RUN**.
+
 ## Milestone 5.5 notes
 
 ### Done

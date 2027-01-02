@@ -128,6 +128,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         _commands = new SessionCommandController(_streamService, _session, this);
         _remote = new RemoteHost(_commands.Surface, () => new UiThreadDispatcher(this));
         Text = "PulseCast";
+        Icon = BrandLogo.WindowIcon;
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(880, 640);
         AutoScroll = true;
@@ -501,11 +502,13 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         var brand = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 1,
+            ColumnCount = 2,
             RowCount = 2,
             Margin = new Padding(0),
             Tag = "background"
         };
+        brand.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        brand.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         brand.RowStyles.Add(new RowStyle(SizeType.Percent, 62F));
         brand.RowStyles.Add(new RowStyle(SizeType.Percent, 38F));
 
@@ -523,8 +526,16 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         subtitle.AutoSize = false;
         subtitle.TextAlign = ContentAlignment.MiddleLeft;
         subtitle.Margin = new Padding(1, 0, 0, 0);
-        brand.Controls.Add(title, 0, 0);
-        brand.Controls.Add(subtitle, 0, 1);
+        var logo = new BrandLogoBox(44)
+        {
+            Name = "brandLogo",
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, AppTheme.SpaceMd, 0)
+        };
+        brand.Controls.Add(logo, 0, 0);
+        brand.SetRowSpan(logo, 2);
+        brand.Controls.Add(title, 1, 0);
+        brand.Controls.Add(subtitle, 1, 1);
 
         var liveChrome = new TableLayoutPanel
         {

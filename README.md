@@ -1,4 +1,9 @@
-# PulseCast
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/pulsecast-logo-dark.svg" />
+    <img src="assets/brand/pulsecast-logo-light.svg" alt="PulseCast" height="64" />
+  </picture>
+</h1>
 
 Experimental Windows-first streaming platform focused on simplicity, recovery, and measurable performance.
 

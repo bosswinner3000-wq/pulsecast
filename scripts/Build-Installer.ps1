@@ -56,7 +56,7 @@ try {
 
     & $vpk pack --packId $packId --packVersion $Version --packDir $publish --mainExe PulseCast.App.exe `
         --packTitle PulseCast --packAuthors PulseCast --runtime win-x64 --shortcuts StartMenuRoot `
-        --noPortable --outputDir $releases
+        --icon (Join-Path $root 'assets\brand\pulsecast.ico') --noPortable --outputDir $releases
     if ($LASTEXITCODE -ne 0) { throw 'vpk pack failed.' }
 }
 finally { Pop-Location }
