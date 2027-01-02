@@ -107,6 +107,26 @@ public class CameraPrivacyViewTests
         Assert.Equal(0f, s.CropOf(slot).Left);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ClickingTheStandIn_SkipsTheEmptyCameraSlot(bool vertical) => Run(rig =>
+    {
+        var devices = new SimulatedCameraDeviceEnumerator();
+        devices.Add(SimulatedCameraDeviceEnumerator.CreateDemo().Enumerate().First(d => d.Kind == CameraDeviceKind.Phone));
+        var service = WithCameras(new CameraDeviceHub(devices, new SimulatedCameraHotPlugWatcher()));
+        var s = rig.Open(service: service).SourcePanel;
+        s.UseMyPhone.Execute(null);
+        s.Layout = NamedLayoutCatalog.Get(NamedLayoutKind.Camera);
+        s.EditVertical = vertical;
+        var own = service.Layers.Layers[0];
+        Assert.Equal(PreviewLayerKind.PhoneStub, own.Kind);
+        Assert.Equal(PreviewLayerKind.CameraStub, service.Layers.Selected!.Kind);
+        var b = s.BoxOf(own);
+        Assert.Same(own, s.HitLayer(b.X + b.Width / 2, b.Y + b.Height / 2));
+        Assert.Equal(PreviewLayerHitTest.Handle.None, s.HitBox(service.Layers.Selected!, 0f, 0f));
+    });
+
     [Fact]
     public void VerticalCameraLayout_WaitsForShowThisNow_AndKeepsTheArrangement() => Run(rig =>
     {

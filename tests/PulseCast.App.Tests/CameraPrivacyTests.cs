@@ -196,6 +196,20 @@ public class CameraPrivacyTests : IAsyncLifetime
     }
 
     [Fact]
+    public void RemovedPhoneLayer_DoesNotReturnInTheSlotAfterRestart()
+    {
+        var phone = Device("phone", CameraDeviceKind.Phone);
+        var run = Launch(phone);
+        run.Cameras.UseMyPhone(id => run.Cameras.ApplyCamera(id, Fast));
+        run.Service.Layers.Remove(Assert.Single(run.Service.Layers.Layers).Id);
+        run.Store.Dispose();
+
+        var again = Launch(phone);
+        again.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        Assert.Empty(again.Bound);
+    }
+
+    [Fact]
     public void LegacySavedOtherDevice_StaysInItsOwnLayer()
     {
         File.WriteAllText(Path.Combine(_dir, "layouts.json"),

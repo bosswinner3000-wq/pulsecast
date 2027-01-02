@@ -423,18 +423,24 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
 
     internal PreviewLayerHitTest.Handle HitBox(PreviewLayer l, float x, float y)
     {
+        if (IsReplacedSlot(l)) return PreviewLayerHitTest.Handle.None;
         if (!_editVertical) return PreviewLayerHitTest.Hit(l, x, y);
         if (!l.Visible) return PreviewLayerHitTest.Handle.None;
         var b = BoxOf(l);
         return PreviewLayerHitTest.HitGeometry(b.X, b.Y, b.Width, b.Height, x, y);
     }
 
+    /// <summary>The empty camera slot is not drawn while another device stands in for it.</summary>
+    internal bool IsReplacedSlot(PreviewLayer l) =>
+        l.Kind == PreviewLayerKind.CameraStub && _service.Vertical.StandIn() is not null;
+
     internal PreviewLayer? HitLayer(float x, float y)
     {
-        if (!_editVertical) return _graph.HitTest(x, y);
+        var standIn = _service.Vertical.StandIn();
+        if (!_editVertical && standIn is null) return _graph.HitTest(x, y);
         return _graph.Layers.Reverse().OrderBy(l => _service.Vertical.IsBackdrop(l) ? 1 : 0).FirstOrDefault(l =>
         {
-            if (!l.Visible) return false;
+            if (!l.Visible || (standIn is not null && l.Kind == PreviewLayerKind.CameraStub)) return false;
             var b = BoxOf(l);
             return x >= b.X && x <= b.X + b.Width && y >= b.Y && y <= b.Y + b.Height;
         });

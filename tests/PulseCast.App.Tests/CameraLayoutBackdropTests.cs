@@ -77,6 +77,30 @@ public class CameraLayoutBackdropTests : IAsyncLifetime
     }
 
     [Fact(Timeout = 20000)]
+    public async Task CameraLayout_ShowsTheStandInBeneathOverlaysOnTheMainOutput()
+    {
+        var phone = _service.Layers.AddFromCatalog(PreviewLayerKind.PhoneStub);
+        _service.Layers.SetGeometry(phone.Id, 0f, 0f, 1f, 1f);
+        phone.BoundDeviceId = "phone";
+        (phone.StubB, phone.StubG, phone.StubR) = (100, 110, 120);
+        _service.Layouts.Apply(NamedLayoutKind.Camera);
+        var image = _service.Layers.AddFromCatalog(PreviewLayerKind.Image);
+        _service.Layers.SetGeometry(image.Id, 0.5f, 0f, 0.5f, 1f);
+        image.SetSolidSource(8, 8, 200, 0, 0);
+        _service.Layers.MoveEarlier(image.Id);
+        _service.Layers.MoveEarlier(image.Id);
+
+        Assert.True(await _service.StartPreviewAsync(Screen(), 16, 8));
+        Assert.True(SpinWait.SpinUntil(() => _service.Preview.TryGetLatest(out _, out _, out _), 5000));
+        Assert.True(_service.Preview.TryGetLatest(out var frame, out _, out _));
+        Assert.Equal((100, 200), (frame[0], frame[60]));
+
+        _service.Layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        _service.Layers.SetGeometry(_service.Layers.Layers[2].Id, 0f, 0f, 1f, 1f);
+        Assert.True(SpinWait.SpinUntil(() => Shows(_service.Preview, 48), 5000));
+    }
+
+    [Fact(Timeout = 20000)]
     public async Task CameraLayout_HidesTheScreenInThePreviewBeforeGoingLive()
     {
         var camera = ShrinkCamera();

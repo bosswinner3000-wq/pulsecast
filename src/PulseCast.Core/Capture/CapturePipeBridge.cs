@@ -691,7 +691,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                         _overlayCanvas ??= new byte[baseFrame.Length];
                         if (cameraOnly) VerticalCanvas.FillBlack(_overlayCanvas);
                         else baseFrame.CopyTo(_overlayCanvas, 0);
-                        LayerOverlayCompositor.Apply(_overlayCanvas, VideoWidth, VideoHeight, _layers!);
+                        LayerOverlayCompositor.Apply(_overlayCanvas, VideoWidth, VideoHeight, _layers!, cameraOnly ? _verticalCanvas!.StandIn() : null);
                         latest = _overlayCanvas;
                     }
 

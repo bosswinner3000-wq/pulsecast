@@ -15,7 +15,10 @@ internal sealed class SavedLayoutFile
     public NamedLayoutKind Layout { get; set; }
     public string? CameraId { get; set; }
     public string? PreferredWebcamId { get; set; }
-    /// <summary>Set when <see cref="PreferredWebcamId"/> is a phone, capture card, or virtual camera.</summary>
+    /// <summary>
+    /// True when <see cref="PreferredWebcamId"/> is a phone, capture card, or virtual camera.
+    /// Always written, so a missing value marks a file from an earlier build.
+    /// </summary>
     public bool? OtherDeviceAsCamera { get; set; }
     public bool CameraOff { get; set; }
     public bool PhoneOff { get; set; }
@@ -486,7 +489,7 @@ internal sealed class SavedLayouts : IDisposable
 
         // Earlier builds saved a chosen phone or card without giving it a place.
         var otherInSlot = file.OtherDeviceAsCamera == true;
-        if (preferred is null && !file.CameraOff && !string.IsNullOrWhiteSpace(file.CameraId)
+        if (file.OtherDeviceAsCamera is null && preferred is null && !file.CameraOff && !string.IsNullOrWhiteSpace(file.CameraId)
             && !file.Layers.Any(l => l.DeviceId == file.CameraId && CameraLayerBinder.KindForLayer(l.Kind) is not null))
         {
             preferred = file.CameraId;
@@ -546,7 +549,7 @@ internal sealed class SavedLayouts : IDisposable
             Layout = state.Current,
             CameraId = SafeId(_cameras.ChosenCameraId),
             PreferredWebcamId = SafeId(state.PreferredWebcamId),
-            OtherDeviceAsCamera = state.OtherDeviceInSlot ? true : null,
+            OtherDeviceAsCamera = state.OtherDeviceInSlot,
             CameraOff = state.CameraExplicitlyUnbound,
             PhoneOff = _cameras.PhoneLayersExplicitlyUnbound,
             VerticalCrop = new SavedCrop { Left = left, Top = top, Right = right, Bottom = bottom },
