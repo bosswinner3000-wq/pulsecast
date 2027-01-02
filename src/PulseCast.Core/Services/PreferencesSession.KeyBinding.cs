@@ -5,7 +5,12 @@ namespace PulseCast.App.Services;
 /// <summary>Keeps each stream key with the server it was entered for.</summary>
 internal sealed partial class PreferencesSession
 {
+    internal const string DestinationHeldNotice =
+        "Your saved stream key can't be checked right now, so this destination wasn't saved. To save it anyway, turn off remembering the key.";
+    internal const string BindingRetryNotice = "Could not save which server this key belongs to. PulseCast will try again.";
+
     private static readonly StreamKeySlot[] Slots = [StreamKeySlot.Primary, StreamKeySlot.Also];
+    private readonly List<StreamKeySlot> _heldAtStart = [];
     private bool _bindKeys;
 
     /// <summary>
@@ -30,6 +35,7 @@ internal sealed partial class PreferencesSession
         if (!loaded.Unreadable) return loaded;
         foreach (var slot in Slots)
         {
+            if (slot == StreamKeySlot.Also && SafeMode.IsActive) continue;
             if (StreamKeyBinding.Read(slot) is not { Sends: true } bound) continue;
             bound.ApplyTo(slot, loaded.Preferences);
             if (slot == StreamKeySlot.Also) loaded = loaded with { AlsoServerUrlWasBlank = false };
@@ -46,13 +52,26 @@ internal sealed partial class PreferencesSession
     {
         var state = State(slot);
         var shelf = state.Shelf!;
+        shelf.Restore(state.Shown, state.Shown, string.Empty);
+        if (string.IsNullOrEmpty(key) && !state.RestoreUnresolved) return key;
+
+        var known = StreamKeyBinding.TryRead(slot, out var bound);
         if (string.IsNullOrEmpty(key))
         {
-            shelf.Restore(state.Shown, state.Shown, string.Empty);
+            // The key could not be read yet. Remember where it belonged before settings move on.
+            state.Saved = bound ?? state.Shown;
+            state.Legacy = known && bound is null && !loaded.Unreadable;
+            state.OwnerUnknown = !known;
             return key;
         }
 
-        var bound = StreamKeyBinding.Read(slot);
+        if (!known)
+        {
+            state.OwnerUnknown = true;
+            notice = $"Could not tell which server your saved {PlainName(slot)} is for, so it was left out. Enter the key again to use it here.";
+            return string.Empty;
+        }
+
         var owner = bound ?? state.Shown;
         state.Saved = owner;
         state.Legacy = bound is null && !loaded.Unreadable;
@@ -67,7 +86,6 @@ internal sealed partial class PreferencesSession
     /// </summary>
     public string MoveKey(StreamKeySlot slot, StreamKeyTarget next, string key, bool remember, out string? notice)
     {
-        notice = null;
         var state = State(slot);
         var shelf = state.Shelf!;
         var before = shelf.Owner;
@@ -76,18 +94,14 @@ internal sealed partial class PreferencesSession
         var shown = shelf.Move(next, key);
 
         if (following && shown.Length > 0 && shown == key && remember && !SafeMode.IsActive
-            && state.Saved is { } saved && saved == before && shelf.Owner != before)
+            && shelf.Owner != before && (state.Pending ?? state.Saved) == before)
         {
             // The key was typed before its address, so its saved server follows along.
-            if (StreamKeyBinding.CurrentHash(slot) is { } hash && StreamKeyBinding.TryWrite(slot, hash, shelf.Owner))
-            {
-                state.Saved = shelf.Owner;
-                state.Legacy = false;
-                notice = SaveTarget(slot);
-            }
+            state.Pending = shelf.Owner;
         }
 
-        if (shown.Length == 0 && key.Length > 0 && next.Sends)
+        notice = RetryPending(slot);
+        if (notice is null && shown.Length == 0 && key.Length > 0 && next.Sends)
         {
             notice = state.HeldElsewhere && state.Saved is { } held
                 ? SetAsideNotice(slot, held)
@@ -97,20 +111,47 @@ internal sealed partial class PreferencesSession
         return shown;
     }
 
+    /// <summary>Call when the user finishes editing an address. Later edits to another server set the key aside.</summary>
+    public string? SettleKey(StreamKeySlot slot)
+    {
+        State(slot).Shelf?.Settle();
+        return RetryPending(slot);
+    }
+
+    private string? RetryPending(StreamKeySlot slot) =>
+        State(slot).Pending is not { } pending ? null
+        : SyncPending(slot) ? SaveTarget(slot, pending)
+        : BindingRetryNotice;
+
+    private bool SyncPending(StreamKeySlot slot)
+    {
+        var state = State(slot);
+        if (state.Pending is not { } pending) return true;
+        if (!StreamKeyBinding.TryHash(slot, out var hash)) return false;
+        if (hash is not null)
+        {
+            if (!StreamKeyBinding.TryWrite(slot, hash, pending)) return false;
+            state.Saved = pending;
+            state.Legacy = false;
+        }
+
+        state.Pending = null;
+        return true;
+    }
+
     private string? PersistEdited(StreamKeySlot slot, bool enabled, string? key)
     {
         State(slot).Shelf!.Edited(key ?? string.Empty);
         var notice = Persist(slot, enabled, key);
-        return notice is null && enabled && !string.IsNullOrEmpty(key) ? SaveTarget(slot) : notice;
+        return notice is null && enabled && !string.IsNullOrEmpty(key) ? SaveTarget(slot, State(slot).Shown) : notice;
     }
 
-    private string? SaveTarget(StreamKeySlot slot)
+    private static string? SaveTarget(StreamKeySlot slot, StreamKeyTarget target)
     {
         try
         {
             // An unreadable file stays as it is; the binding alone remembers the server.
             if (!ConfigurationService.TryLoad(out var prefs)) return null;
-            var target = State(slot).Shown;
             if (StreamKeyTarget.Of(slot, prefs) == target) return null;
             target.ApplyTo(slot, prefs);
             ConfigurationService.Save(prefs);
@@ -122,46 +163,68 @@ internal sealed partial class PreferencesSession
         }
     }
 
-    /// <summary>Saves settings like <see cref="TrySaveSettings"/>, after pinning older keys to their server.</summary>
+    /// <summary>
+    /// Saves settings like <see cref="TrySaveSettings"/>, after pinning older keys to their server.
+    /// May put a held destination back into <paramref name="config"/>.
+    /// </summary>
     public string? SaveSettings(StreamConfig config, bool advancedVisible)
     {
-        if (_bindKeys)
-        {
-            if (ConfigurationService.TryLoad(out _) && !BindLegacyKeys()) return SettingsSaveFailedNotice;
-            foreach (var slot in Slots) State(slot).Shelf!.Settle();
-        }
-
-        return TrySaveSettings(config, advancedVisible);
-    }
-
-    private bool PrepareStart(StreamConfig config)
-    {
-        if (!BindLegacyKeys()) return false;
+        if (!_bindKeys || SafeMode.IsActive) return TrySaveSettings(config, advancedVisible);
+        string? notice = null;
         foreach (var slot in Slots)
         {
-            var state = State(slot);
-            state.Shown = StreamKeyTarget.Of(slot, config);
-            state.Shelf!.Settle();
+            if (!SyncPending(slot)) notice ??= BindingRetryNotice;
+            if (HeldTarget(slot, StreamKeyTarget.Of(slot, config)) is not { } held) continue;
+            notice = DestinationHeldNotice;
+            if (slot == StreamKeySlot.Also) (config.AlsoSendTo, config.AlsoServerUrl) = (held.Destination, held.ServerUrl);
+            else (config.Destination, config.ServerUrl) = (held.Destination, held.ServerUrl);
         }
 
-        return true;
+        return TrySaveSettings(config, advancedVisible) ?? notice;
+    }
+
+    private void PrepareStart(StreamConfig config, StreamPreferences prefs)
+    {
+        _heldAtStart.Clear();
+        foreach (var slot in Slots)
+        {
+            SyncPending(slot);
+            var shown = State(slot).Shown = StreamKeyTarget.Of(slot, config);
+            if (HeldTarget(slot, shown) is not { } held) continue;
+            held.ApplyTo(slot, prefs);
+            _heldAtStart.Add(slot);
+        }
+    }
+
+    // A start that replaced or cleared the held key can store its destination after all.
+    private string? FinishStart()
+    {
+        string? notice = null;
+        foreach (var slot in _heldAtStart)
+        {
+            var state = State(slot);
+            var problem = state.Legacy ? DestinationHeldNotice : SaveTarget(slot, state.Shown);
+            if (problem != notice) notice = JoinNotices(notice, problem);
+        }
+
+        return notice;
     }
 
     // Keys from earlier versions belong wherever settings pointed at launch. Record that before
-    // settings can point elsewhere. Launch itself writes nothing.
-    private bool BindLegacyKeys()
+    // settings can point elsewhere; launch itself writes nothing. When that fails, only this
+    // output keeps its stored destination, so every other setting still saves.
+    private StreamKeyTarget? HeldTarget(StreamKeySlot slot, StreamKeyTarget wanted)
     {
-        if (SafeMode.IsActive) return true;
-        foreach (var slot in Slots)
+        var state = State(slot);
+        state.Shelf!.Settle();
+        if (!state.Legacy || state.Saved is not { } owner) return null;
+        if (StreamKeyBinding.TryHash(slot, out var hash) && (hash is null || StreamKeyBinding.TryWrite(slot, hash, owner)))
         {
-            var state = State(slot);
-            if (!state.Legacy || state.Saved is not { } owner) continue;
-            if (StreamKeyBinding.CurrentHash(slot) is not { } hash) continue;
-            if (!StreamKeyBinding.TryWrite(slot, hash, owner)) return false;
             state.Legacy = false;
+            return null;
         }
 
-        return true;
+        return wanted.SameServer(owner) ? null : owner;
     }
 
     private static string PlainName(StreamKeySlot slot) => slot == StreamKeySlot.Also ? "second stream key" : "stream key";

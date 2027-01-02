@@ -139,19 +139,14 @@ internal sealed partial class PreferencesSession
     public bool TryChangeReuse(StreamKeySlot slot, bool savePrimary, bool saveAlso, string? key, out string? notice)
     {
         var enabling = slot == StreamKeySlot.Also ? saveAlso : savePrimary;
-        if (_bindKeys && !BindLegacyKeys())
+        if (!TrySaveReuseFlags(savePrimary, saveAlso))
         {
             notice = ReuseSaveFailedNotice;
             return false;
         }
 
-        if (!TrySaveReuseFlags(savePrimary, saveAlso, _bindKeys && enabling && !string.IsNullOrEmpty(key) ? slot : null))
-        {
-            notice = ReuseSaveFailedNotice;
-            return false;
-        }
-
-        notice = Persist(slot, slot == StreamKeySlot.Also ? saveAlso : savePrimary, key);
+        // The destination follows only once the key is safely stored with it.
+        notice = _bindKeys && enabling ? PersistEdited(slot, true, key) : Persist(slot, enabling, key);
         return true;
     }
 
@@ -176,10 +171,11 @@ internal sealed partial class PreferencesSession
             prefs.FirstRunCompleted = true;
             prefs.SaveKeyForReuse = savePrimary;
             prefs.SaveAlsoKeyForReuse = saveAlso;
-            if (_bindKeys && !PrepareStart(config)) throw new IOException(StartSaveFailedNotice);
+            if (_bindKeys) PrepareStart(config, prefs);
             ConfigurationService.Save(prefs);
             var primaryNotice = Persist(StreamKeySlot.Primary, savePrimary, config.StreamKey);
             var keyNotice = JoinNotices(primaryNotice, Persist(StreamKeySlot.Also, saveAlso, config.AlsoStreamKey));
+            if (_bindKeys) keyNotice = JoinNotices(keyNotice, FinishStart());
             return new StartSaveResult(keyNotice, keyNotice);
         }
         catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
@@ -250,7 +246,7 @@ internal sealed partial class PreferencesSession
         }
     }
 
-    private bool TrySaveReuseFlags(bool savePrimary, bool saveAlso, StreamKeySlot? withTarget)
+    private static bool TrySaveReuseFlags(bool savePrimary, bool saveAlso)
     {
         try
         {
@@ -261,7 +257,6 @@ internal sealed partial class PreferencesSession
 
             prefs.SaveKeyForReuse = savePrimary;
             prefs.SaveAlsoKeyForReuse = saveAlso;
-            if (withTarget is { } slot) State(slot).Shown.ApplyTo(slot, prefs);
             ConfigurationService.Save(prefs);
             return true;
         }
@@ -319,7 +314,7 @@ internal sealed partial class PreferencesSession
 
     private static string? PersistCore(StreamKeySlot slot, SlotState state, bool enabled, string? key)
     {
-        if (enabled && string.IsNullOrEmpty(key) && (state.RestoreUnresolved || state.HeldElsewhere))
+        if (enabled && string.IsNullOrEmpty(key) && (state.RestoreUnresolved || state.HeldElsewhere || state.OwnerUnknown))
         {
             return null;
         }
@@ -329,6 +324,8 @@ internal sealed partial class PreferencesSession
             state.RestoreUnresolved = false;
             state.Saved = null;
             state.Legacy = false;
+            state.OwnerUnknown = false;
+            state.Pending = null;
             return StreamKeyStore.Delete(slot) ? null : ClearFailedNotice(slot);
         }
 
@@ -337,6 +334,8 @@ internal sealed partial class PreferencesSession
         {
             state.Saved = target;
             state.Legacy = false;
+            state.OwnerUnknown = false;
+            state.Pending = null;
             return null;
         }
 
@@ -383,6 +382,10 @@ internal sealed partial class PreferencesSession
         public StreamKeyTarget Shown { get; set; } = StreamKeyTarget.Of(string.Empty, string.Empty);
         public StreamKeyTarget? Saved { get; set; }
         public bool Legacy { get; set; }
+        public bool OwnerUnknown { get; set; }
+
+        /// <summary>Where the saved key should be bound once an earlier write can be retried.</summary>
+        public StreamKeyTarget? Pending { get; set; }
 
         /// <summary>The saved key belongs to another server, so an empty field must not delete it.</summary>
         public bool HeldElsewhere => Shelf is not null && Saved is not null && !(Shown.Sends && Saved.SameServer(Shown));
