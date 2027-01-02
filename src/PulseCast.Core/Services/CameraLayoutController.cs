@@ -28,6 +28,7 @@ internal sealed class CameraLayoutController
 
     private readonly StreamService _service;
     private bool _phoneLayersExplicitlyUnbound;
+    private bool _bindBrowserPhone;
 
     public CameraLayoutController(StreamService service) => _service = service;
 
@@ -177,12 +178,23 @@ internal sealed class CameraLayoutController
     /// </summary>
     public PhoneUseView UseMyPhone(Action<string> selectDevice)
     {
+        var browser = _service.PhoneCamera;
+        if (browser.IsRunning)
+        {
+            if (!browser.NeedsNewCode)
+            {
+                browser.Stop();
+                _bindBrowserPhone = false;
+                return new PhoneUseView(DescribePhone(), "Phone camera connection stopped.");
+            }
+
+            return StartBrowserPhone();
+        }
+
         var result = PhoneUseMyPhoneFlow.Resolve(_service.Cameras, pairing: null);
         if (result.Outcome != PhoneUseMyPhoneOutcome.SelectedExistingDevice || result.Device is null)
         {
-            return new PhoneUseView(
-                SourceCatalog.PhoneBrowserPairingNotWiredHonesty,
-                SourceCatalog.PhoneBrowserPairingNotWiredHonesty);
+            return StartBrowserPhone();
         }
 
         var device = result.Device;
@@ -205,11 +217,45 @@ internal sealed class CameraLayoutController
                 $"Use my phone — {device.PlainName} (placeholder; {PreviewLayer.PreviewCaptureInactiveHonesty}).");
     }
 
-    public void RefreshPhoneBindings() =>
+    public string PhoneButtonText =>
+        _service.PhoneCamera.IsRunning && !_service.PhoneCamera.NeedsNewCode
+            ? PhoneCameraHost.StopLabel
+            : "Use my phone";
+
+    private PhoneUseView StartBrowserPhone()
+    {
+        var error = _service.PhoneCamera.Start();
+        if (error is not null)
+        {
+            return new PhoneUseView(error + " " + SourceCatalog.PhoneBrowserPairingOffHonesty, error);
+        }
+
+        _bindBrowserPhone = true;
+        _phoneLayersExplicitlyUnbound = false;
+        return new PhoneUseView(_service.PhoneCamera.Describe(), "Waiting for your phone to connect over Wi-Fi.");
+    }
+
+    public void RefreshPhoneBindings()
+    {
+        if (_bindBrowserPhone && Find(PhoneCameraFeed.DeviceId) is { } browser)
+        {
+            _bindBrowserPhone = false;
+            if (!_phoneLayersExplicitlyUnbound)
+            {
+                EnsurePhoneLayerBound(browser);
+            }
+        }
+
         PhoneLayerBinding.Refresh(_service.Layers, _service.Cameras, _phoneLayersExplicitlyUnbound);
+    }
 
     public string DescribePhone()
     {
+        if (_service.PhoneCamera.IsRunning)
+        {
+            return _service.PhoneCamera.Describe();
+        }
+
         var phoneLayer = FindPhoneLayer();
         if (phoneLayer is { IsBoundToDevice: true })
         {

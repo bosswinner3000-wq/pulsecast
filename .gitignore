@@ -18,5 +18,7 @@ TestResults/
 *.key
 *.pfx
 *.crt
+*.dpapi
+*.dpapi.*.tmp
 .env
 .env.*

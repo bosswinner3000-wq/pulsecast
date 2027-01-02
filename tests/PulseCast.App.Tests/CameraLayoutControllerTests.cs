@@ -121,8 +121,10 @@ public class CameraLayoutControllerTests : IAsyncLifetime
 
         _devices.Remove(Phone);
         _hub.Refresh();
+        _service.PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(
+            new PulseCast.App.Capture.Phone.PhoneCameraFeed(), _hub, findAddress: () => null);
         view = _controller.UseMyPhone(_ => Assert.Fail("No phone is listed."));
-        Assert.Equal(SourceCatalog.PhoneBrowserPairingNotWiredHonesty, view.PairingText);
-        Assert.Equal(view.PairingText, view.Activity);
+        Assert.EndsWith(SourceCatalog.PhoneBrowserPairingOffHonesty, view.PairingText);
+        Assert.StartsWith(view.Activity, view.PairingText);
     }
 }

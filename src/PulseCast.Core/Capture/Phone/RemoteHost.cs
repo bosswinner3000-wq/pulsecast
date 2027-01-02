@@ -71,9 +71,9 @@ internal sealed class RemoteHost
             "Stop remote",
             $"Code {pairing.PairingCode} — open {pairing.RemoteUrl}. "
             + "Layouts, mute, privacy, replay, Take, and Go live from the phone. "
-            + "Local HTTP on this Wi-Fi; trusted HTTPS soak is deferred. "
+            + "Local HTTP on this Wi-Fi. "
             + PulseCastRemote.CombinedHonesty,
-            "PulseCast Remote started — same Wi-Fi pairing as Use my phone. Local network only.");
+            "PulseCast Remote started. Local network only.");
     }
 
     public void Stop()

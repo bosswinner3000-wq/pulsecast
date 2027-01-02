@@ -35,11 +35,18 @@ public class MainFormPhoneTests
     }
 
     [Fact]
-    public void UseMyPhone_ShowsPairingHonesty_WhenNoPhoneIsListed()
+    public void UseMyPhone_StartsAndStopsBrowserPairing_WhenNoPhoneIsListed()
     {
         RunSta(() =>
         {
             using var form = ShowForm();
+            var dir = Directory.CreateTempSubdirectory("pulsecast-phone-").FullName;
+            var host = form.SessionService.PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(
+                form.SessionService.PhoneCamera.Feed,
+                form.SessionService.Cameras,
+                new PulseCast.App.Capture.Phone.LocalHttpsCertificate(dir),
+                () => System.Net.IPAddress.Loopback,
+                port: 0);
             var usePhone = form.Controls.Find("useMyPhoneButton", true).FirstOrDefault() as Button;
             var pairing = form.Controls.Find("phonePairingLabel", true).FirstOrDefault() as Label;
             Assert.NotNull(usePhone);
@@ -48,14 +55,20 @@ public class MainFormPhoneTests
             usePhone!.PerformClick();
             Application.DoEvents();
 
-            AssertHonestPairingCopy(pairing!.Text);
-            Assert.Contains("not wired", pairing.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("USB", pairing.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("Phone Link", pairing.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("Your phone is ready", pairing.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.True(host.IsRunning);
+            Assert.Contains("https://127.0.0.1:", pairing!.Text, StringComparison.Ordinal);
+            Assert.Contains(host.Pairing!.PairingCode, pairing.Text, StringComparison.Ordinal);
+            Assert.Equal("Stop phone camera", usePhone.Text);
             Assert.DoesNotContain(
                 form.SessionService.Layers.Layers,
                 l => l.Kind == PreviewLayerKind.PhoneStub && l.HasLiveCapture);
+
+            usePhone.PerformClick();
+            Application.DoEvents();
+            Assert.False(host.IsRunning);
+            Assert.Equal("Use my phone", usePhone.Text);
+            AssertHonestPairingCopy(pairing.Text);
+            Directory.Delete(dir, recursive: true);
         });
     }
 
