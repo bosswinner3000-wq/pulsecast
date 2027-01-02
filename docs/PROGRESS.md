@@ -14,6 +14,10 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Live camera capture (PR #22)** | **Merged** (`710ff5d862ddbfa226eca6e2c1210aa999b32570`) |
 | **6.1 phase 1: user data location** | **In progress on `cursor/m61-app-data-paths-c975`** |
 
+## Camera mode probe fix
+
+The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was found but reported no modes. Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-20270101-211707`. `NoMoreTypes` held `0xC00D36B3` (`MF_E_INVALIDSTREAMNUMBER`) instead of `0xC00D36B9` (`MF_E_NO_MORE_TYPES`), so every mode listing threw at the end. A test now checks the value against a real source reader. Retest on the Dell: **NOT RUN**.
+
 ## Milestone 6.1
 
 Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. No installer writes the marker until phase 2.
