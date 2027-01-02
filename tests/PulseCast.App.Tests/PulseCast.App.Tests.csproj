@@ -18,5 +18,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PulseCast.App\PulseCast.App.csproj" />
+    <ProjectReference Include="..\..\src\PulseCast.Core\PulseCast.Core.csproj" />
   </ItemGroup>
 </Project>

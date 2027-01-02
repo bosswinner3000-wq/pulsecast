@@ -17,6 +17,7 @@ on:
       - scripts/Test-Installer.ps1
       - src/PulseCast.App/Program.cs
       - src/PulseCast.App/PulseCast.App.csproj
+      - src/PulseCast.Core/PulseCast.Core.csproj
 
 permissions:
   contents: read
