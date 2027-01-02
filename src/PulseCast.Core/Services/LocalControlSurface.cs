@@ -131,17 +131,42 @@ public sealed class LocalControlSurface : ILocalControlSurface
 
     public void Stop() => _stop();
 
+    // Microphones the hotkey muted, and the change counts right after, so any manual change voids it.
+    private (bool Mic, bool Phone, int MicChanges, int PhoneChanges)? _hotkeyMuted;
+
     public void ToggleMute()
     {
-        if (!PhoneInUse)
+        var (mic, phone) = (_mixer.Microphone, _mixer.Phone);
+        var remembered = _hotkeyMuted is { } m && m.MicChanges == mic.MuteChanges && m.PhoneChanges == phone.MuteChanges
+            ? _hotkeyMuted
+            : null;
+        _hotkeyMuted = null;
+
+        if (!PhoneInUse && remembered is null)
         {
-            SetMicrophoneMuted(!_mixer.Microphone.IsMuted);
+            SetMicrophoneMuted(!mic.IsMuted);
             return;
         }
 
-        // The hotkey covers both microphones and mutes them while either one is live.
-        _mixer.Phone.IsMuted = !_mixer.Microphone.IsMuted || !_mixer.Phone.IsMuted;
-        SetMicrophoneMuted(_mixer.Phone.IsMuted);
+        if (remembered is { } restore)
+        {
+            // Restore only what the hotkey muted, so a microphone muted by hand stays muted.
+            if (restore.Phone) phone.IsMuted = false;
+            SetMicrophoneMuted(restore.Mic ? false : mic.IsMuted);
+        }
+        else if (mic.IsMuted && phone.IsMuted)
+        {
+            phone.IsMuted = false;
+            SetMicrophoneMuted(false);
+        }
+        else
+        {
+            var (muteMic, mutePhone) = (!mic.IsMuted, !phone.IsMuted);
+            phone.IsMuted = true;
+            mic.IsMuted = true;
+            _hotkeyMuted = (muteMic, mutePhone, mic.MuteChanges, phone.MuteChanges);
+            _afterMuteChanged?.Invoke();
+        }
     }
 
     public void SaveReplay() => _saveReplay?.Invoke();

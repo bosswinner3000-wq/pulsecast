@@ -274,7 +274,7 @@ Automated tests with a stub encoder cover hiding first, ending the stream, grace
 
 - Remote now lasts while it is used: each valid request extends it by 30 minutes, up to 12 hours in total. Lockouts are unchanged. The app updates the expiry time and shows "Remote expired" when it ends.
 - The remote page stops polling after a 403. Missing codes and codes from recent sessions are refused without counting toward a lockout.
-- Remote has a phone microphone mute, and the mute shortcut covers both microphones while the phone camera is on. Slower commands report their final result in later status.
+- Remote has a phone microphone mute, and the mute shortcut covers both microphones while the phone camera is on. Pressing it again restores only the microphones it muted. Slower commands report their final result in later status.
 - While live, the app hides the remote address and code and the phone QR code until the user chooses to show them after a warning.
 - Remote listens only on the local network address the phone camera would choose, accepts only local clients, and allows 8 connections per device.
 
