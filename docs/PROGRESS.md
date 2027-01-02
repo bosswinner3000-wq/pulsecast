@@ -91,6 +91,14 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 - Hardware / on-screen / DPI soak — deferred to the batched hardware pass
 - Payments, pricing
 
+## Hide everything ends the stream
+
+Choosing Hide everything (still labeled "Privacy off" in the WinForms window and on Remote) hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
+
+**Default decision:** ending the stream was chosen as the default on Jan 1, 2027, when Colin skipped the question. Colin can change it. Setting `StreamSessionController.EndStreamOnPrivacyOff` to `false` restores the earlier behavior, where the stream keeps running while hidden.
+
+Automated tests with a stub encoder cover hiding first, ending the stream, graceful encoder quit while recording, and hiding during startup. CI results are recorded on the PR. Real recording and Dell hardware check: **NOT RUN**.
+
 ## Leftover saved-key and remote fixes
 
 - Saved keys: both restore notices (and an unreadable-preferences notice) are shown together. A failed re-save says the previously saved key will come back on the next launch, and that notice survives Go live. Key presence checks treat access errors as "may exist".
