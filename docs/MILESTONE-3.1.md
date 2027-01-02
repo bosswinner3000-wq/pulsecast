@@ -29,7 +29,7 @@ A few named layouts (Screen, Screen and camera, Camera) switchable without a col
 - **Capture card / virtual camera** — stubs until 3.2 device support
 - **Your screen / Window** — live via existing WGC picker in Settings (not fake overlay tiles)
 - **Studio Mode / collection manager** — not present
-- **Layouts and sources** — session state only; they are not written to `pulsecast.json`
+- **Layouts and sources** — session state only in 3.1; they are not written to `pulsecast.json`. They are now saved in `pulsecast-layouts.json` (see `docs/PROGRESS.md`)
 - **Screen layout** — hides currently visible device stubs (camera / phone / card / virtual camera) and leaves Image / Text. Leaving Screen restores stubs that Screen hid automatically. Adding or un-hiding a device stub while Screen is selected changes the honesty line to Custom.
 - Live camera, phone ingest, Dell soak, real GPU encode — **PulseCast Dev** owns evidence. Mocks cannot replace those.
 
@@ -44,7 +44,7 @@ A few named layouts (Screen, Screen and camera, Camera) switchable without a col
 | Layout switch on fake capture + stub FFmpeg | Windows CI mocks | `FakeCaptureLayoutPipelineTests`, `StreamServiceLayoutIntegrationTests` |
 | Privacy cover survives layout switch | STA / pipe mocks | `MainFormLayoutsSourcesTests`, layout pipeline tests |
 | Vertical crop/placement independent of named layout | Pipe mocks | `FakeCaptureLayoutPipelineTests`, `StreamServiceLayoutIntegrationTests` |
-| Layouts/sources not persisted | Unit | `LayoutPersistenceTests` |
+| Layouts/sources kept out of `pulsecast.json` | Unit | `LayoutPersistenceTests` |
 | User camera placement survives layout round-trip | Unit / compositor | `NamedLayoutTests`, `LayerOverlayCompositorTests` |
 | Screen restores auto-hidden device stubs | Unit / STA | `NamedLayoutTests`, `MainFormLayoutsSourcesTests` |
 | Screen label stays honest after add/unhide | Unit / STA | `NamedLayoutTests`, `MainFormLayoutsSourcesTests` |
