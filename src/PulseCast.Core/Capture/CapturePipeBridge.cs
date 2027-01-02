@@ -445,11 +445,9 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
         try
         {
             using var client = new NamedPipeClientStream(".", leaf, PipeDirection.In);
-            var connect = client.ConnectAsync();
-            if (!connect.Wait(TimeSpan.FromMilliseconds(250)))
-            {
-                return;
-            }
+            // A bounded connect. An abandoned ConnectAsync() keeps a thread pool worker
+            // spinning forever, and a few of those hold up the other output's writes.
+            client.Connect(250);
         }
         catch (Exception)
         {

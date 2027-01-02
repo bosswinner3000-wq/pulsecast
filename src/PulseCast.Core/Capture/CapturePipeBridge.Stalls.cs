@@ -49,35 +49,96 @@ public sealed partial class CapturePipeBridge
     }
 
     /// <summary>
-    /// When one encoder stops reading audio, the other gets no audio and stops reading
-    /// video. Only the lane whose write blocked first is ended. The other gets a fresh limit.
+    /// When one encoder stops reading, the other is left waiting for its missing input.
+    /// Only one lane is ended. The other gets a fresh limit.
     /// </summary>
     private void OnLaneStall(int lane, VerticalWriteWatchdog watchdog, TimeSpan limit, Action onStall)
     {
         lock (_landscapeGate)
         {
             if (_stopping || !ReferenceEquals(_laneWatchdogs[lane], watchdog)) return;
-            var other = 1 - lane;
-            if (_laneWatches[other] is { } watch)
+            if (_laneWatches[1 - lane] is not null && TryFindCrossedWrites(limit, out var videoLane))
             {
-                var theirs = OldestWrite(other);
-                if (theirs < OldestWrite(lane))
-                {
-                    ArmLane(lane, limit, onStall);
-                    return;
-                }
-
-                ArmLane(other, watch.Limit, watch.OnStall);
+                _ = BlameAfterProbeAsync(videoLane, limit);
+                return;
             }
 
-            _laneWatches[lane] = null;
+            Blame(lane);
         }
 
         onStall();
     }
 
-    private long OldestWrite(int lane) =>
-        Math.Min(_watchedPipes[lane, 0]?.Since ?? long.MaxValue, _watchedPipes[lane, 1]?.Since ?? long.MaxValue);
+    // One lane holds up video and the other holds up audio. Either could be the cause.
+    private bool TryFindCrossedWrites(TimeSpan limit, out int videoLane)
+    {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var settled = (long)(limit.TotalSeconds / 4 * System.Diagnostics.Stopwatch.Frequency);
+        bool Blocked(int lane, int stream) =>
+            _watchedPipes[lane, stream] is { Since: not long.MaxValue } pipe && now - pipe.Since >= settled;
+
+        for (videoLane = 0; videoLane < 2; videoLane++)
+        {
+            if (Blocked(videoLane, VerticalWriteWatchdog.Video) && Blocked(1 - videoLane, VerticalWriteWatchdog.Audio))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Which write began first does not show the cause, so this lets audio past the lane
+    /// holding it up. If the other lane then takes video, it was only waiting for audio.
+    /// </summary>
+    private async Task BlameAfterProbeAsync(int videoLane, TimeSpan limit)
+    {
+        var audioLane = 1 - videoLane;
+        var video = _watchedPipes[videoLane, VerticalWriteWatchdog.Video]!;
+        var since = video.Since;
+        var watches = new[] { _laneWatches[0]!.Value, _laneWatches[1]!.Value };
+        var probes = new VerticalWriteWatchdog[2];
+        for (var lane = 0; lane < 2; lane++)
+        {
+            _laneWatchdogs[lane]?.Dispose();
+            _laneWatchdogs[lane] = probes[lane] = new VerticalWriteWatchdog(limit, () => { });
+        }
+
+        _watchedPipes[audioLane, VerticalWriteWatchdog.Audio]!.Bypass();
+        var patience = TimeSpan.FromSeconds(Math.Min(3, limit.TotalSeconds / 2));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var resumed = false;
+        while (!resumed && clock.Elapsed < patience)
+        {
+            await Task.Delay(20).ConfigureAwait(false);
+            lock (_landscapeGate) resumed = video.Since != since;
+        }
+
+        var blamed = resumed ? audioLane : videoLane;
+        lock (_landscapeGate)
+        {
+            if (_stopping) return;
+            // A lane that was replaced meanwhile is left alone.
+            for (var lane = 0; lane < 2; lane++)
+            {
+                if (!ReferenceEquals(_laneWatchdogs[lane], probes[lane]))
+                {
+                    var kept = 1 - lane;
+                    if (ReferenceEquals(_laneWatchdogs[kept], probes[kept])) ArmLane(kept, watches[kept].Limit, watches[kept].OnStall);
+                    return;
+                }
+            }
+
+            Blame(blamed);
+        }
+
+        try { watches[blamed].OnStall(); } catch { /* The encoder may already be gone. */ }
+    }
+
+    private void Blame(int lane)
+    {
+        if (_laneWatches[1 - lane] is { } watch) ArmLane(1 - lane, watch.Limit, watch.OnStall);
+        _laneWatches[lane] = null;
+    }
 
     private void StopLaneWatchdogs()
     {
@@ -98,6 +159,9 @@ public sealed partial class CapturePipeBridge
 
     private sealed class WatchedPipe(Stream inner, CapturePipeBridge owner, int lane, int stream) : Stream
     {
+        private TaskCompletionSource? _bypass;
+        private Task? _bypassed;
+
         public long Since { get; private set; } = long.MaxValue;
 
         public void Adopt(VerticalWriteWatchdog watchdog)
@@ -105,23 +169,51 @@ public sealed partial class CapturePipeBridge
             if (Since != long.MaxValue) watchdog.Begin(stream);
         }
 
+        /// <summary>Releases the pump. The write stays pending and later ones are skipped until it ends.</summary>
+        public void Bypass() => _bypass?.TrySetResult();
+
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            if (_bypassed is { } pending)
+            {
+                if (!pending.IsCompleted) throw new IOException("An earlier write is still pending.");
+                _ = pending.Exception;
+                _bypassed = null;
+            }
+
+            TaskCompletionSource? bypass = null;
             lock (owner._landscapeGate)
             {
                 Since = System.Diagnostics.Stopwatch.GetTimestamp();
                 owner._laneWatchdogs[lane]?.Begin(stream);
+                if (stream == VerticalWriteWatchdog.Audio)
+                    _bypass = bypass = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
 
             try
             {
-                await inner.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
+                var write = inner.WriteAsync(buffer, cancellationToken);
+                if (bypass is null || write.IsCompleted)
+                {
+                    await write.ConfigureAwait(false);
+                    return;
+                }
+
+                var task = write.AsTask();
+                if (await Task.WhenAny(task, bypass.Task).ConfigureAwait(false) != task && !task.IsCompleted)
+                {
+                    _bypassed = task;
+                    throw new IOException("The write was bypassed.");
+                }
+
+                await task.ConfigureAwait(false);
             }
             finally
             {
                 lock (owner._landscapeGate)
                 {
                     Since = long.MaxValue;
+                    _bypass = null;
                     owner._laneWatchdogs[lane]?.End(stream);
                 }
             }

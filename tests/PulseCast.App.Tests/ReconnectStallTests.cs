@@ -180,7 +180,7 @@ public sealed class ReconnectStallTests : IDisposable
     }
 
     [Fact(Timeout = 20000)]
-    public async Task OnlyTheLaneThatBlockedFirst_IsBlamed()
+    public async Task OnlyTheLaneThatStoppedReading_IsBlamed()
     {
         await using var session = StaticSession();
         await session.StartAsync();
@@ -203,15 +203,27 @@ public sealed class ReconnectStallTests : IDisposable
             clients.Add(audio);
             await Task.Delay(500); // Landscape audio blocks first.
 
-            // Like FFmpeg starved of audio, this client then stops reading video.
+            // Like FFmpeg starved of audio, this client reads video only once audio arrives.
+            var verticalAudio = PipeTestIo.Connect(bridge.VerticalAudioPipePath!);
+            clients.Add(verticalAudio);
             var vertical = PipeTestIo.Connect(bridge.VerticalVideoPipePath!);
             clients.Add(vertical);
             Assert.Equal(1, await PipeTestIo.ReadExactAsync(vertical, new byte[1], PipeTestIo.DefaultReadTimeout));
+            var stopReading = 0;
+            _ = Task.Run(async () =>
+            {
+                await PipeTestIo.ReadExactAsync(verticalAudio, new byte[1], PipeTestIo.DefaultReadTimeout);
+                Drain(verticalAudio, _ => { });
+                var buffer = new byte[1 << 16];
+                try { while (Volatile.Read(ref stopReading) == 0 && await vertical.ReadAsync(buffer) > 0) { } }
+                catch (Exception) { /* closed */ }
+            });
 
             await first.Task.WaitAsync(TimeSpan.FromSeconds(6));
             await Task.Delay(1000);
             Assert.False(second.Task.IsCompleted, "The lane that was only waiting was blamed too.");
             // A lane that stays blocked afterwards is still caught.
+            Volatile.Write(ref stopReading, 1);
             await second.Task.WaitAsync(TimeSpan.FromSeconds(6));
         }
         finally

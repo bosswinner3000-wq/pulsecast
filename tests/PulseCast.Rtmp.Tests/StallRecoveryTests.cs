@@ -207,7 +207,7 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         while (!done())
         {
             if (_clock.Elapsed > TimeSpan.FromSeconds(22) || _service.Status == StreamStatus.Failed)
-                Assert.Fail($"Gave up waiting for {what}. {_service.Status} ({_launches.Count} launches) '{_service.LastFailure}' '{_service.LastStderrRedacted}'");
+                Assert.Fail($"Gave up waiting for {what}. {_service.Status} ({_launches.Count} launches, {Volatile.Read(ref _secondLaunches)} on the second output) '{_service.LastFailure}' '{_service.LastStderrRedacted}'");
             await Task.Delay(20);
         }
     }
