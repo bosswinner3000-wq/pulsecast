@@ -97,6 +97,34 @@ public class MediaFoundationCameraTests
         Assert.Equal(30000u, mode.FrameRateNumerator);
         Assert.Equal(1001u, mode.FrameRateDenominator);
         Assert.Equal("1080p · 30 fps", mode.DisplayLabel);
+        Assert.NotEqual(
+            mode.IdentityKey,
+            MediaFoundationDevice.CreateMode(1920, 1080, 30, 1, MediaFoundationInterop.VideoFormatRgb32).IdentityKey);
+    }
+
+    [Fact]
+    public async Task SimulatedStopAsync_DoesNotRaiseSourceClosed()
+    {
+        var device = new CameraDeviceInfo(
+            "sim-small-cam",
+            "Acme UVC",
+            CameraDeviceKind.Webcam,
+            IsUvcClassCompliant: true,
+            Modes: new[] { new CameraCaptureMode(8, 8, 30, "YUY2") },
+            VendorHonestyNote: string.Empty);
+        await using var source = new SimulatedCameraCaptureSource(device, device.Modes[0]);
+        using var queue = new BoundedSampleQueue<VideoFrameSample>(2);
+        var closed = 0;
+        source.SourceClosed += () => closed++;
+
+        await source.StartAsync(queue, new PrivacyGate(), new CopyAccounting(), CancellationToken.None);
+        await source.StopAsync();
+
+        Assert.True(source.IsClosed);
+        Assert.Equal(0, closed);
+
+        source.CloseSource();
+        Assert.Equal(0, closed);
     }
 
     [Fact]

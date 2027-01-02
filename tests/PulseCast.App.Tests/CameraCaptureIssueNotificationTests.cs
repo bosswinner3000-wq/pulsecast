@@ -36,6 +36,38 @@ public class CameraCaptureIssueNotificationTests
         });
     }
 
+    [Fact]
+    public void FirstLiveFrame_NotifiesInspector_WhenPlaceholderHasNoIssue()
+    {
+        RunSta(() =>
+        {
+            var graph = new PreviewLayerGraph();
+            var camera = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
+            var device = new CameraDeviceInfo(
+                "sim-small-cam",
+                "Acme UVC",
+                CameraDeviceKind.Webcam,
+                IsUvcClassCompliant: true,
+                Modes: new[] { new CameraCaptureMode(8, 8, 30, "YUY2") },
+                VendorHonestyNote: string.Empty);
+            CameraLayerBinder.Bind(camera, device, device.Modes[0]);
+            using var panel = new LayerInspectorPanel(graph);
+            var label = FindControl<Label>(panel, "layerHonestyLabel");
+            Assert.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, label.Text, StringComparison.OrdinalIgnoreCase);
+            var notifications = 0;
+            camera.CaptureIssueChanged += () => notifications++;
+
+            camera.SetSolidSource(8, 8, 11, 22, 33);
+
+            Assert.Equal(1, notifications);
+            Assert.DoesNotContain(PreviewLayer.PreviewCaptureInactiveHonesty, label.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("placeholder", label.Text, StringComparison.OrdinalIgnoreCase);
+
+            camera.SetSolidSource(8, 8, 12, 23, 34);
+            Assert.Equal(1, notifications);
+        });
+    }
+
     private static T FindControl<T>(Control parent, string name) where T : Control
     {
         foreach (Control child in parent.Controls)

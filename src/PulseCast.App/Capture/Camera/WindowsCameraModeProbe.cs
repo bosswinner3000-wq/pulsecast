@@ -7,11 +7,11 @@ namespace PulseCast.App.Capture.Camera;
 [SupportedOSPlatform("windows10.0.19041")]
 internal static class WindowsCameraModeProbe
 {
-    public static IReadOnlyList<CameraCaptureMode> TryProbe(string symbolicLink)
+    public static CameraModeProbeResult TryProbe(string symbolicLink)
     {
         if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(symbolicLink))
         {
-            return Array.Empty<CameraCaptureMode>();
+            return CameraModeProbeResult.Empty;
         }
 
         IMFMediaSource? source = null;
@@ -20,12 +20,16 @@ internal static class WindowsCameraModeProbe
         {
             source = MediaFoundationDevice.OpenMediaSource(symbolicLink);
             reader = MediaFoundationDevice.CreateReader(source, callback: null);
-            return MediaFoundationDevice.ReadModes(reader);
+            return new CameraModeProbeResult(MediaFoundationDevice.ReadModes(reader), FailureHResult: null);
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException
+        catch (COMException ex)
+        {
+            return new CameraModeProbeResult(Array.Empty<CameraCaptureMode>(), ex.HResult);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException
                                        or TypeLoadException or DllNotFoundException or EntryPointNotFoundException)
         {
-            return Array.Empty<CameraCaptureMode>();
+            return CameraModeProbeResult.Empty;
         }
         finally
         {
@@ -33,4 +37,11 @@ internal static class WindowsCameraModeProbe
             MediaFoundationDevice.Shutdown(ref source);
         }
     }
+}
+
+internal readonly record struct CameraModeProbeResult(
+    IReadOnlyList<CameraCaptureMode> Modes,
+    int? FailureHResult)
+{
+    public static CameraModeProbeResult Empty { get; } = new(Array.Empty<CameraCaptureMode>(), null);
 }

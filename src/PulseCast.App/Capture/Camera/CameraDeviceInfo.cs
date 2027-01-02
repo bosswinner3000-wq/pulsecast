@@ -7,7 +7,8 @@ public sealed record CameraDeviceInfo(
     CameraDeviceKind Kind,
     bool IsUvcClassCompliant,
     IReadOnlyList<CameraCaptureMode> Modes,
-    string VendorHonestyNote)
+    string VendorHonestyNote,
+    int? ModeProbeHResult = null)
 {
     public const string VendorNonUvcHonesty =
         "Vendor-proprietary (non-UVC) cards may still need the vendor's own driver. "

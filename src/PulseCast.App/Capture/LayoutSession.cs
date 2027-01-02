@@ -107,7 +107,8 @@ public sealed class LayoutSession
         if (!string.IsNullOrWhiteSpace(remembered))
         {
             var match = device.Modes.FirstOrDefault(m =>
-                string.Equals(m.DisplayLabel, remembered, StringComparison.Ordinal));
+                string.Equals(m.IdentityKey, remembered, StringComparison.Ordinal)
+                || string.Equals(m.DisplayLabel, remembered, StringComparison.Ordinal));
             if (match is not null)
             {
                 return match;

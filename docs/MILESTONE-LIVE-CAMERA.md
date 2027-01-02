@@ -1,0 +1,28 @@
+# Live camera capture — Media Foundation BGRA source reader
+
+GitHub pull request into `main` on `bosswinner3000-wq/pulsecast`: [PR #22](https://github.com/bosswinner3000-wq/pulsecast/pull/22).
+
+## Goal
+Open real webcam / capture-card frames through an asynchronous Media Foundation source reader and show plain-language capture errors, while keeping `PULSECAST_CAMERA_BACKEND=sim` for CI.
+
+## Base
+- Branch: `feat/live-camera-capture`
+- Builds on Milestone 3.2 camera listing, binding, and simulated frames
+- GitHub SoT: `bosswinner3000-wq/pulsecast`
+
+## Scope
+- `WindowsMediaFoundationCameraSource` async BGRA reader, privacy admission, and unexpected-close HRESULT mapping
+- Simulated factory when `PULSECAST_CAMERA_BACKEND=sim`
+- Capture-pump close/reopen: unexpected close keeps the issue, retries only on hub refresh or camera/mode rebind, and waits for teardown
+- Intentional `StopAsync` does not raise `SourceClosed` on the simulated source
+- Each `MFEnumDeviceSources` activate pointer is released, including unprocessed slots after a mid-enumeration failure
+- Exact mode identity (`IdentityKey`) so 30000/1001 and 30/1 stay distinct
+- Probe failures surface mapped Windows privacy / in-use messages; an empty mode list on refresh does not close a live source
+
+## Honesty / deferrals
+- Live Dell webcam / capture-card test — **NOT RUN** (needs Colin's confirmation)
+- `PULSECAST_LIVE_CAMERA_TEST=1` hardware tests exist and stay off in CI
+- Hardware / DPI / soak — batched hardware pass after the Dell live camera test
+
+## Exact next step
+Colin-approved Dell live camera test, then the batched hardware pass.

@@ -74,10 +74,9 @@ public sealed class SimulatedCameraCaptureSource : IVideoCaptureSource
             try { await _loopTask.ConfigureAwait(false); } catch { /* ignore */ }
         }
 
-        if (Interlocked.Exchange(ref _closed, 1) == 0)
-        {
-            SourceClosed?.Invoke();
-        }
+        // Intentional StopAsync / DisposeAsync close the source without SourceClosed.
+        // Unexpected capture loss uses CloseSource(), matching the Media Foundation source.
+        Interlocked.Exchange(ref _closed, 1);
     }
 
     public async ValueTask DisposeAsync()

@@ -1757,7 +1757,7 @@ public class MainForm : Form
             _cameraModeBox.Items.Add(new CameraModeItem(mode, mode.DisplayLabel));
         }
 
-        var remembered = _streamService.Layouts.ResolvePreferredMode(device)?.DisplayLabel;
+        var remembered = _streamService.Layouts.ResolvePreferredMode(device)?.IdentityKey;
         _cameraModeBox.SelectedIndex = CameraPickerSelection.ModeIndexAfterRefresh(device.Modes, remembered);
     }
 
@@ -1813,7 +1813,7 @@ public class MainForm : Form
 
         if (device is not null && modeItem?.Mode is not null)
         {
-            _streamService.Layouts.RememberCameraMode(device.Id, modeItem.Mode.DisplayLabel);
+            _streamService.Layouts.RememberCameraMode(device.Id, modeItem.Mode.IdentityKey);
         }
 
         CameraLayerBinder.ApplyPickerSelection(

@@ -122,38 +122,63 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
                 }
 
                 var list = new List<CameraDeviceInfo>((int)count);
-                for (var i = 0; i < (int)count; i++)
+                var nextUnreleased = 0;
+                try
                 {
-                    var slot = Marshal.ReadIntPtr(devicesPtr, i * IntPtr.Size);
-                    if (slot == IntPtr.Zero)
+                    for (var i = 0; i < (int)count; i++)
                     {
-                        continue;
-                    }
+                        var slot = Marshal.ReadIntPtr(devicesPtr, i * IntPtr.Size);
+                        nextUnreleased = i + 1;
+                        if (slot == IntPtr.Zero)
+                        {
+                            continue;
+                        }
 
-                    var source = (IMFAttributes)Marshal.GetObjectForIUnknown(slot);
-                    Marshal.Release(slot);
-                    try
-                    {
-                        var name = ReadStringAttribute(source, MfDevsourceAttributeFriendlyName) ?? $"Camera {i + 1}";
-                        var id = ReadStringAttribute(source, MfDevsourceAttributeSourceTypeVidcapSymbolicLink)
-                                 ?? $"mf-vidcap-{i}";
-                        var kind = CameraDeviceClassifier.Classify(name);
-                        var uvc = CameraDeviceClassifier.LooksUvcClassCompliant(name, kind);
-                        // Empty modes are honest — never invent 4K · 120 fps.
-                        var modes = WindowsCameraModeProbe.TryProbe(id);
-                        list.Add(
-                            new CameraDeviceInfo(
-                                id,
-                                name,
-                                kind,
-                                uvc,
-                                modes,
-                                uvc ? string.Empty : CameraDeviceInfo.VendorNonUvcHonesty));
+                        IMFAttributes? source = null;
+                        try
+                        {
+                            // MFEnumDeviceSources returns one owned reference per activate.
+                            // GetObjectForIUnknown AddRefs; release the original pointer afterwards.
+                            source = (IMFAttributes)Marshal.GetObjectForIUnknown(slot);
+                        }
+                        finally
+                        {
+                            Marshal.Release(slot);
+                        }
+
+                        if (source is null)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            var name = ReadStringAttribute(source, MfDevsourceAttributeFriendlyName) ?? $"Camera {i + 1}";
+                            var id = ReadStringAttribute(source, MfDevsourceAttributeSourceTypeVidcapSymbolicLink)
+                                     ?? $"mf-vidcap-{i}";
+                            var kind = CameraDeviceClassifier.Classify(name);
+                            var uvc = CameraDeviceClassifier.LooksUvcClassCompliant(name, kind);
+                            // Empty modes are honest — never invent 4K · 120 fps.
+                            var probe = WindowsCameraModeProbe.TryProbe(id);
+                            list.Add(
+                                new CameraDeviceInfo(
+                                    id,
+                                    name,
+                                    kind,
+                                    uvc,
+                                    probe.Modes,
+                                    uvc ? string.Empty : CameraDeviceInfo.VendorNonUvcHonesty,
+                                    probe.FailureHResult));
+                        }
+                        finally
+                        {
+                            Marshal.ReleaseComObject(source);
+                        }
                     }
-                    finally
-                    {
-                        Marshal.ReleaseComObject(source);
-                    }
+                }
+                finally
+                {
+                    ReleaseUnprocessedActivates(devicesPtr, count, nextUnreleased);
                 }
 
                 return list;
@@ -202,6 +227,23 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
         }
 
         return list;
+    }
+
+    private static void ReleaseUnprocessedActivates(IntPtr devicesPtr, uint count, int nextUnreleased)
+    {
+        if (devicesPtr == IntPtr.Zero)
+        {
+            return;
+        }
+
+        for (var i = nextUnreleased; i < (int)count; i++)
+        {
+            var slot = Marshal.ReadIntPtr(devicesPtr, i * IntPtr.Size);
+            if (slot != IntPtr.Zero)
+            {
+                Marshal.Release(slot);
+            }
+        }
     }
 
     private static string? ReadStringAttribute(IMFAttributes attributes, Guid key)

@@ -54,7 +54,8 @@ public static class CameraPickerSelection
         {
             for (var i = 0; i < modes.Count; i++)
             {
-                if (string.Equals(modes[i].DisplayLabel, rememberedLabel, StringComparison.Ordinal))
+                if (string.Equals(modes[i].IdentityKey, rememberedLabel, StringComparison.Ordinal)
+                    || string.Equals(modes[i].DisplayLabel, rememberedLabel, StringComparison.Ordinal))
                 {
                     return i;
                 }
@@ -64,9 +65,7 @@ public static class CameraPickerSelection
         var auto = CameraCaptureMode.AutoPick(modes);
         for (var i = 0; i < modes.Count; i++)
         {
-            if (modes[i].Width == auto.Width
-                && modes[i].Height == auto.Height
-                && modes[i].FramesPerSecond == auto.FramesPerSecond)
+            if (string.Equals(modes[i].IdentityKey, auto.IdentityKey, StringComparison.Ordinal))
             {
                 return i;
             }

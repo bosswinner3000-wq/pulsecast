@@ -22,3 +22,6 @@ deadline and a concurrent connection cap. Trusted local HTTPS soak and real-phon
 Milestone 5.5 polishes first-run, session copy, and the Remote/phone pages. Stream keys stay out of
 `pulsecast.json`. Optional Save key for reuse (off by default) stores keys only as Windows DPAPI
 CurrentUser ciphertext beside the preferences file.
+Live camera capture (PR #22, in progress) opens Windows Media Foundation BGRA frames through an
+asynchronous source reader. CI keeps `PULSECAST_CAMERA_BACKEND=sim`. The pipeline bridge to FFmpeg
+remains CPU named pipes.

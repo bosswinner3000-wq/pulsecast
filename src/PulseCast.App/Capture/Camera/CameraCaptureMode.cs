@@ -17,6 +17,19 @@ public sealed record CameraCaptureMode(
             ? (FrameRateNumerator, FrameRateDenominator)
             : ((uint)FramesPerSecond, 1);
 
+    /// <summary>
+    /// Exact capture identity: size, native frame-rate ratio, and subtype.
+    /// Display labels can collide (for example 30000/1001 and 30/1 both show 30 fps).
+    /// </summary>
+    public string IdentityKey
+    {
+        get
+        {
+            var (numerator, denominator) = CaptureFrameRate;
+            return $"{Width}x{Height}:{numerator}/{denominator}:{Subtype}";
+        }
+    }
+
     public string DisplayLabel
     {
         get
