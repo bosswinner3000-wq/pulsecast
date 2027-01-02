@@ -10,7 +10,7 @@ internal sealed record HeldScreenFrame(byte[] Bgra, int Width, int Height, long 
 /// Pumps queued CPU frames/samples into Windows named pipes for FFmpeg rawvideo/s16le inputs.
 /// Bridge is explicitly CPU-copy based; see <see cref="CopyAccounting"/>.
 /// </summary>
-public sealed class CapturePipeBridge : IAsyncDisposable
+public sealed partial class CapturePipeBridge : IAsyncDisposable
 {
     private readonly CaptureSession _session;
     private readonly D3D11FrameCompositor _compositor;
@@ -21,15 +21,15 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private readonly bool _publishVertical;
     private string _pipeLeafVideo;
     private string _pipeLeafAudio;
-    private readonly string? _pipeLeafVerticalVideo;
-    private readonly string? _pipeLeafVerticalAudio;
+    private string? _pipeLeafVerticalVideo;
+    private string? _pipeLeafVerticalAudio;
     private CancellationTokenSource? _cts;
     private Task? _videoTask;
     private Task? _audioTask;
     private volatile NamedPipeServerStream? _videoPipe;
     private volatile NamedPipeServerStream? _audioPipe;
-    private NamedPipeServerStream? _verticalVideoPipe;
-    private NamedPipeServerStream? _verticalAudioPipe;
+    private volatile NamedPipeServerStream? _verticalVideoPipe;
+    private volatile NamedPipeServerStream? _verticalAudioPipe;
     private byte[]? _latestPortrait;
     private byte[]? _portraitCanvas;
     private CaptureFramePacer _pacer;
@@ -50,8 +50,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private volatile VerticalWriteWatchdog? _verticalWatchdog;
 
     /// <summary>Calls <paramref name="onStall"/> once if a vertical write stays blocked past the limit.</summary>
-    internal void WatchVerticalWrites(TimeSpan limit, Action onStall) =>
+    internal void WatchVerticalWrites(TimeSpan limit, Action onStall)
+    {
+        _verticalWatchdog?.Dispose();
         _verticalWatchdog = new VerticalWriteWatchdog(limit, onStall);
+    }
 
     public CapturePipeBridge(
         CaptureSession session,
@@ -109,6 +112,43 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
     /// <summary>Test seam: a slow test reader must not cut a catch-up short. Call before <see cref="BeginAccept"/>.</summary>
     internal void IgnoreSlowCatchUpWrites() => _pacer.IgnoreSlowWrites = true;
+
+    private StartupTimeline? _startup;
+
+    /// <summary>
+    /// Keeps video and audio aligned across the wait while FFmpeg opens its output.
+    /// Single output only. Call before <see cref="BeginAccept"/>.
+    /// </summary>
+    internal void AlignStartupTimelines()
+    {
+        if (!_publishVertical) _startup = new StartupTimeline();
+    }
+
+    private void EndStartupAlignment()
+    {
+        if (_startup is null) return;
+        _startup.End();
+        _startup = null;
+        _session.AudioPipeline.SetSettling(this, false);
+    }
+
+    /// <summary>Moves both timelines past a startup stall. False leaves ordinary catch-up in charge.</summary>
+    private bool RealignAfterStartupStall(TimeSpan now)
+    {
+        var telemetry = _compositor.Telemetry;
+        var media = (telemetry.FreshFrames + telemetry.RepeatedFrames) * _pacer.Period.Ticks;
+        var ahead = _session.AudioPipeline.Align(this, _session.Clock.Timestamp100Ns(), media);
+        if (ahead < 0)
+        {
+            EndStartupAlignment();
+            return false;
+        }
+
+        // Audio already sent cannot be taken back, so video catches up to it instead.
+        _pacer.Reanchor(now, TimeSpan.FromTicks(ahead));
+        telemetry.RecordStartupRealignment();
+        return true;
+    }
 
     /// <summary>Composes into the preview slots only. No pipes are opened and nothing is sent anywhere.</summary>
     internal void BeginPreview(double frameRate)
@@ -219,6 +259,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             await PumpVideoAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
         _session.AudioPipeline.HoldOutput(this);
+        if (_startup is not null) _session.AudioPipeline.SetSettling(this, true);
         _audioTask = Task.Run(async () =>
         {
             var landscapeConnect = _audioPipe.WaitForConnectionAsync(token);
@@ -477,6 +518,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             _previewHeld = null;
             _session.HeldScreen = null;
             _pacer.Reset();
+            EndStartupAlignment();
         }
 
         var carried = _previewOnly ? null : _session.HeldScreen;
@@ -509,12 +551,20 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             // Claim the output slot first, so processing time counts toward its period,
             // then read back and compose only the newest frame.
             // Frames that arrive while waiting stay held for that slot.
-            var wait = _pacer.DelayUntilEmit(clock.Elapsed);
+            var claimedAt = clock.Elapsed;
+            var wait = _pacer.DelayUntilEmit(claimedAt);
             if (wait > TimeSpan.Zero)
             {
                 var slice = wait > TimeSpan.FromMilliseconds(15) ? TimeSpan.FromMilliseconds(15) : wait;
                 await Task.Delay(slice, token).ConfigureAwait(false);
                 continue;
+            }
+
+            var late = _pacer.Lateness(claimedAt);
+            if (_startup is { } startup && latest is not null)
+            {
+                if (startup.TakeRealignment(_session.AudioPipeline.NeedsAlignment)) RealignAfterStartupStall(claimedAt);
+                else if (!startup.Settling) EndStartupAlignment();
             }
 
             var epoch = heldEpoch;
@@ -541,6 +591,22 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                     {
                         return;
                     }
+
+                    if (_startup is { } starting)
+                    {
+                        var done = clock.Elapsed;
+                        starting.RecordWrite(done - now, done, _session.AudioPipeline.NeedsAlignment);
+                        if (!starting.TakeRealignment())
+                        {
+                            if (!starting.Settling) EndStartupAlignment();
+                        }
+                        else if (RealignAfterStartupStall(done))
+                        {
+                            // Start over with the catch-up the realignment asked for, if any.
+                            burstStart = done;
+                            i = -1;
+                        }
+                    }
                 }
 
                 if (!IsCurrent(epoch))
@@ -552,6 +618,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
             telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
             BeginFadeIfRequested(latest); // Before a new screen frame reuses this buffer.
+            var readStart = clock.Elapsed;
             var fresh = _carriedPending;
             _carriedPending = false;
             _session.VideoQueue.PullDeferred();
@@ -584,6 +651,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 }
             }
 
+            var readDone = clock.Elapsed;
             if (baseFrame is null)
             {
                 // Nothing to send yet; give the slot back so the first frame is not delayed.
@@ -662,7 +730,14 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 break;
             }
 
-            _pacer.RecordFreshWrite(clock.Elapsed - writeStart);
+            var written = clock.Elapsed;
+            _pacer.RecordFreshWrite(written - writeStart);
+            telemetry.RecordStages(late, readDone - readStart, writeStart - readDone, written - writeStart);
+            if (_startup is { } settling)
+            {
+                settling.RecordWrite(written - writeStart, written, _session.AudioPipeline.NeedsAlignment);
+                if (!settling.Settling) EndStartupAlignment();
+            }
 
 
         }
@@ -812,7 +887,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 continue;
             }
 
-            if (!_session.MixedAudioQueue.TryDequeue(out var chunk) || chunk is null)
+            if (!_session.AudioPipeline.TryTake(this, out var chunk) || chunk is null)
             {
                 await Task.Delay(2, token).ConfigureAwait(false);
                 continue;
@@ -832,13 +907,12 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                     // Landscape audio client gone; still feed vertical lane.
                 }
 
-                var verticalAudio = _verticalAudioPipe;
-                if (verticalAudio is { IsConnected: true })
+                if (_verticalAudioPipe is { IsConnected: true })
                 {
                     try
                     {
                         _verticalWatchdog?.Begin(VerticalWriteWatchdog.Audio);
-                        await verticalAudio.WriteAsync(pcm, token).ConfigureAwait(false);
+                        await VerticalAudioOut.WriteAsync(pcm, token).ConfigureAwait(false);
                         _session.Copies.AddPipeWrite(chunk.ByteLength);
                     }
                     catch (IOException)
@@ -876,9 +950,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
     private async Task<bool> TryWriteVerticalVideoAsync(long epoch, CancellationToken token)
     {
-        var verticalPipe = _verticalVideoPipe;
         var portrait = _latestPortrait;
-        if (!_publishVertical || verticalPipe is not { IsConnected: true } || portrait is null)
+        if (!_publishVertical || _verticalVideoPipe is not { IsConnected: true } || portrait is null)
         {
             return false;
         }
@@ -894,7 +967,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                     return false;
                 }
 
-                write = verticalPipe.WriteAsync(portrait.AsMemory(), token);
+                write = VerticalVideoOut.WriteAsync(portrait.AsMemory(), token);
             }
 
             await write.ConfigureAwait(false);

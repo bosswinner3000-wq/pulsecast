@@ -282,6 +282,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
             if (value is null || value == _settings.AlsoSendTo) return;
             _settings.ChangeAlsoSendTo(value);
             IsVerticalPreview = HasAlso;
+            // Going live with a second output turns the canvas on even when its preview is off.
+            if (!HasAlso) _service.Vertical.Enabled = false;
             Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(NeedsAlsoDetails), nameof(AlsoNote),
                 nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary));
             RefreshLanes();
@@ -674,6 +676,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _canStop = view.StopEnabled;
         if (view.Health is not null) SetHealth(view.Health);
         if (view.Activity is not null) _notice = view.Activity;
+        if (view.Status is StreamStatus.Running or StreamStatus.Reconnecting) NoteLateFallback();
         RefreshLanes();
         GoLive.RaiseCanExecuteChanged();
         UpdateStatus();

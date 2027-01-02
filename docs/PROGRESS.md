@@ -49,6 +49,14 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 
 Three intermittent engine test failures were addressed without longer timeouts or changed product behavior. The stall test turns off the slow-write cutoff through a test-only switch, the throwing preview sink test runs outside the parallel tests and reads only frames the pump began writing, and the simulated RTMP reconnect test uses a `cmd.exe` stub and reports its state on timeout. The cause of that reconnect timeout is **NEEDS CONFIRMATION**. Related tests: 30 of 30 **PASS** in five local runs.
 
+### Startup alignment and repeated-frame warnings
+
+FFmpeg reads one frame and then waits while it connects to the server. Video filled that wait with repeated frames while audio dropped it, which left the two out of step and could keep video repeating frames afterward. For single output, `StartupTimeline` now restarts both timelines together after a stall before output has flowed steadily for 2 seconds, and audio discarded in that wait is not counted as dropped. In a local test with `h264_mf` and a delayed RTMP handshake, a 0.7 s or 1.5 s delay previously dropped 37 or 118 audio chunks, raised an overload warning, and left sync about 250 ms off. With the fix, delays from 0.7 to 2.5 s gave no counted drops, no skipped frames, no warning, and sync within one frame.
+
+While output keeps real time, repeated frames alone now raise the warning only below 70% new frames for about 10 seconds, or below 50% after the usual three samples. That warning clears after 80% new frames for about 5 seconds. The 85% and 0.90x limits for encoder output, the 10-sample warm-up, click-only step-down, and the 500 kbps floor are unchanged. `pipeline-last.json` adds per-stage frame timings. Turning off the second output in the WPF app also turns off a vertical canvas the engine had switched on. The cause of the varying fresh frame rate and the CPU burst in the Jan 2 soak is **NEEDS CONFIRMATION**.
+
+The A/V sync analyzer now finds beeps from their tone level, because the earlier ratio detector fired on background noise, and it pads audio that starts after the video. The cause of the single +60 ms marker on Jan 2 is **NEEDS CONFIRMATION**. The sync status in the app and on the remote page stays hidden until a measured value exists. Measuring it needs a known flash and beep, which ordinary streams lack. CI results are recorded on the PR. Dell retest: **NOT RUN**.
+
 ## Thread pool stalls
 
 The WASAPI capture loops and the FFmpeg stdout and stderr reads block for a whole session, so each now runs on its own thread (`DedicatedThread`). On the thread pool they could hold every worker on a machine with few CPUs, which stalled start and stop for several seconds. The RTMP tests no longer raise the minimum thread count. Regression tests failed before the fix and **PASS** after it. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
@@ -133,6 +141,15 @@ The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press 
 - Local run on a Windows Server 2022 VM: 4 of 4 **PASS**. CI results are recorded on the PR.
 - Live stream to a real platform and the 30-minute RTMP soak on the Dell: **NOT RUN**.
 
+## Reconnect and encoder fallback fixes
+
+These address three failures from the Dell pass on `bc987a8`.
+
+- While recovering from a dropped stream, a refused connection (FFmpeg exit code -138) is retried. Up to 12 attempts wait 2, 4, 6, 8, then 10 seconds each, 100 seconds in total. A stream that stays up for 60 seconds gets a fresh set. A server that never accepted the first connection still fails at once. No other timeout changed. With Save a copy on, a reconnect keeps the earlier file and continues in a numbered one beside it, which the status line names.
+- A reconnecting second destination gets new vertical pipes. If both destinations drop, each keeps retrying on the shared capture bridge.
+- When a graphics encoder cannot open after the pipes connect, that output relaunches once with `h264_mf`, and the window says so. Network and certificate failures do not trigger this.
+- Local run on a Windows Server 2022 VM: 16 of 16 new engine tests **PASS**, with the 10 and 60 second outages simulated by counting the waits. RTMP tests with the bundled FFmpeg: 8 of 8 **PASS**. A real 60 second outage and the Dell retest: **NOT RUN**.
+
 ## Background replay encoding
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
@@ -170,6 +187,8 @@ The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was foun
 Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg is not included yet.
 
 Phase 3 adds quiet updates from GitHub Releases. They download in the background and apply when the app closes while idle, or on the next launch if it was closed during a session. `scripts/Test-Installer.ps1 -UpdateFeed` passed on a Windows Server 2022 cloud VM (0.6.1 to 0.6.2 from a local feed; settings and a dummy saved key survived). Updating from a real GitHub release: **NOT RUN** (no release is published). Dell check: **NOT RUN**.
+
+On Jan 2, 2027 Colin approved a separate public releases repository, `bosswinner3000-wq/pulsecast-releases`. Updates, the FFmpeg download, and the FFmpeg source link now point there, with no token in the app. The `ffmpeg-9.0.2-pulsecast1` prerelease was copied there unchanged and both SHA-256 checksums match. `README.md`, `LICENSE`, and Settings > About carry a copyright notice for Colin Letourneau's own code that leaves third-party components under their own licenses. Local tests on a Windows Server 2022 cloud VM: **PASS** (14 update and license tests, 146 Studio tests, FFmpeg bundling from the new repository). No app release is published. Dell check: **NOT RUN**.
 
 Phase 5 adds local crash and per-session performance reports in `%LOCALAPPDATA%\PulseCast\telemetry\reports`, opened from a link in Advanced. Reports hold allowlisted fields only and never leave the PC. Dell check: **NOT RUN**.
 

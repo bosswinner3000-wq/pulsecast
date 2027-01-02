@@ -1,8 +1,8 @@
 {
   "build": "9.0.2-pulsecast1",
-  "binaryUrl": "https://github.com/bosswinner3000-wq/pulsecast/releases/download/ffmpeg-9.0.2-pulsecast1/ffmpeg-9.0.2-pulsecast1-win64.zip",
+  "binaryUrl": "https://github.com/bosswinner3000-wq/pulsecast-releases/releases/download/ffmpeg-9.0.2-pulsecast1/ffmpeg-9.0.2-pulsecast1-win64.zip",
   "binarySha256": "88bb136f58c17378193defadb7f7e4b68efa72293de8b0a6b943aa887add042e",
-  "sourceUrl": "https://github.com/bosswinner3000-wq/pulsecast/releases/download/ffmpeg-9.0.2-pulsecast1/ffmpeg-9.0.2-pulsecast1-sources.tar",
+  "sourceUrl": "https://github.com/bosswinner3000-wq/pulsecast-releases/releases/download/ffmpeg-9.0.2-pulsecast1/ffmpeg-9.0.2-pulsecast1-sources.tar",
   "sourceSha256": "e02dbf2bfc12ed6177d61b2116ecb2ccdf6db00f11b33047ca653cab217b5237",
   "required": {
     "encoders": ["h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "aac", "libopus"],
