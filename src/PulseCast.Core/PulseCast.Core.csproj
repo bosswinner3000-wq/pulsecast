@@ -37,6 +37,8 @@
   <ItemGroup>
     <!-- Pinned FFmpeg inputs and their notices. scripts/ffmpeg/build-ffmpeg.sh reads the same files. -->
     <EmbeddedResource Include="Licenses\*" LogicalName="Licenses.%(Filename)%(Extension)" />
+    <!-- Notices for NuGet packages, kept apart from the FFmpeg build inputs. -->
+    <EmbeddedResource Include="PackageLicenses\*" LogicalName="Licenses.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

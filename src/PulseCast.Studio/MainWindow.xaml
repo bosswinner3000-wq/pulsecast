@@ -118,6 +118,8 @@
                                     Visibility="{Binding IsReplayOn, Converter={StaticResource Show}}" />
                             <Button x:Name="HideEverythingButton" Content="{x:Static vm:ShellViewModel.HideEverythingLabel}"
                                     Command="{Binding HideEverything}" Margin="4,0" />
+                            <CheckBox x:Name="VerticalToggle" Content="Vertical" IsChecked="{Binding IsVerticalPreview}" Margin="8,0,4,0" VerticalAlignment="Center"
+                                      ToolTip="Show and arrange the vertical version" AutomationProperties.Name="Vertical preview" />
                         </WrapPanel>
                         <UniformGrid Rows="1">
                             <DockPanel x:Name="UpNextView" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="{Binding IsStudioModeOn, Converter={StaticResource Show}}">
@@ -125,11 +127,11 @@
                                 <ContentControl x:Name="UpNextHost" Focusable="False" Content="{Binding UpNext}" ContentTemplate="{StaticResource UpNextView}" />
                             </DockPanel>
                             <DockPanel VerticalAlignment="Center">
-                                <TextBlock DockPanel.Dock="Top" Text="What viewers see" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,0,0,4" />
-                                <c:AspectBox>
+                                <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewHeading}" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,0,0,4" />
+                                <c:AspectBox IsVertical="{Binding IsVerticalPreview}">
                                     <Border x:Name="PreviewSurface" CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
                                         <Grid>
-                                            <c:PreviewImage x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="What viewers see" />
+                                            <c:PreviewImage x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="{Binding PreviewHeading}" />
                                             <c:LayerOverlay x:Name="LayerHandles" DataContext="{Binding SourcePanel}" />
                                             <TextBlock x:Name="PreviewMessage" IsHitTestVisible="False" Text="{Binding PreviewMessage}" FontSize="16"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="8">
@@ -176,7 +178,7 @@
                                         </Style>
                                     </Button.Style>
                                 </Button>
-                                <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" MaxHeight="54" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" MaxHeight="54" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" ToolTip="{Binding Summary}" />
                             </StackPanel>
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel IsEnabled="{Binding IsEditing}" Margin="4">
@@ -253,25 +255,29 @@
 <ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone}" Margin="0,0,0,8" AutomationProperties.Name="Microphone" />
 <TextBlock Text="Computer sound" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Loopbacks}" SelectedItem="{Binding Loopback}" Margin="0,0,0,8" AutomationProperties.Name="Computer sound" />
-<v:SoundTimingView DataContext="{Binding Sound}" />
+</StackPanel>
+<v:SoundTimingView x:Name="SoundTiming" DataContext="{Binding Sound}" />
+<StackPanel IsEnabled="{Binding IsEditing}">
 <TextBlock Text="Also send to" Style="{StaticResource SubHeading}" />
 <TextBlock Text="Second destination" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding AlsoDestinations}" SelectedItem="{Binding AlsoSendTo}" Margin="0,0,0,8" AutomationProperties.Name="Second destination" />
 <StackPanel Visibility="{Binding HasAlso, Converter={StaticResource Show}}">
 <TextBlock Text="{Binding AlsoNote}" Style="{StaticResource MutedText}" Margin="0,0,0,6" />
+<StackPanel x:Name="AlsoDetails" Visibility="{Binding NeedsAlsoDetails, Converter={StaticResource Show}}">
 <TextBlock Text="Second server address" Style="{StaticResource FieldLabel}" />
 <TextBlock Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasAlsoServerUrlHint, Converter={StaticResource Show}}" />
 <TextBox Text="{Binding AlsoServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Second server address" />
 <TextBlock Text="{Binding AlsoKeyLabel}" Style="{StaticResource FieldLabel}" />
 <PasswordBox x:Name="AlsoKeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding AlsoKeyLabel}" PasswordChanged="OnKeyChanged" />
 <CheckBox Content="Remember my second key" IsChecked="{Binding RememberAlsoKey}" HorizontalAlignment="Left" />
+</StackPanel>
+<TextBlock Text="{Binding PrimaryLaneStatus}" Style="{StaticResource MutedText}" />
 <TextBlock Text="{Binding LaneStatus}" Style="{StaticResource MutedText}" />
 </StackPanel>
 <TextBlock Text="Connection security" Style="{StaticResource SubHeading}" />
 <CheckBox Content="Check the server's security certificate" IsChecked="{Binding TlsVerify}" HorizontalAlignment="Left" Margin="0,0,0,6" />
-<TextBlock Text="Certificate file (optional)" Style="{StaticResource FieldLabel}" />
-<TextBox Text="{Binding TlsCaFilePath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Certificate file (optional)" />
 </StackPanel>
+<TextBlock Text="{Binding EncoderNote}" Style="{StaticResource MutedText}" Margin="0,4,0,0" Visibility="{Binding HasEncoderNote, Converter={StaticResource Show}}" />
 <ContentControl x:Name="AdvancedHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource AdvancedSettingsView}" />
                                 </StackPanel>
 

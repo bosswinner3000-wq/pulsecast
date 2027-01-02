@@ -35,7 +35,7 @@ public static class ThirdPartyLicenses
         if (!FfmpegLocator.TryResolveBundle(bundle, out _))
         {
             return new ThirdPartyLicenseCatalog(
-                "This copy of PulseCast does not include FFmpeg. These notices cover the FFmpeg build that the PulseCast installer includes.",
+                "This copy of PulseCast does not include FFmpeg. These notices cover the open-source components it uses and the FFmpeg build that the PulseCast installer includes.",
                 null, notices);
         }
 
@@ -78,6 +78,8 @@ public static class ThirdPartyLicenses
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         return (manifest.Build, manifest.Components
             .Select(c => new ThirdPartyNotice(c.Name, c.Version, c.License, c.Homepage, Read(c.Notice)))
+            // Keep in step with the QRCoder package in PulseCast.Core.csproj.
+            .Append(new ThirdPartyNotice("QRCoder", "1.10.0", "MIT", "https://github.com/Shane32/QRCoder", Read("qrcoder.txt")))
             .ToArray());
     }
 

@@ -76,6 +76,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
 
         var loaded = _preferences.Load();
         _settings = new OutputSettings(loaded.Preferences);
+        // The bundled FFmpeg ignores a certificate file and no field edits it, so a saved one is dropped.
+        _settings.TlsCaFilePath = string.Empty;
         _bitrateText = _settings.BitrateKbps.ToString(CultureInfo.InvariantCulture);
         _isAdvancedOpen = loaded.Preferences.AdvancedSettingsVisible;
         _rememberKey = loaded.Preferences.SaveKeyForReuse;
@@ -93,6 +95,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _events = new SessionEvents(_service, host.Post,
             status => ApplyStatus(_session.DescribeStatus(status, StreamKey)), ApplyHealth, RefreshLanes);
         ConnectAdvanced(loaded.Preferences);
+        ConnectParity();
         _service.PreviewEnded += OnPreviewEnded;
         RefreshReadiness();
         RefreshLanes();
@@ -103,7 +106,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public RelayCommand PickScreen { get; }
     public RelayCommand LowerQuality { get; }
 
-    internal PreviewFrameSlot Preview => _service.Preview;
+    internal PreviewFrameSlot Preview => IsVerticalPreview ? _service.VerticalPreview : _service.Preview;
     internal Task StopInFlight => _session.StopInFlight;
 
     public IReadOnlyList<string> Destinations => OutputDestination.All;
@@ -171,7 +174,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public string RecordingPath
     {
         get => _settings.RecordingPath;
-        set { if (value != _settings.RecordingPath) { _settings.RecordingPath = value; Edited(nameof(RecordingPath), nameof(Summary)); } }
+        set { if (value != _settings.RecordingPath) { _settings.RecordingPath = value; Edited(nameof(RecordingPath), nameof(Summary), nameof(AlsoNote)); } }
     }
 
     public QualityChoice? Quality
@@ -230,11 +233,6 @@ public sealed partial class ShellViewModel : IStreamSessionView
         set { if (value != _settings.TlsVerify) { _settings.TlsVerify = value; Edited(); } }
     }
 
-    public string TlsCaFilePath
-    {
-        get => _settings.TlsCaFilePath;
-        set { if (value != _settings.TlsCaFilePath) { _settings.TlsCaFilePath = value; Edited(); } }
-    }
 
     public string AlsoSendTo
     {
@@ -243,7 +241,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
         {
             if (value is null || value == _settings.AlsoSendTo) return;
             _settings.ChangeAlsoSendTo(value);
-            Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary));
+            IsVerticalPreview = HasAlso;
+            Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(NeedsAlsoDetails), nameof(AlsoNote),
+                nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary));
             RefreshLanes();
         }
     }
@@ -285,7 +285,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public bool HasAlsoServerUrlHint => OutputSettingsRules.ShowsServerUrlHint(AlsoSendTo);
     public bool HasProtocolNote => OutputSettingsRules.ShowsProtocolNote(Destination);
     public string ProtocolNote => OutputDestination.NonRtmpReceiverHonesty;
-    public string AlsoNote => DualOutput.ReceiverProofHonesty;
+    public string AlsoNote => VerticalRecording.DescribeChoice(AlsoSendTo, RecordingPath);
 
     public string Summary
     {
@@ -297,7 +297,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
                 parts.Add($"Recording file: {System.IO.Path.GetFileName(RecordingPath)}");
             }
 
-            if (HasAlso) parts.Add($"Also sending a vertical version to {AlsoSendTo}.");
+            if (HasAlso) parts.Add(NeedsAlsoDetails ? $"Also sending a vertical version to {AlsoSendTo}." : "Also recording a vertical version to this PC.");
             return string.Join("\n", parts);
         }
     }
@@ -606,9 +606,10 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private void RefreshLanes()
     {
         var lanes = _session.DescribeLanes(AlsoSendTo);
+        _primaryLaneStatus = DiagnosticRedactor.Redact(lanes.PrimaryText, StreamKey, AlsoStreamKey);
         _laneStatus = DiagnosticRedactor.Redact(lanes.AlsoText, StreamKey, AlsoStreamKey);
-        Raise(nameof(LaneStatus));
-        if (IsRunning) UpdateStatus();
+        RaiseAll(nameof(PrimaryLaneStatus), nameof(LaneStatus));
+        if (IsRunning || _service.Lanes.Also?.RecordingNote is not null) UpdateStatus();
     }
 
     private void ApplyStatus(SessionStatusView view)
@@ -649,8 +650,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     {
         var text = Plain(_statusCore);
         if (_health.Text.Length > 0) text = _health.Text;
-        else if (IsRunning && HasAlso && _service.Lanes.Also is { Status: StreamStatus.Failed or StreamStatus.Reconnecting })
-            text = $"{text} {_laneStatus}";
+        else text = WithLanes(text);
         if (_notice is not null) text = $"{_notice} {text}";
         Status = DiagnosticRedactor.Redact(text, StreamKey, AlsoStreamKey);
     }
@@ -697,10 +697,11 @@ public sealed partial class ShellViewModel : IStreamSessionView
             _activity = value;
             // Launch details stay out of the status line; key and save problems do not.
             var cut = value.IndexOf("Launch args:", StringComparison.Ordinal);
+            if (cut >= 0) NoteEncoder();
             var notice = (cut >= 0 ? value[..cut] : value).Trim();
             if (notice.Length > 0 && !notice.StartsWith("Launch requested", StringComparison.Ordinal) && notice != "Start failed.")
             {
-                ShowNotice(notice);
+                ShowNotice(cut >= 0 ? Join(_notice, notice) : notice);
             }
         }
     }

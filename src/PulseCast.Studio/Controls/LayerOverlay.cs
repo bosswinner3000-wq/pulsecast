@@ -19,6 +19,7 @@ public sealed class LayerOverlay : FrameworkElement
     private Handle _handle;
     private string? _dragId;
     private Point _last;
+    private bool _dragVertical;
 
     public LayerOverlay()
     {
@@ -71,29 +72,29 @@ public sealed class LayerOverlay : FrameworkElement
         var graph = _sources!.Graph;
         if (graph.Selected is { } selected)
         {
-            var handle = PreviewLayerHitTest.Hit(selected, x, y);
+            var handle = _sources.HitBox(selected, x, y);
             if (handle is not (Handle.None or Handle.Body)) return (selected, handle);
         }
 
-        return graph.HitTest(x, y) is { } hit ? (hit, Handle.Body) : (null, Handle.None);
+        return _sources.HitLayer(x, y) is { } hit ? (hit, Handle.Body) : (null, Handle.None);
     }
 
     internal bool BeginDrag(Point p)
     {
         var (layer, handle) = Hit(p);
         if (layer is null) return false;
-        (_dragId, _handle, _last) = (layer.Id, handle, p);
+        (_dragId, _handle, _last, _dragVertical) = (layer.Id, handle, p, _sources!.EditVertical);
         if (!ReferenceEquals(_sources!.Graph.Selected, layer)) _sources.Graph.Select(layer.Id);
         return true;
     }
 
     internal void DragTo(Point p)
     {
-        if (_dragId is null || !Active) return;
+        if (_dragId is null || !Active || _dragVertical != _sources!.EditVertical) return;
         var a = Area;
         var (dx, dy) = ((float)((p.X - _last.X) / a.Width), (float)((p.Y - _last.Y) / a.Height));
         _last = p;
-        _sources!.Graph.ApplyDrag(_dragId, _handle, dx, dy);
+        _sources.Drag(_dragId, _handle, dx, dy);
     }
 
     internal void EndDrag() => (_dragId, _handle) = (null, Handle.None);
@@ -143,7 +144,8 @@ public sealed class LayerOverlay : FrameworkElement
         {
             var selected = ReferenceEquals(layer, graph.Selected);
             if (!layer.Visible || (!idle && !selected)) continue;
-            var r = new Rect(a.X + layer.X * a.Width, a.Y + layer.Y * a.Height, layer.Width * a.Width, layer.Height * a.Height);
+            var b = _sources.BoxOf(layer);
+            var r = new Rect(a.X + b.X * a.Width, a.Y + b.Y * a.Height, b.Width * a.Width, b.Height * a.Height);
             dc.DrawRectangle(idle ? Brush("ElevatedBrush") : null, new Pen(selected ? accent : Brush("BorderBrush"), selected ? 2 : 1), r);
             if (idle && r.Width > 24 && r.Height > 16)
             {

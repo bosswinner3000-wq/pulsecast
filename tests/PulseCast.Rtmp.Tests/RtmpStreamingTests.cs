@@ -75,11 +75,12 @@ public class RtmpStreamingTests
         using var certificate = SelfSigned();
         var server = rig.Server(certificate);
         Assert.True(rig.Vm.TlsVerify);
-        Assert.Empty(rig.Vm.TlsCaFilePath);
+
         rig.GoLive(server);
 
         rig.Until(() => rig.Service.Status == StreamStatus.Failed && rig.Vm.IsEditing, "rejection");
         Assert.Contains("-tls_verify 1", rig.Service.LaunchArgumentsRedacted);
+        Assert.DoesNotContain("ca_file", rig.Service.LaunchArgumentsRedacted);
         Assert.NotEmpty(server.Connections);
         Assert.All(server.Connections, c =>
         {
@@ -137,11 +138,6 @@ public class RtmpStreamingTests
 
     private void Run(Action<Rig> test)
     {
-        // Reading FFmpeg output holds thread pool threads. On small machines the pool can
-        // starve the capture pumps and the in-process receiver for several seconds.
-        ThreadPool.GetMinThreads(out var workers, out var io);
-        ThreadPool.SetMinThreads(Math.Max(workers, 32), Math.Max(io, 32));
-
         ExceptionDispatchInfo? error = null;
         var thread = new Thread(() =>
         {

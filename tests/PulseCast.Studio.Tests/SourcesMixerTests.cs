@@ -187,11 +187,10 @@ public class SourcesMixerTests
         s.Add(SourceKind.Text);
         var layer = rig.Service.Layers.Selected!;
         var x = layer.X;
-        s.EditVertical = true;
         Assert.False(s.EditVertical);
 
         vm.AlsoSendTo = OutputDestination.YouTube;
-        s.EditVertical = true;
+        Assert.True(s.EditVertical);
         s.Placement[0].Value = 15;
         s.Crop[0].Value = 10;
         Assert.Equal(0.15f, rig.Service.Vertical.EnsurePlacement(layer).X, 2);
@@ -277,7 +276,7 @@ public class SourcesMixerTests
         }
 
         s.Remove.Execute(null);
-        Assert.True(s.ShowPhoneControls);
+        Assert.True(s.IsPhoneRunning);
         s.UseMyPhone.Execute(null);
         Assert.False(s.IsPhoneRunning);
         vm.Sound.Refresh();

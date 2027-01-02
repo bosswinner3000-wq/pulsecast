@@ -32,6 +32,8 @@ public sealed partial class StreamService : IAsyncDisposable
     private Task? _stderrDrainTask;
     private Task? _alsoStdoutDrainTask;
     private Task? _alsoStderrDrainTask;
+
+    internal Task?[] DrainTasks => [_stdoutDrainTask, _stderrDrainTask, _alsoStdoutDrainTask, _alsoStderrDrainTask];
     private string? _sessionStreamKey;
     private string? _alsoStreamKey;
     private int _generation;
@@ -1384,12 +1386,14 @@ public sealed partial class StreamService : IAsyncDisposable
             // graceful-quit output (progress=end / errors) must still be captured.
             if (started.StartInfo.RedirectStandardOutput)
             {
-                _stdoutDrainTask = DrainStdoutAsync(started);
+                ReportRecorder?.EncoderStarted();
+                _stdoutDrainTask = DedicatedThread.Run(() => DrainStdout(started));
             }
 
             if (started.StartInfo.RedirectStandardError)
             {
-                _stderrDrainTask = DrainStderrAsync(started, config.StreamKey);
+                var streamKey = config.StreamKey;
+                _stderrDrainTask = DedicatedThread.Run(() => DrainStderr(started, streamKey));
             }
 
             if (_captureBridge is not null)
@@ -1718,12 +1722,13 @@ public sealed partial class StreamService : IAsyncDisposable
 
             if (started.StartInfo.RedirectStandardOutput)
             {
-                _alsoStdoutDrainTask = DrainAlsoStdoutAsync(started);
+                _alsoStdoutDrainTask = DedicatedThread.Run(() => DrainAlsoStdout(started));
             }
 
             if (started.StartInfo.RedirectStandardError)
             {
-                _alsoStderrDrainTask = DrainAlsoStderrAsync(started, config.StreamKey);
+                var streamKey = config.StreamKey;
+                _alsoStderrDrainTask = DedicatedThread.Run(() => DrainAlsoStderr(started, streamKey));
             }
 
             var owned = started;
@@ -1741,7 +1746,7 @@ public sealed partial class StreamService : IAsyncDisposable
         }
     }
 
-    private async Task DrainAlsoStdoutAsync(Process process)
+    private void DrainAlsoStdout(Process process)
     {
         var buffer = new char[1024];
         try
@@ -1749,7 +1754,7 @@ public sealed partial class StreamService : IAsyncDisposable
             var reader = process.StandardOutput;
             while (true)
             {
-                var read = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length)).ConfigureAwait(false);
+                var read = reader.Read(buffer, 0, buffer.Length);
                 if (read <= 0)
                 {
                     break;
@@ -1762,7 +1767,7 @@ public sealed partial class StreamService : IAsyncDisposable
         }
     }
 
-    private async Task DrainAlsoStderrAsync(Process process, string streamKey)
+    private void DrainAlsoStderr(Process process, string streamKey)
     {
         var buffer = new char[1024];
         var capture = new StringBuilder();
@@ -1771,7 +1776,7 @@ public sealed partial class StreamService : IAsyncDisposable
             var reader = process.StandardError;
             while (true)
             {
-                var read = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length)).ConfigureAwait(false);
+                var read = reader.Read(buffer, 0, buffer.Length);
                 if (read <= 0)
                 {
                     break;
@@ -2281,9 +2286,8 @@ public sealed partial class StreamService : IAsyncDisposable
         }
     }
 
-    private async Task DrainStdoutAsync(Process process)
+    private void DrainStdout(Process process)
     {
-        ReportRecorder?.EncoderStarted();
         var remainder = string.Empty;
         var buffer = new char[1024];
         try
@@ -2291,7 +2295,7 @@ public sealed partial class StreamService : IAsyncDisposable
             var reader = process.StandardOutput;
             while (true)
             {
-                var read = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length)).ConfigureAwait(false);
+                var read = reader.Read(buffer, 0, buffer.Length);
                 if (read <= 0)
                 {
                     break;
@@ -2311,7 +2315,7 @@ public sealed partial class StreamService : IAsyncDisposable
         }
     }
 
-    private async Task DrainStderrAsync(Process process, string streamKey)
+    private void DrainStderr(Process process, string streamKey)
     {
         var buffer = new char[1024];
         try
@@ -2319,7 +2323,7 @@ public sealed partial class StreamService : IAsyncDisposable
             var reader = process.StandardError;
             while (true)
             {
-                var read = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length)).ConfigureAwait(false);
+                var read = reader.Read(buffer, 0, buffer.Length);
                 if (read <= 0)
                 {
                     break;

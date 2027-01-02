@@ -69,7 +69,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
         _isStudioModeOn = config.StudioModeEnabled;
 
         Advanced = new AdvancedViewModel(config, ApplyAdvanced);
-        UpNext = new StudioModeViewModel(_service, _layoutChoices, () => _hidden);
+        UpNext = new StudioModeViewModel(_service, _layoutChoices, () => _hidden, config.StudioTransition);
         Remote = new RemoteViewModel(
             new RemoteHost(_commands.Surface, () => new BoundedUiDispatcher(_host.Post), host.RemoteBindAddress, host.RemotePort),
             ShowCommandNotice, host.Copy);
@@ -113,7 +113,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
     private void StudioModeChanged()
     {
         if (_closed) return;
-        _layoutChoices.ApplyStudioMode(_isStudioModeOn, StudioMode.DisplayName(BuildConfig().StudioTransition), null);
+        _layoutChoices.ApplyStudioMode(_isStudioModeOn, UpNext.Transition, null);
         UpNext.Refresh();
     }
 
@@ -122,6 +122,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
         if (Advanced is null) return config;
         config.ReplayBufferEnabled = _isReplayOn;
         config.StudioModeEnabled = _isStudioModeOn;
+        config.StudioTransition = UpNext.Chosen;
         Advanced.ApplyTo(config);
         return config;
     }
