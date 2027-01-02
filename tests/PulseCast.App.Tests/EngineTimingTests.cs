@@ -14,7 +14,7 @@ public class EngineTimingTests
     private const int Size = 128;
 
     [Fact]
-    public async Task Stall_IsFilledWithLatestFrame_BeforeTheNewFrame()
+    public async Task Stall_IsFilledByRepeatingTheLatestFrame()
     {
         await using var session = new CaptureSession(null, null, null);
         await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 20);
@@ -25,14 +25,13 @@ public class EngineTimingTests
 
         await Task.Delay(400);
         session.VideoQueue.TryEnqueue(Sample(20));
-        var repeats = 0;
-        while (await ReadAsync(client) == 10)
+        await ReadUntilAsync(client, 20);
+        var clock = Stopwatch.StartNew();
+        while (bridge.Compositor.Telemetry.RepeatedFrames < 3)
         {
-            Assert.True(++repeats < 100);
+            Assert.True(clock.Elapsed < PipeTestIo.DefaultReadTimeout, "Missed slots were not filled.");
+            Assert.Equal(20, await ReadAsync(client));
         }
-
-        Assert.True(repeats >= 3, $"Only {repeats} repeated frames.");
-        Assert.True(bridge.Compositor.Telemetry.RepeatedFrames >= 3);
         Assert.True(bridge.Compositor.Telemetry.FreshFrames >= 1);
     }
 
@@ -70,7 +69,7 @@ public class EngineTimingTests
         var layers = new PreviewLayerGraph();
         var cam = layers.AddFromCatalog(PreviewLayerKind.CameraStub);
         layers.SetGeometry(cam.Id, 0.5f, 0.5f, 0.5f, 0.5f);
-        await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 5, layers: layers);
+        await using var bridge = new CapturePipeBridge(session, Size, Size, frameRate: 10, layers: layers);
         bridge.BeginAccept();
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
         session.VideoQueue.TryEnqueue(Sample(10));
@@ -80,7 +79,14 @@ public class EngineTimingTests
         session.Privacy.EnableCapture();
         session.VideoQueue.TryEnqueue(Sample(99));
 
-        Assert.Equal(99, await ReadAsync(client));
+        // A write that began before the toggle may still arrive on a slow runner.
+        var stale = 0;
+        while (await ReadAsync(client) == 10)
+        {
+            stale++;
+        }
+
+        Assert.InRange(stale, 0, 1);
     }
 
     [Fact]

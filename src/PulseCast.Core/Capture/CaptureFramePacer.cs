@@ -46,7 +46,7 @@ public sealed class CaptureFramePacer
 
     public int MaxCatchUpFrames { get; }
 
-    /// <summary>Missed slots to fill before the slot just claimed.</summary>
+    /// <summary>Missed slots to fill along with the slot just claimed.</summary>
     public int CatchUpFrames { get; private set; }
 
     /// <summary>Missed slots beyond the cap, given up when the slot was just claimed.</summary>

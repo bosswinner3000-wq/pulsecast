@@ -382,27 +382,6 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 epoch = heldEpoch = _session.Privacy.Epoch;
             }
 
-            if (latest is not null)
-            {
-                // Fill missed slots with what was on screen then, so the frame
-                // composed below lands at its real time.
-                telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
-                var repeats = _pacer.CatchUpFrames;
-                for (var i = 0; i < repeats && IsCurrent(epoch); i++)
-                {
-                    if (!await WriteVideoAsync(pipe, latest, epoch, repeated: true, token).ConfigureAwait(false))
-                    {
-                        return;
-                    }
-                }
-
-                if (!IsCurrent(epoch))
-                {
-                    DropHeldFrames();
-                    continue;
-                }
-            }
-
             var fresh = false;
             _session.VideoQueue.PullDeferred();
             if (_session.VideoQueue.TryDequeueNewest(out var frame) && frame is not null)
@@ -475,6 +454,18 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             if (!await WriteVideoAsync(pipe, latest!, epoch, repeated: false, token).ConfigureAwait(false))
             {
                 break;
+            }
+
+            // Repeat the frame just composed to fill missed slots. Composing first keeps
+            // new content from waiting behind a burst when the reader is slow.
+            telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
+            var repeats = _pacer.CatchUpFrames;
+            for (var i = 0; i < repeats && IsCurrent(epoch); i++)
+            {
+                if (!await WriteVideoAsync(pipe, latest!, epoch, repeated: true, token).ConfigureAwait(false))
+                {
+                    return;
+                }
             }
         }
     }
