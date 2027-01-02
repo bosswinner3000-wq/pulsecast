@@ -16,6 +16,8 @@ internal static class StagedUpdateCheck
     internal const string Argument = "--pulsecast-update-check";
     internal const int PassedExitCode = 0;
     internal const int RefusedExitCode = 3;
+    /// <summary>Unexpected exits of one version, across launches, before it is refused.</summary>
+    internal const int MaxFailedAttempts = 3;
     private const string ContentPrefix = "lib/app/";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
@@ -64,7 +66,23 @@ internal static class StagedUpdateCheck
             else File.WriteAllText(settings, "{}");
 
             var code = await (launch ?? LaunchAsync)(exe, settings, cancellationToken).ConfigureAwait(false);
-            return code == PassedExitCode ? StagedCheckOutcome.Passed : StagedCheckOutcome.Refused;
+            // Beside the staging folder, which is deleted after every check and at launch.
+            var failures = staging + ".failures";
+            if (code == PassedExitCode || code == RefusedExitCode)
+            {
+                File.Delete(failures);
+                return code == PassedExitCode ? StagedCheckOutcome.Passed : StagedCheckOutcome.Refused;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var count = CountFailure(failures, version);
+            if (count < MaxFailedAttempts)
+            {
+                throw new InvalidOperationException("The staged update check ended unexpectedly.");
+            }
+
+            File.Delete(failures);
+            return StagedCheckOutcome.Refused;
         }
         catch (Exception ex) when (ex is InvalidDataException or System.Xml.XmlException)
         {
@@ -75,6 +93,15 @@ internal static class StagedUpdateCheck
             try { UpdateRollbackStore.DeleteDirectory(staging); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    private static int CountFailure(string path, string version)
+    {
+        var lines = File.Exists(path) ? File.ReadAllLines(path) : [];
+        var earlier = lines.Length == 2 && lines[0] == version && int.TryParse(lines[1], out var n) && n > 0 ? n : 0;
+        var count = Math.Min(earlier, MaxFailedAttempts) + 1;
+        File.WriteAllLines(path, [version, count.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        return count;
     }
 
     private static string? Unpack(string packagePath, string app)

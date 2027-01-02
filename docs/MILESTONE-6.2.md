@@ -6,7 +6,7 @@ Status: update safety and a small extension API are implemented in `PulseCast.Co
 - After the SHA-256 check, `StagedUpdateCheck` unpacks the new version into `%LOCALAPPDATA%\PulseCast\updates\staging` and starts it with `--pulsecast-update-check <settings copy>`.
 - The new version reads a copy of the user's settings and exits with 0. This argument and exit code are a fixed contract that every later host, including the WPF app, must keep.
 - Only an update that passes is offered. Hovering over the status line lists the checks passed. The unpacked copy is deleted, and Velopack installs from the same verified package.
-- If the installed version cannot read the settings either, the check uses empty settings so updates are not blocked. A refused version is skipped until a newer one appears. A check that times out or cannot run is retried on the next launch.
+- If the installed version cannot read the settings either, the check uses empty settings so updates are not blocked. A refused version (exit code 3, or a package with the wrong contents) is skipped until a newer one appears. Any other exit code is retried on the next launch, and the third such failure of the same version counts as a refusal. A check that times out or cannot run is retried on the next launch.
 - Updates and rollback still wait while streaming, recording, or reconnecting. Closing during reconnect backoff now defers the update too.
 
 ## Rollback
