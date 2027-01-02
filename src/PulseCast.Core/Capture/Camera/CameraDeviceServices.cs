@@ -14,7 +14,8 @@ public static class CameraDeviceServices
             return new CameraDeviceHub(
                 new WindowsCameraDeviceEnumerator(),
                 new WindowsCameraHotPlugWatcher(),
-                new CameraModeProbeCache());
+                new CameraModeProbeCache(),
+                backgroundListingRetryDelay: TimeSpan.FromSeconds(1));
         }
 
         // Non-Windows hosts, and Windows CI with PULSECAST_CAMERA_BACKEND=sim.
