@@ -57,6 +57,44 @@ public class TimedFadeTests
         var request = _layers.Fade.Begin();
         Assert.Equal(0, request.Progress(TimeSpan.FromMilliseconds(500)));
         Assert.Equal(1, request.Progress(TimeSpan.FromMilliseconds(1000)));
+
+        Interlocked.Exchange(ref _nowMs, 1000);
+        _layers.Fade.Release(request);
+        Assert.Equal(1, request.Progress(TimeSpan.FromMilliseconds(1100)));
+    }
+
+    [Fact]
+    public async Task PreviewPump_FadesBeforeGoingLive()
+    {
+        await using var session = new CaptureSession(null, null, null);
+        await using var bridge = new CapturePipeBridge(session, Size, Size, preview: _preview, layers: _layers);
+        bridge.BeginPreview(30);
+        session.VideoQueue.TryEnqueue(Sample(200));
+        await WaitForPreviewAsync(200);
+
+        var request = _layers.Fade.Begin();
+        session.VideoQueue.TryEnqueue(Sample(100));
+        _layers.Fade.Release(request);
+        Interlocked.Exchange(ref _nowMs, 500);
+        await WaitForPreviewAsync(150);
+
+        session.Privacy.PrivacyOff(session.VideoQueue);
+        var clock = Stopwatch.StartNew();
+        while (!_preview.IsPrivacyCoverVisible)
+        {
+            Assert.True(clock.Elapsed < PipeTestIo.DefaultReadTimeout, "Preview was not covered.");
+            await Task.Delay(10);
+        }
+    }
+
+    private async Task WaitForPreviewAsync(byte value)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!_preview.TryGetLatest(out var bgra, out _, out _) || bgra[0] != value)
+        {
+            Assert.True(clock.Elapsed < PipeTestIo.DefaultReadTimeout, $"Preview {value} never arrived.");
+            await Task.Delay(10);
+        }
     }
 
     [Fact]

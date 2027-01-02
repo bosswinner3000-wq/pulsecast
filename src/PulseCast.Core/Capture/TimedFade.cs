@@ -44,7 +44,15 @@ internal sealed class TimedFade
     {
         lock (_gate)
         {
-            request.ReleasedAt = Clock();
+            var now = Clock();
+            if (now - request.BegunAt >= request.Duration)
+            {
+                // The hold already ran out, so a pump may have switched. Do not start late.
+                request.Expire();
+                return;
+            }
+
+            request.ReleasedAt = now;
         }
     }
 
@@ -60,6 +68,9 @@ internal sealed class TimedFade
     internal sealed class Request(long id, TimeSpan begunAt, TimeSpan duration)
     {
         private long _releasedTicks = -1;
+        private volatile bool _expired;
+
+        public void Expire() => _expired = true;
 
         public long Id { get; } = id;
         public TimeSpan BegunAt { get; } = begunAt;
@@ -78,6 +89,11 @@ internal sealed class TimedFade
         /// <summary>0 shows the old frame, 1 or more the new one. A hold never outlasts the fade length.</summary>
         public double Progress(TimeSpan now)
         {
+            if (_expired)
+            {
+                return 1;
+            }
+
             if (ReleasedAt is { } released)
             {
                 return (now - released) / Duration;
