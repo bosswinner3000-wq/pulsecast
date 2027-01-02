@@ -23,6 +23,10 @@ public static class WasapiEndpointEnumerator
     public static IReadOnlyList<AudioEndpointInfo> EnumerateLoopbackRenderDevices()
         => Enumerate(AudioEndpointRole.Loopback, eDataFlow.eRender);
 
+    /// <summary>Same list, but empty if any active device could not be read.</summary>
+    internal static IReadOnlyList<AudioEndpointInfo> EnumerateAllRenderDevices()
+        => Enumerate(AudioEndpointRole.Loopback, eDataFlow.eRender, requireAll: true);
+
     public static AudioEndpointInfo ResolveMicrophone(string? requestedId)
         => Resolve(requestedId, EnumerateMicrophones(), DefaultMicrophoneId, "Default microphone", AudioEndpointRole.Microphone);
 
@@ -51,9 +55,10 @@ public static class WasapiEndpointEnumerator
         return match ?? (list.FirstOrDefault(e => e.IsDefault) ?? list[0]);
     }
 
-    private static unsafe IReadOnlyList<AudioEndpointInfo> Enumerate(AudioEndpointRole role, eDataFlow flow)
+    private static unsafe IReadOnlyList<AudioEndpointInfo> Enumerate(AudioEndpointRole role, eDataFlow flow, bool requireAll = false)
     {
         var results = new List<AudioEndpointInfo>();
+        uint activeCount = 0;
         IMMDeviceEnumerator? enumerator = null;
         try
         {
@@ -94,6 +99,7 @@ public static class WasapiEndpointEnumerator
                     return results;
                 }
 
+                activeCount = count;
                 for (uint i = 0; i < count; i++)
                 {
                     if (CollectionItem(collectionPtr, i, out var devicePtr) != 0 || devicePtr == IntPtr.Zero)
@@ -151,7 +157,7 @@ public static class WasapiEndpointEnumerator
             }
         }
 
-        return results;
+        return requireAll && results.Count != activeCount ? [] : results;
     }
 
     /// <summary>IMMDeviceCollection::GetCount via vtable slot 3 (after IUnknown).</summary>

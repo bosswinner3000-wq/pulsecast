@@ -3,14 +3,14 @@ namespace PulseCast.App.Capture.Phone;
 /// <summary>
 /// Local Wi-Fi pairing: short code + QR URL for the no-install browser camera page
 /// and the PulseCast Remote control page (Milestone 5.4). Same code, same host.
-/// WebRTC ingest remains honest/partial until a live soak proves frames.
+/// The browser camera sends JPEG frames over local HTTPS.
 /// </summary>
 public sealed class PhonePairingSession
 {
     public const string WindowsMobileDevicesSettingsUri = "ms-settings:mobile-devices";
 
     public const string DefaultIngestHonesty =
-        "Wi-Fi browser camera ingest is not wired yet — live frames stay partial until a trusted local HTTPS soak. "
+        "The Wi-Fi browser camera sends video over local HTTPS once the phone connects. "
         + "Android USB webcam mode and Windows connected camera still work as normal cameras when Windows lists them. "
         + "Phone-as-camera and PulseCast Remote can run together on the same phone. "
         + PulseCastRemote.CombinedHonesty;
@@ -108,6 +108,19 @@ public sealed class PhonePairingSession
             : reportedQuality.Trim();
         WebRtcIngestLive = false;
         IngestHonestyNote = DefaultIngestHonesty;
+    }
+
+    internal void MarkFramesArriving()
+    {
+        State = PhonePairingState.Connected;
+        StatusLine = "Your phone is sending video.";
+    }
+
+    internal void MarkWaiting()
+    {
+        State = PhonePairingState.ShowingQr;
+        ConnectedPhoneLabel = null;
+        StatusLine = "Waiting for a phone.";
     }
 
     public void MarkWifiDropped()

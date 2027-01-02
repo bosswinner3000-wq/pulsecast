@@ -16,6 +16,7 @@ Milestone 5.1 wires SRT, WHIP, and Save a copy / Record to this PC in the publis
 WHIP uses https:// endpoints, `-authorization` for an optional Bearer token, and `-bf 0`.
 Milestone 5.2 adds Also send to: landscape → primary destination, vertical canvas → second destination,
 with per-destination status/reconnect. The same WHIP / SRT / RTMP / tee rules apply to both lanes.
+Record to this PC on the second destination writes the vertical canvas to its own MP4 (`VerticalRecording`).
 Live dual receiver proof remains outstanding soak evidence. Unit tests cover publisher args, validation,
 and secret redaction; live dual ingest is deferred.
 Milestone 5.3 adds an optional replay buffer, an in-process virtual camera slot, optional studio
@@ -28,7 +29,11 @@ Milestone 5.4 adds an opt-in local PulseCast Remote page and listener. The serve
 PulseCast Remote is started, pairing codes are random and time-limited, and control/state endpoints
 require the pairing code. Remote commands and status reads are marshaled onto the WinForms UI thread.
 Failed pairing attempts lock out only the offending client IP, and the listener enforces a read
-deadline and a concurrent connection cap. Trusted local HTTPS soak and real-phone LAN proof stay deferred.
+deadline and a concurrent connection cap. The remote stays on HTTP; real-phone LAN proof is still pending.
+The browser phone camera has its own opt-in HTTPS listener (`PhoneCameraServer`, port 8788) bound to one
+private IPv4 address. `LocalHttpsCertificate` creates a self-signed certificate on the PC and stores it as
+DPAPI CurrentUser ciphertext. The pairing code is exchanged for a session token, and the page posts JPEG
+frames that `PhoneCameraFeed` decodes into the normal camera pump.
 Milestone 5.5 polishes first-run, session copy, and the Remote/phone pages. Stream keys stay out of
 `pulsecast.json`. Optional Save key for reuse (off by default) stores keys only as Windows DPAPI
 CurrentUser ciphertext beside the preferences file.
@@ -49,6 +54,6 @@ The pipeline bridge to FFmpeg remains CPU named
 pipes.
 
 Auto selects NVENC, QSV, AMF, then the Windows Media Foundation encoder (`h264_mf`), which also
-encodes replays. See `docs/FFMPEG.md`.
+encodes replays. Installed builds carry a verified FFmpeg in `ffmpeg\` beside the app. See `docs/FFMPEG.md`.
 
 Update safety lives in Core (`StagedUpdateCheck`, `UpdateRollbackStore`, `SafeMode`, `CompatibilityPolicy`); see `docs/MILESTONE-6.2.md`.

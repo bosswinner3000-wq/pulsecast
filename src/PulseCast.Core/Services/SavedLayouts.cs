@@ -234,10 +234,12 @@ internal sealed class SavedLayouts : IDisposable
 
     private bool AnyCameraMissing()
     {
+        // The browser phone is always absent at launch, so it is not reported missing.
+        const string browser = PulseCast.App.Capture.Phone.PhoneCameraFeed.DeviceId;
         var chosen = _cameras.ChosenCameraId;
-        if (chosen is not null && _service.Cameras.FindById(chosen) is null) return true;
+        if (chosen is not null && chosen != browser && _service.Cameras.FindById(chosen) is null) return true;
         var live = _service.Layers.Layers;
-        lock (_gate) return live.Any(l => _missing.ContainsKey(l.Id) && !l.IsBoundToDevice);
+        lock (_gate) return live.Any(l => _missing.TryGetValue(l.Id, out var m) && m.DeviceId != browser && !l.IsBoundToDevice);
     }
 
     /// <summary>Writes now if anything changed. Returns false when the write failed.</summary>

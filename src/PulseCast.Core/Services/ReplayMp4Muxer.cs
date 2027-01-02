@@ -138,6 +138,8 @@ internal sealed class FfmpegReplayMp4Muxer : IReplayMp4Muxer
     internal static string DescribeFailure(string? stderr)
         => stderr is not null &&
            (stderr.Contains("could not find any MFT", StringComparison.OrdinalIgnoreCase) ||
+            stderr.Contains("DLL mfplat.dll failed", StringComparison.OrdinalIgnoreCase) ||
+            stderr.Contains("could not initialize MediaFoundation", StringComparison.OrdinalIgnoreCase) ||
             stderr.Contains("Unknown encoder", StringComparison.OrdinalIgnoreCase))
             ? "Could not save the replay. " + EncoderLabels.FallbackUnavailableHelp
             : "FFmpeg could not write a playable replay MP4.";

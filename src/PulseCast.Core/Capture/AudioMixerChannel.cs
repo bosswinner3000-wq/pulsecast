@@ -67,8 +67,7 @@ public sealed class AudioMixerChannel
     }
 
     /// <summary>
-    /// Optional local-listen mark — off until the user asks.
-    /// Checking this does not start headphone or speaker playback in this build.
+    /// Optional headphone monitoring, off until the user asks. The mixer never changes program audio for it.
     /// </summary>
     public bool MonitoringEnabled
     {

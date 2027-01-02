@@ -15,11 +15,22 @@ public static class VerticalCanvasCompositor
         PreviewLayerGraph layers,
         VerticalCanvas canvas,
         PipelineTelemetry? telemetry = null)
+        => Compose(landscapeBaseBgra, landscapeWidth, landscapeHeight, layers, canvas, telemetry, force: false);
+
+    /// <param name="force">Compose even when the preview toggle has turned the canvas off.</param>
+    internal static byte[] Compose(
+        ReadOnlySpan<byte> landscapeBaseBgra,
+        int landscapeWidth,
+        int landscapeHeight,
+        PreviewLayerGraph layers,
+        VerticalCanvas canvas,
+        PipelineTelemetry? telemetry,
+        bool force)
     {
         ArgumentNullException.ThrowIfNull(layers);
         ArgumentNullException.ThrowIfNull(canvas);
 
-        if (!canvas.Enabled)
+        if (!canvas.Enabled && !force)
         {
             return Array.Empty<byte>();
         }
