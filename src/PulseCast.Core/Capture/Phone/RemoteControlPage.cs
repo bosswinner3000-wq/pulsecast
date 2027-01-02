@@ -364,6 +364,7 @@ public static class RemoteControlPage
                       privacyError = '';
                       syncErrorBox();
                     } catch (e) {
+                      if (ended) return;
                       privacyError = e && e.message ? e.message : 'Command failed.';
                       commandError = privacyError;
                       syncErrorBox();
@@ -384,7 +385,7 @@ public static class RemoteControlPage
                     setBusy(true);
                     try {
                       const status = await command(body);
-                      if (generation !== commandGeneration) return;
+                      if (ended || generation !== commandGeneration) return;
                       const keptError = Object.keys(waitingFor).length > 0 ? commandError : '';
                       commandError = status.commandError || keptError || privacyError;
                       if (status.commandError && Object.keys(waitingFor).length > 0) overlapped = true;
@@ -402,7 +403,7 @@ public static class RemoteControlPage
                       // A snapshot taken before Privacy off may be stale; the next poll refreshes it.
                       if (privacyAtStart === privacyGeneration) paint(status);
                     } catch (e) {
-                      if (generation !== commandGeneration) return;
+                      if (ended || generation !== commandGeneration) return;
                       commandError = e && e.message ? e.message : 'Command failed.';
                       syncErrorBox();
                       try {

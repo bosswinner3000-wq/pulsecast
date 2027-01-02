@@ -84,12 +84,32 @@ public class RemoteAuditFixTests
         Assert.True(mixer.Microphone.IsMuted);
         Assert.True(mixer.Phone.IsMuted);
 
-        // One microphone is still live, so the hotkey mutes instead of unmuting.
-        mixer.Phone.IsMuted = false;
+        surface.ToggleMute();
+        Assert.False(mixer.Microphone.IsMuted);
+        Assert.False(mixer.Phone.IsMuted);
+
+        // One microphone is still live, so the hotkey mutes it and later restores only that one.
+        mixer.Microphone.IsMuted = true;
         surface.ToggleMute();
         Assert.True(mixer.Microphone.IsMuted);
         Assert.True(mixer.Phone.IsMuted);
 
+        surface.ToggleMute();
+        Assert.True(mixer.Microphone.IsMuted);
+        Assert.False(mixer.Phone.IsMuted);
+    }
+
+    [Fact]
+    public void MuteHotkey_ForgetsWhatItMuted_AfterAManualChange()
+    {
+        var mixer = new AudioMixer();
+        var surface = Surface(mixer);
+        mixer.Microphone.IsMuted = true;
+        surface.ToggleMute();
+
+        // Unmuted and muted again by hand, so both are now muted manually.
+        mixer.Phone.IsMuted = false;
+        mixer.Phone.IsMuted = true;
         surface.ToggleMute();
         Assert.False(mixer.Microphone.IsMuted);
         Assert.False(mixer.Phone.IsMuted);
@@ -234,6 +254,14 @@ public class RemoteAuditFixTests
         var html = RemoteControlPage.RenderHtml(new RemoteControlPageModel(Code, ["Screen"]));
         Assert.Contains("waitingFor[status.commandId]", html, StringComparison.Ordinal);
         Assert.Contains("delete waitingFor[result.id]", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Page_IgnoresCommandRepliesAfterTheSessionEnds()
+    {
+        var html = RemoteControlPage.RenderHtml(new RemoteControlPageModel(Code, ["Screen"]));
+        Assert.Equal(2, html.Split("if (ended || generation !== commandGeneration) return;").Length - 1);
+        Assert.Matches(@"catch \(e\) \{\s+if \(ended\) return;", html);
     }
 
     private static LocalLanRequest Status(string code) =>
