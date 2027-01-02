@@ -16,7 +16,8 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **6.1 phase 2: installer (PR #25)** | **Merged** (`dce15d7c8541e9c66054e0b858a9cdfa43f5b70c`) |
 | **Engine separation, slice 1: `PulseCast.Core` (PR #27)** | **Merged** (`912f11a07bdbef0775c2ba2c1e544e24769fd7a1`) |
 | **Engine separation, slice 2: preferences and saved keys (PR #29)** | **Merged** (`ea7da3a1b9241d26c0ac5982f8bceb6cf11f618e`) |
-| **Engine separation, slice 3: start/stop and health** | **In review on `cursor/core-start-stop-health-8a28`** |
+| **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574`) |
+| **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
 
 ## Frame processing (PR #30)
 
@@ -30,9 +31,9 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
 
-## Cheaper camera compositing
+## Milestone 6.3
 
-`CameraLayerCapturePump` hands pooled camera frames to `PreviewLayer` without copying. `LayerOverlayCompositor` reads that frame in place, scales it with precomputed offsets in `LayerScaleCache`, and reuses the result until the frame, size, or crop changes. Output pixels match the previous scaler. Landscape and vertical keep separate caches, and clearing a layer (including privacy off) drops both. The default camera mode is unchanged. In one synthetic `tools/engine-perf` run each on a cloud VM, compared with `d61f707`, the camera overlay case went from 7.45 to 6.10 ms median per frame and from 7.03 to 0.00 MiB allocated per frame. Automated test results are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
+The OBS comparison method is written in `docs/MILESTONE-6.3.md`. It covers dropped frames, encoder load, and the second canvas. Benchmark run: **NOT RUN**. No results exist. The run sheet and any Dell session need Colin's approval.
 
 ## Camera mode probe fix
 
@@ -40,10 +41,12 @@ The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was foun
 
 ## Milestone 6.1
 
-Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg and updates are not included yet.
+Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg is not included yet.
+
+Phase 3 adds quiet updates from GitHub Releases. They download in the background and apply when the app closes while idle, or on the next launch if it was closed during a session. `scripts/Test-Installer.ps1 -UpdateFeed` passed on a Windows Server 2022 cloud VM (0.6.1 to 0.6.2 from a local feed; settings and a dummy saved key survived). Updating from a real GitHub release: **NOT RUN** (no release is published). Dell check: **NOT RUN**.
 
 ### Exact next step
-- With Colin's approval, 6.1 phase 3 (quiet updates).
+- 6.1 phase 5 (local crash and performance reports). Phase 4 (bundled FFmpeg) is handled separately.
 
 ## Live camera capture (PR #22)
 
@@ -52,6 +55,10 @@ Windows Media Foundation BGRA source-reader capture is merged from [PR #22](http
 This head hardens camera close/reopen, keeps intentional stops from looking like disconnects, releases each `MFEnumDeviceSources` activate pointer, and applies the still-valid PR #22 review fixes (exact mode identity, probe HRESULT honesty, empty-mode refresh, teardown tracking, first-frame inspector refresh).
 
 PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a background worker and cached per device, cameras in use are never probed, device IDs are always MF symbolic links (a failed listing keeps the last MF list), privacy off releases the camera, unplug HRESULTs are mapped, `MFStartup`/`MFShutdown` are paired, camera frame buffers are reused, and a timed-out Flush defers reader release.
+
+### Cheaper camera compositing
+
+`CameraLayerCapturePump` hands pooled camera frames to `PreviewLayer` without copying. `LayerOverlayCompositor` reads that frame in place, scales it with precomputed offsets in `LayerScaleCache`, and reuses the result until the frame, size, or crop changes. Output pixels match the previous scaler. Landscape and vertical keep separate caches, and clearing a layer (including privacy off) drops both. The default camera mode is unchanged. In one synthetic `tools/engine-perf` run each on a cloud VM, compared with `d61f707`, the camera overlay case went from 7.45 to 6.10 ms median per frame and from 7.03 to 0.00 MiB allocated per frame. Automated test results are recorded on [PR #42](https://github.com/bosswinner3000-wq/pulsecast/pull/42). Dell hardware check and speed measurement: **NOT RUN**.
 
 ### Next hardware step
 - Colin-approved camera check in the app UI, then the batched hardware pass.

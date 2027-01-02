@@ -13,7 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Keep in step with the vpk version in scripts/Build-Installer.ps1. -->
+    <!-- Keep in step with PulseCast.Core.csproj and the vpk version in scripts/Build-Installer.ps1. -->
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 

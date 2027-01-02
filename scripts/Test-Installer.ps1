@@ -3,7 +3,11 @@
 Installs, launches, and uninstalls PulseCast for the current user. Meant for clean CI runners.
 Refuses to run if PulseCast is already installed or has user data.
 #>
-param([Parameter(Mandatory)][string]$Setup)
+param(
+    [Parameter(Mandatory)][string]$Setup,
+    # Optional folder holding a newer build's releases. When set, the app updates itself to it.
+    [string]$UpdateFeed
+)
 $ErrorActionPreference = 'Stop'
 
 $Setup = (Resolve-Path $Setup).Path
@@ -29,6 +33,13 @@ function Wait-Until([scriptblock]$condition, $what, $seconds = 60) {
     }
 }
 
+$telemetry = Join-Path $env:LOCALAPPDATA 'PulseCast\telemetry'
+$stateFiles = 'updates.log', 'update-attempt.txt', 'update-verified.txt' | ForEach-Object { Join-Path $telemetry $_ }
+if ($UpdateFeed) {
+    $UpdateFeed = (Resolve-Path $UpdateFeed).Path
+    foreach ($path in $stateFiles) { if (Test-Path $path) { throw "$path already exists. Run this test on a clean user profile." } }
+}
+
 $previousBackend = $env:PULSECAST_CAMERA_BACKEND
 $env:PULSECAST_CAMERA_BACKEND = 'sim'
 $app = $null
@@ -51,6 +62,42 @@ try {
 
     $app.Kill()
     $app.WaitForExit()
+    if ($UpdateFeed) {
+        Add-Type -AssemblyName System.Security
+        $config = Join-Path $data 'pulsecast.json'
+        $keyFile = Join-Path $data 'pulsecast.streamkey.dpapi'
+        $dummy = 'update-test-dummy-key'
+        Set-Content $config '{"FirstRunCompleted":true,"SaveKeyForReuse":true,"BitrateKbps":4321}' -Encoding ascii
+        [IO.File]::WriteAllBytes($keyFile, [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($dummy), $null, 'CurrentUser'))
+        $before = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash -join ','
+        $marker = Join-Path $installRoot 'current\pulsecast.installed'
+        $oldVersion = (Get-Content $marker -Raw).Trim()
+
+        $env:PULSECAST_TEST_UPDATE_FEED = $UpdateFeed
+        $app = Start-Process $exe -PassThru
+        Wait-Until { Test-Path (Join-Path $telemetry 'update-verified.txt') } 'the update download' 120
+        Wait-Until { $app.Refresh(); $app.MainWindowHandle -ne 0 } 'the app window'
+        if ((Get-Content $marker -Raw).Trim() -ne $oldVersion) { throw 'The update was applied while the app was open.' }
+        [void]$app.CloseMainWindow()
+        if (-not $app.WaitForExit(60000)) { throw 'The app did not close.' }
+        Wait-Until { try { (Get-Content $marker -Raw).Trim() -ne $oldVersion } catch { $false } } 'the update to apply' 120
+        Wait-Until { -not (Get-Process Update -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$installRoot*" }) } 'the updater to finish'
+        Write-Host "PASS update $oldVersion -> $((Get-Content $marker -Raw).Trim())"
+
+        $app = Start-Process $exe -PassThru
+        Wait-Until { $app.Refresh(); $app.HasExited -or $app.MainWindowHandle -ne 0 } 'the updated app window'
+        Start-Sleep -Seconds 3
+        $app.Refresh()
+        if ($app.HasExited) { throw "The updated app exited with $($app.ExitCode)." }
+        [void]$app.CloseMainWindow()
+        if (-not $app.WaitForExit(60000)) { throw 'The updated app did not close.' }
+        $after = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash -join ','
+        if ($before -ne $after) { throw 'Settings or the saved key changed during the update.' }
+        $plain = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($keyFile), $null, 'CurrentUser'))
+        if ($plain -ne $dummy) { throw 'The saved key could not be read after the update.' }
+        Write-Host 'PASS settings and saved key survive the update'
+    }
+
     $sentinel = Join-Path $data 'sentinel.txt'
     Set-Content $sentinel 'keep'
 
@@ -63,5 +110,11 @@ try {
 finally {
     if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
     $env:PULSECAST_CAMERA_BACKEND = $previousBackend
+    if ($UpdateFeed) {
+        $env:PULSECAST_TEST_UPDATE_FEED = $null
+        $log = Join-Path $telemetry 'updates.log'
+        if (Test-Path $log) { Get-Content $log | Write-Host }
+        $stateFiles | Where-Object { Test-Path $_ } | Remove-Item -Force
+    }
     if (Test-Path $data) { Remove-Item $data -Recurse -Force }
 }
