@@ -7,7 +7,7 @@ namespace PulseCast.App.Capture.Phone;
 /// <summary>
 /// Opt-in local HTTP listener for the phone camera page and PulseCast Remote.
 /// Off until Start. Stop closes the socket and joins the accept loop.
-/// Trusted local HTTPS soak stays deferred.
+/// The browser phone camera has its own HTTPS listener, <see cref="PhoneCameraServer"/>.
 /// </summary>
 public sealed class LocalLanHttpServer : IDisposable
 {

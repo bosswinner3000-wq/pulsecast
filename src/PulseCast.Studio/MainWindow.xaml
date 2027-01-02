@@ -207,6 +207,7 @@
                                     <ComboBox x:Name="DestinationBox" ItemsSource="{Binding Destinations}" SelectedItem="{Binding Destination}" Margin="0,0,0,8" AutomationProperties.Name="Destination" />
                                     <StackPanel Visibility="{Binding IsServerUrlVisible, Converter={StaticResource Show}}">
                                         <TextBlock Text="Server address" Style="{StaticResource FieldLabel}" />
+                                        <TextBlock x:Name="ServerUrlHintText" Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasServerUrlHint, Converter={StaticResource Show}}" />
                                         <TextBox x:Name="ServerUrlBox" Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Server address" />
                                     </StackPanel>
                                     <TextBlock Text="{Binding ProtocolNote}" Style="{StaticResource MutedText}" Margin="0,0,0,8" Visibility="{Binding HasProtocolNote, Converter={StaticResource Show}}" />
@@ -302,6 +303,7 @@
 <StackPanel Visibility="{Binding HasAlso, Converter={StaticResource Show}}">
 <TextBlock Text="{Binding AlsoNote}" Style="{StaticResource MutedText}" Margin="0,0,0,6" />
 <TextBlock Text="Second server address" Style="{StaticResource FieldLabel}" />
+<TextBlock Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasAlsoServerUrlHint, Converter={StaticResource Show}}" />
 <TextBox Text="{Binding AlsoServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Second server address" />
 <TextBlock Text="{Binding AlsoKeyLabel}" Style="{StaticResource FieldLabel}" />
 <PasswordBox x:Name="AlsoKeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding AlsoKeyLabel}" PasswordChanged="OnKeyChanged" />

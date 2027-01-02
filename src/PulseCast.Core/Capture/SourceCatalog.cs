@@ -41,20 +41,20 @@ public static class SourceCatalog
     public const string PhoneLiveHonesty =
         "Use my phone next to Your camera: USB webcam mode when the phone appears as a camera, "
         + "Windows connected camera (Phone Link). "
-        + "Wi-Fi browser pairing is not wired yet — no QR code or local listener is running. "
+        + "or the phone's browser over Wi-Fi. "
         + "Android webcam mode and Windows connected camera are not guaranteed on every phone; "
         + "iPhone Continuity Camera is Mac-only. "
         + "Preview capture is not active until frames arrive — a listed phone stays a placeholder until then. "
-        + "Wi-Fi browser camera ingest stays partial until a trusted local HTTPS soak. "
+        + "The browser camera sends video only and needs the page kept open. "
         + "PulseCast Remote (5.4) is a separate opt-in control page on the same Wi-Fi and can run together with phone-as-camera; "
         + "a native store remote app is a separate product — local network only.";
 
     public const string PhoneWaitingHonesty =
-        "Waiting for Your phone — tap Use my phone after you plug in USB webcam mode "
-        + "or link a Windows connected camera. Wi-Fi browser pairing is not wired yet.";
+        "Waiting for Your phone — click Use my phone to connect over Wi-Fi, "
+        + "or plug in USB webcam mode or link a Windows connected camera.";
 
-    public const string PhoneBrowserPairingNotWiredHonesty =
-        "Wi-Fi browser pairing is not wired yet — PulseCast is not drawing a QR code and is not listening for a phone browser. "
+    public const string PhoneBrowserPairingOffHonesty =
+        "Wi-Fi browser pairing is off. "
         + "Plug in USB webcam mode or link a Windows connected camera (Phone Link). "
         + "For first-time Phone Link, open Mobile devices in Windows Settings (ms-settings:mobile-devices).";
 
