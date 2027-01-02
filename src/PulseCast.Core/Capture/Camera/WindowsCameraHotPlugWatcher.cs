@@ -42,6 +42,12 @@ public sealed class WindowsCameraHotPlugWatcher : ICameraHotPlugWatcher
             }
 
             _watcher = start.GetAwaiter().GetResult();
+            if (_disposed)
+            {
+                // Disposed while starting; stop the watcher that was just created.
+                _disposed = false;
+                Dispose();
+            }
         }
         catch (Exception ex) when (ex is TypeLoadException or NotSupportedException or MissingMethodException
                                        or InvalidOperationException or UnauthorizedAccessException

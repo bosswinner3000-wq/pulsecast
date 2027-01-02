@@ -14,23 +14,102 @@ public sealed class CameraDeviceHub : IDisposable
     private bool _probing;
     private bool _probeAgain;
     private bool _disposed;
+    private readonly object? _listingGate;
+    private volatile bool _listing;
+    private volatile bool _listed;
 
     public CameraDeviceHub(ICameraDeviceEnumerator enumerator, ICameraHotPlugWatcher watcher)
         : this(enumerator, watcher, modeCache: null)
     {
     }
 
+    /// <param name="backgroundListingRetryDelay">
+    /// When set, the watcher and first listing start off the calling thread, and a failed
+    /// first listing is retried once after this delay.
+    /// </param>
     internal CameraDeviceHub(
         ICameraDeviceEnumerator enumerator,
         ICameraHotPlugWatcher watcher,
-        CameraModeProbeCache? modeCache)
+        CameraModeProbeCache? modeCache,
+        TimeSpan? backgroundListingRetryDelay = null)
     {
         _enumerator = enumerator ?? throw new ArgumentNullException(nameof(enumerator));
         _watcher = watcher ?? throw new ArgumentNullException(nameof(watcher));
         _modeCache = modeCache;
         _watcher.DevicesChanged += OnDevicesChanged;
+        if (backgroundListingRetryDelay is TimeSpan retryDelay)
+        {
+            _listingGate = new object();
+            _listing = true;
+            InitialListing = Task.Run(() => ListInBackgroundAsync(retryDelay));
+            return;
+        }
+
         _watcher.Start();
         Refresh();
+    }
+
+    /// <summary>True until the background first listing, including its retry, has finished.</summary>
+    internal bool IsListing => _listing;
+
+    internal Task InitialListing { get; } = Task.CompletedTask;
+
+    private async Task ListInBackgroundAsync(TimeSpan retryDelay)
+    {
+        try
+        {
+            try
+            {
+                _watcher.Start();
+            }
+            catch
+            {
+                // Listing still works without hot-plug.
+            }
+
+            if (Volatile.Read(ref _disposed))
+            {
+                // Dispose ran before the watcher finished starting.
+                try { _watcher.Dispose(); } catch { /* ignore */ }
+                return;
+            }
+
+            if (!TryInitialListing(final: false))
+            {
+                await Task.Delay(retryDelay).ConfigureAwait(false);
+                if (!_listed)
+                {
+                    TryInitialListing(final: true);
+                }
+            }
+        }
+        catch
+        {
+            // A failing subscriber must not leave the hub listing forever.
+        }
+        finally
+        {
+            if (_listing)
+            {
+                _listing = false;
+                if (!Volatile.Read(ref _disposed))
+                {
+                    try { Changed?.Invoke(); } catch { /* ignore */ }
+                }
+            }
+        }
+    }
+
+    private bool TryInitialListing(bool final)
+    {
+        try
+        {
+            return RefreshCore(final);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public string BackendDescription => _enumerator.BackendDescription;
@@ -50,27 +129,65 @@ public sealed class CameraDeviceHub : IDisposable
 
     internal bool ProbesModesInBackground => _modeCache is not null;
 
-    public void Refresh()
+    public void Refresh() => RefreshCore(final: false);
+
+    /// <summary>Returns false when the enumerator reported a failed listing.</summary>
+    private bool RefreshCore(bool final)
     {
         if (_disposed)
         {
-            return;
+            return true;
         }
 
+        bool? listed;
+        if (_listingGate is null)
+        {
+            listed = Enumerate(final);
+        }
+        else
+        {
+            lock (_listingGate)
+            {
+                listed = Enumerate(final);
+            }
+        }
+
+        if (listed is null)
+        {
+            return true;
+        }
+
+        Changed?.Invoke();
+        ScheduleProbe();
+        return listed.Value;
+    }
+
+    /// <summary>Null when the hub was disposed during listing.</summary>
+    private bool? Enumerate(bool final)
+    {
         var snapshot = _enumerator.Enumerate() ?? Array.Empty<CameraDeviceInfo>();
+        var listed = _enumerator is not ICameraListingStatus { LastListingFailed: true };
         _modeCache?.PruneForRefresh(snapshot.Select(device => device.Id));
         lock (_gate)
         {
             if (_disposed)
             {
-                return;
+                return null;
             }
 
             _devices = _modeCache is null ? snapshot : ApplyCachedModes(snapshot);
+            if (listed)
+            {
+                _listed = true;
+            }
+
+            if (listed || final)
+            {
+                _listing = false;
+            }
         }
 
-        Changed?.Invoke();
-        ScheduleProbe();
+        return listed;
     }
 
     public IEnumerable<CameraDeviceInfo> OfKind(CameraDeviceKind kind) =>
