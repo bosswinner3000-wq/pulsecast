@@ -397,8 +397,9 @@ public class UpdateSafetyHostTests : IDisposable
     public void StopRightAfterEncoderExit_KeepsRollback() => WithForm("1.0.0", (form, _, service, rollback) =>
     {
         GoLive(form, service);
-        _process!.Kill(entireProcessTree: true);
-        _process.WaitForExit();
+        using var encoder = Process.GetProcessById(_process!.Id); // the service may dispose its own handle
+        encoder.Kill(entireProcessTree: true);
+        encoder.WaitForExit();
         var stop = form.Session.StopAsync();
         Pump(() => stop.IsCompleted);
         Assert.False(rollback.Discarded);
