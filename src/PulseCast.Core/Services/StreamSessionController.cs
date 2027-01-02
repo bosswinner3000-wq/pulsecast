@@ -435,7 +435,7 @@ internal sealed partial class StreamSessionController
             return LoadWarning.PlainText;
         }
 
-        var warning = _service.HealthMonitor.ActiveWarning;
+        var warning = _service.ActiveHealthWarning;
         return warning is null ? null : DescribeWarning(warning);
     }
 

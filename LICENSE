@@ -1,5 +1,7 @@
-Copyright (c) 2026 Colin Letourneau. All rights reserved.
+Copyright (c) 2026-2027 Colin Letourneau. All rights reserved.
 
-This repository and all source code, documentation, and assets contained herein are the proprietary property of Colin Letourneau.
+This notice covers Colin Letourneau's own PulseCast source code, documentation, and assets.
 
-No license is granted. Except as expressly permitted by GitHub's Terms of Service (such as viewing or forking a public repository), no part of this repository may be copied, modified, merged, published, distributed, sublicensed, sold, or used for any commercial or non-commercial purpose without the prior written permission of the copyright holder.
+No license is granted. Except as expressly permitted by GitHub's Terms of Service (such as viewing or forking a public repository), no part of this material may be copied, modified, merged, published, distributed, sublicensed, sold, or used for any commercial or non-commercial purpose without the prior written permission of the copyright holder.
+
+Third-party components used by PulseCast, such as FFmpeg, keep their own licenses. This notice does not limit any rights those licenses give you.

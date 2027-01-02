@@ -4,13 +4,13 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027, with `h264_mf` replacing `libx2
 
 ## Encoder
 
-The fallback encoder appears as **Windows** and uses `h264_mf` in its default software mode. Auto tries NVENC, QSV, AMF, then Windows. The same encoder handles a failed hardware launch, replay saving, and blank, unknown, or old `x264` settings. A pre-resolved `libx264` id is mapped to `h264_mf`.
+The fallback encoder appears as **Windows** and uses `h264_mf` in its default software mode. Auto tries NVENC, QSV, AMF, then Windows. The same encoder handles a failed hardware launch, replay saving when no hardware encoder is in use or it fails, and blank, unknown, or old `x264` settings. A pre-resolved `libx264` id is mapped to `h264_mf`.
 
-`h264_mf` encodes in High profile, except WHIP, which keeps the Baseline default. Frames smaller than 64 pixels on a side are padded. Replay saving encodes at 4000 kbps and caps the frame rate at 120. The 10-sample overload warm-up is unchanged.
+`h264_mf` encodes in High profile, except WHIP, which keeps the Baseline default. Frames smaller than 64 pixels on a side are padded. Replay saving encodes at 4000 kbps and caps the frame rate at 120. It first tries the hardware encoder the stream resolved, for frames at least 320x256, and retries with `h264_mf` if that fails or hangs. The replay FFmpeg runs at below-normal priority and stops if the buffer is cleared. The 10-sample overload warm-up is unchanged.
 
 ## Limits
 
-- **Windows N and KN editions** ship without Media Foundation. Users need Microsoft's Media Feature Pack from Windows Settings, under Optional features, and a restart. Without it `h264_mf` cannot run. Auto can still use a working hardware encoder, but there is no fallback and replay saving fails. The probe runs a short test encode and shows this guidance before starting. Some FFmpeg builds may fail to start at all without Media Foundation. Behavior on a real N edition: NOT RUN.
+- **Windows N and KN editions** ship without Media Foundation. Users need Microsoft's Media Feature Pack from Windows Settings, under Optional features, and a restart. Without it `h264_mf` cannot run. Auto can still use a working hardware encoder, but there is no fallback, and replay saving works only through that hardware encoder. The probe runs a short test encode and shows this guidance before starting. Some FFmpeg builds may fail to start at all without Media Foundation. Behavior on a real N edition: NOT RUN.
 - **Windows Server** may need the Media Foundation feature.
 - **Low bitrates:** on a Windows Server 2022 VM, a 500 kbps request with the busy `testsrc2` pattern produced about 1.35 Mbps at 720p30 and 2.4 Mbps at 1080p30. The simpler `testsrc` pattern produced about 480 kbps. Other rate-control and scenario settings did not fix the overshoot. Click-only step-down still lowers the requested bitrate to a 500 kbps floor, but actual output may stay higher. Behavior on real screen content: NEEDS CONFIRMATION.
 - **Frame rate:** `h264_mf` accepted 172 fps and rejected 200 fps in a local check.
@@ -44,7 +44,7 @@ To update an input, change its pin and notice, raise the `build` suffix, and upd
 
 `scripts/Build-Installer.ps1` calls `scripts/Add-BundledFfmpeg.ps1`, which fetches the binary and source archives pinned in `scripts/ffmpeg-release.json`. It checks hashes, confirms every pinned input is in the source archive, checks the license flags and required components, and writes `ffmpeg\` inside the app. It puts `ffmpeg-<build>-sources.tar` beside the installer. **Publish that archive in the same release as the installer.**
 
-Both archives are stored in the GitHub prerelease `ffmpeg-9.0.2-pulsecast1`, which the updater ignores. Keep that release available. A new FFmpeg build needs a new prerelease approved by Colin. The installer workflow uploads checksums only. `-WithoutFfmpeg` builds a test installer with no FFmpeg.
+Both archives are stored in the GitHub prerelease `ffmpeg-9.0.2-pulsecast1` in the public [`pulsecast-releases`](https://github.com/bosswinner3000-wq/pulsecast-releases) repository, which the updater ignores. They are unchanged copies of the original prerelease in `bosswinner3000-wq/pulsecast`. The in-app source link comes from `sourceUrl` in `scripts/ffmpeg-release.json`. Keep that release available. A new FFmpeg build needs a new prerelease approved by Colin. The installer workflow uploads checksums only. `-WithoutFfmpeg` builds a test installer with no FFmpeg.
 
 The app looks for FFmpeg at the configured path, then in `ffmpeg\`, then beside the app, then on PATH. It checks every bundled file against `ffmpeg-bundle.json` and refuses a damaged bundle. The app never downloads FFmpeg.
 
@@ -71,6 +71,6 @@ dotnet test artifacts/rtmp-tests/PulseCast.Rtmp.Tests.dll --blame-hang --blame-h
 
 | Decision | Owner | Status |
 | --- | --- | --- |
-| Storage location for the custom FFmpeg build and its sources | Colin | Approved: GitHub prerelease |
+| Storage location for the custom FFmpeg build and its sources | Colin | Approved: GitHub prerelease in the public `pulsecast-releases` repository (Jan 2, 2027) |
 | H.264 patent licensing review | Colin | Open |
 | Review of LGPLv3 choice, notices, and toolchain runtime handling | Colin | Open |

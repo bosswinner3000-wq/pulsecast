@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
+
 namespace PulseCast.App.Capture;
 
 /// <summary>Nearest-neighbor BGRA fit into a fixed output size (letterbox with black bars).</summary>
@@ -56,15 +59,7 @@ public static class BgraScaler
         var offX = (dstW - fitW) / 2;
         var offY = (dstH - fitH) / 2;
 
-        for (var y = 0; y < fitH; y++)
-        {
-            var srcY = Math.Min(srcH - 1, y * srcH / fitH);
-            for (var x = 0; x < fitW; x++)
-            {
-                var srcX = Math.Min(srcW - 1, x * srcW / fitW);
-                CopyPixel(source, srcY * srcW + srcX, dst, (offY + y) * dstW + (offX + x));
-            }
-        }
+        ScaleRegion(source, srcW, 0, 0, srcW, srcH, dst, dstW, offX, offY, fitW, fitH);
     }
 
     internal static void FitCropInto(
@@ -76,6 +71,21 @@ public static class BgraScaler
         int dstH)
     {
         var dst = Prepare(source, srcW, srcH, destination, dstW, dstH);
+        FitCropRegionInto(source, srcW, 0, 0, srcW, srcH, dst, dstW, dstH);
+    }
+
+    /// <summary>Center-crop fit of one region of a larger frame. Callers validate sizes.</summary>
+    internal static void FitCropRegionInto(
+        ReadOnlySpan<byte> source,
+        int stride,
+        int left,
+        int top,
+        int srcW,
+        int srcH,
+        Span<byte> dst,
+        int dstW,
+        int dstH)
+    {
         var scale = Math.Max(dstW / (double)srcW, dstH / (double)srcH);
         var cropW = Math.Max(1, (int)Math.Round(dstW / scale));
         var cropH = Math.Max(1, (int)Math.Round(dstH / scale));
@@ -83,16 +93,7 @@ public static class BgraScaler
         cropH = Math.Min(cropH, srcH);
         var srcOffX = (srcW - cropW) / 2;
         var srcOffY = (srcH - cropH) / 2;
-
-        for (var y = 0; y < dstH; y++)
-        {
-            var srcY = srcOffY + Math.Min(cropH - 1, y * cropH / dstH);
-            for (var x = 0; x < dstW; x++)
-            {
-                var srcX = srcOffX + Math.Min(cropW - 1, x * cropW / dstW);
-                CopyPixel(source, srcY * srcW + srcX, dst, y * dstW + x);
-            }
-        }
+        ScaleRegion(source, stride, left + srcOffX, top + srcOffY, cropW, cropH, dst, dstW, 0, 0, dstW, dstH);
     }
 
     internal static void FitScaleInto(
@@ -110,15 +111,7 @@ public static class BgraScaler
             return;
         }
 
-        for (var y = 0; y < dstH; y++)
-        {
-            var srcY = Math.Min(srcH - 1, y * srcH / dstH);
-            for (var x = 0; x < dstW; x++)
-            {
-                var srcX = Math.Min(srcW - 1, x * srcW / dstW);
-                CopyPixel(source, srcY * srcW + srcX, dst, y * dstW + x);
-            }
-        }
+        ScaleRegion(source, srcW, 0, 0, srcW, srcH, dst, dstW, 0, 0, dstW, dstH);
     }
 
     public static int EvenFloor(int value) => value < 2 ? 2 : value & ~1;
@@ -151,13 +144,64 @@ public static class BgraScaler
         return destination.Slice(0, dstBytes);
     }
 
-    private static void CopyPixel(ReadOnlySpan<byte> source, int srcPixel, Span<byte> destination, int dstPixel)
+    /// <summary>
+    /// Whole-pixel nearest-neighbor scale. Column offsets are computed once per call,
+    /// and a repeated source row is copied from the row above.
+    /// </summary>
+    private static void ScaleRegion(
+        ReadOnlySpan<byte> source,
+        int srcStride,
+        int srcLeft,
+        int srcTop,
+        int srcW,
+        int srcH,
+        Span<byte> destination,
+        int dstStride,
+        int dstLeft,
+        int dstTop,
+        int dstW,
+        int dstH)
     {
-        var si = srcPixel * 4;
-        var di = dstPixel * 4;
-        destination[di] = source[si];
-        destination[di + 1] = source[si + 1];
-        destination[di + 2] = source[si + 2];
-        destination[di + 3] = source[si + 3];
+        var input = MemoryMarshal.Cast<byte, uint>(source);
+        var output = MemoryMarshal.Cast<byte, uint>(destination);
+        var rented = ArrayPool<int>.Shared.Rent(dstW);
+        try
+        {
+            var columns = rented.AsSpan(0, dstW);
+            for (var x = 0; x < dstW; x++)
+            {
+                columns[x] = Math.Min(srcW - 1, x * srcW / dstW);
+            }
+
+            var previous = -1;
+            var outStart = dstTop * dstStride + dstLeft;
+            for (var y = 0; y < dstH; y++, outStart += dstStride)
+            {
+                var row = Math.Min(srcH - 1, y * srcH / dstH);
+                var target = output.Slice(outStart, dstW);
+                if (row == previous)
+                {
+                    output.Slice(outStart - dstStride, dstW).CopyTo(target);
+                    continue;
+                }
+
+                previous = row;
+                var pixels = input.Slice((srcTop + row) * srcStride + srcLeft, srcW);
+                if (srcW == dstW)
+                {
+                    pixels.CopyTo(target);
+                    continue;
+                }
+
+                for (var x = 0; x < target.Length; x++)
+                {
+                    target[x] = pixels[columns[x]];
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(rented);
+        }
     }
 }

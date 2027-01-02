@@ -32,6 +32,7 @@ internal sealed class SessionReportRecorder
         public long DropsEarlier;
         public long DropsCurrent;
         public long? CaptureDrops;
+        public VerticalEncoderLoad? Vertical;
     }
 
     public void Begin(params string?[] secrets)
@@ -72,6 +73,14 @@ internal sealed class SessionReportRecorder
                 s.DropsCurrent = drops;
                 s.Drops = s.DropsEarlier + drops;
             }
+        }
+    }
+
+    public void UseVerticalLoad(VerticalEncoderLoad load)
+    {
+        lock (_gate)
+        {
+            if (_session is { } s) s.Vertical = load;
         }
     }
 
@@ -131,7 +140,7 @@ internal sealed class SessionReportRecorder
                     encoder, s.Failed, s.Clock.Elapsed.TotalSeconds,
                     s.SecondsEarlier + s.Seconds > 0
                         ? (s.FramesEarlier + s.Frames) / (s.SecondsEarlier + s.Seconds) : null,
-                    s.Drops, s.CaptureDrops, null, s.Reconnects, s.LaneFailed);
+                    s.Drops, s.CaptureDrops, null, s.Reconnects, s.LaneFailed, s.Vertical?.Snapshot());
                 var latency = s.Latency;
                 _pendingWrite = _pendingWrite.ContinueWith(
                     _ => _reports.WritePerformance(latency.Count > 0
