@@ -55,6 +55,8 @@ Status: implemented in `QuietUpdater` (policy) and `VelopackUpdateSource` (GitHu
 - `libx264` is GPL-licensed. An LGPL-only build would drop it, which means adding another software encoder (for example `h264_mf` or OpenH264) and reworking fallback, replay, and overload thresholds. H.264 patent licensing is a separate question for review.
 
 ### 5. Redacted crash and performance reports
+Status: implemented in `LocalReports` and `SessionReportRecorder` in `PulseCast.Core`. Reports go to `%LOCALAPPDATA%\PulseCast\telemetry\reports`, and the newest 20 of each kind are kept. A performance report is written for each session that reached Running. Its outcome is `partial` when one of two destinations failed and the other kept going. P95 latency and capture drops are empty for sessions without screen capture. UI-thread errors are recorded and then show the usual WinForms error dialog. Native crashes that bypass .NET handlers leave no report.
+
 - Catch unhandled exceptions in `Program.cs` and write a crash report under `%LOCALAPPDATA%\PulseCast\telemetry`.
 - Write one small performance summary per session: version, encoder, fps, dropped frames, P95 latency, duration.
 - Use an allowlist of fields. For crashes, record exception types, HRESULTs, and method names, and leave out free-text messages and file paths. Run everything through `DiagnosticRedactor` as a second layer.
