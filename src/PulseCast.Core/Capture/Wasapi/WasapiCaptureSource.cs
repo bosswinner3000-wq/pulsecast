@@ -50,7 +50,7 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var gen = Generation;
         var token = _cts.Token;
-        _pump = Task.Run(() => Pump(sink, privacy, copies, gen, token), CancellationToken.None);
+        _pump = Services.DedicatedThread.Run(() => Pump(sink, privacy, copies, gen, token));
         return Task.CompletedTask;
     }
 

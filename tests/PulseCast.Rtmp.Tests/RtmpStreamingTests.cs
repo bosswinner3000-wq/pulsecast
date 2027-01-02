@@ -137,11 +137,6 @@ public class RtmpStreamingTests
 
     private void Run(Action<Rig> test)
     {
-        // Reading FFmpeg output holds thread pool threads. On small machines the pool can
-        // starve the capture pumps and the in-process receiver for several seconds.
-        ThreadPool.GetMinThreads(out var workers, out var io);
-        ThreadPool.SetMinThreads(Math.Max(workers, 32), Math.Max(io, 32));
-
         ExceptionDispatchInfo? error = null;
         var thread = new Thread(() =>
         {
