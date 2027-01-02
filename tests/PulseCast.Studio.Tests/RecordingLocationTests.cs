@@ -34,7 +34,7 @@ public class RecordingLocationTests
         File.WriteAllText(file, "video");
 
         Rig.Wait(vm.ToggleSessionAsync());
-        Rig.Until(() => vm.Summary.Contains(file), () => vm.Summary);
+        Rig.Until(() => vm.Summary.Contains(Path.GetFileName(file)), () => vm.Summary);
         Assert.True(raised);
         Assert.Equal("earlier", File.ReadAllText(chosen));
         Assert.Equal(chosen, vm.RecordingPath);
@@ -93,11 +93,11 @@ public class RecordingLocationTests
         Assert.True(vm.IsRunning, vm.Status);
         first!.Kill(entireProcessTree: true);
         Rig.Until(() => service.RecordingPaths.Count == 2 && service.Status == StreamStatus.Running, () => vm.Status);
-        Rig.Until(() => vm.Summary.Contains(service.RecordingPaths[1]), () => vm.Summary);
+        Rig.Until(() => vm.Summary.Contains(Path.GetFileName(service.RecordingPaths[1])), () => vm.Summary);
 
         service.TransientDisconnectOverride = _ => false;
         Rig.Wait(vm.ToggleSessionAsync());
-        Rig.Until(() => vm.Summary == "Recording file: " + vm.RecordingPath, () => vm.Summary);
+        Rig.Until(() => vm.Summary == "Recording file: show.mp4 in " + rig.Dir, () => vm.Summary);
     });
 
     [Theory]

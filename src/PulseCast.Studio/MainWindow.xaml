@@ -24,9 +24,16 @@
     <Grid x:Name="Root" Background="{DynamicResource BackgroundBrush}">
         <Grid x:Name="Shell" Margin="12,8" IsEnabled="{Binding IsShellEnabled}">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
                 <RowDefinition />
                 <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Scrolls only on very short screens. The status bar stays in place. -->
+            <ScrollViewer x:Name="ShellScroll" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <Grid x:Name="ShellBody">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
@@ -178,7 +185,14 @@
                                         </Style>
                                     </Button.Style>
                                 </Button>
-                                <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" MaxHeight="54" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" ToolTip="{Binding Summary}" />
+                                <TextBlock Text="{Binding RecordingLine}" Style="{StaticResource MutedText}" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" ToolTip="{Binding RecordingLine}"
+                                           Visibility="{Binding HasRecordingSummary, Converter={StaticResource Show}}" />
+                                <TextBlock Text="{Binding AlsoLine}" Style="{StaticResource MutedText}" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding AlsoLine}"
+                                           Visibility="{Binding HasAlso, Converter={StaticResource Show}}" />
+                                <UniformGrid Rows="1" Margin="2,4,2,2" Visibility="{Binding HasRecordingFolder, Converter={StaticResource Show}}">
+                                    <Button Content="Change folder" Command="{Binding ChangeRecordingFolder}" MinHeight="28" Padding="2" Margin="2" FontSize="12" AutomationProperties.Name="Change recordings folder" />
+                                    <Button Content="Open folder" Command="{Binding OpenRecordingFolder}" MinHeight="28" Padding="2" Margin="2" FontSize="12" AutomationProperties.Name="Open recordings folder" />
+                                </UniformGrid>
                             </StackPanel>
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel IsEnabled="{Binding IsEditing}" Margin="4">
@@ -209,11 +223,15 @@
 
             <!-- Mixer -->
             <c:Region x:Name="Mixer" Grid.Row="2" Margin="0,8,0,0" Padding="12,8" AutomationProperties.Name="Sound">
-                <v:MixerView x:Name="MixerEditor" DataContext="{Binding Sound}" />
+                <ScrollViewer x:Name="MixerScroll" VerticalScrollBarVisibility="Auto" Focusable="False" MaxHeight="160">
+                    <v:MixerView x:Name="MixerEditor" DataContext="{Binding Sound}" />
+                </ScrollViewer>
             </c:Region>
+            </Grid>
+            </ScrollViewer>
 
             <!-- Status -->
-            <DockPanel Grid.Row="3" Margin="0,8,0,0" MinHeight="28">
+            <DockPanel Grid.Row="1" Margin="0,8,0,0" MinHeight="28">
                 <Button x:Name="LowerQualityButton" DockPanel.Dock="Right" Content="Lower video quality" Command="{Binding LowerQuality}" Margin="8,0,4,0"
                         Visibility="{Binding IsStepDownVisible, Converter={StaticResource Show}}" />
                 <ContentControl x:Name="UpdateHost" DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource UpdateStatusView}" />
@@ -285,6 +303,7 @@
 </StackPanel>
 </StackPanel>
 <TextBlock Text="{Binding EncoderNote}" Style="{StaticResource MutedText}" Margin="0,4,0,0" Visibility="{Binding HasEncoderNote, Converter={StaticResource Show}}" />
+<TextBlock Text="{Binding ErrorDetail}" Style="{StaticResource MutedText}" Margin="0,4,0,0" Visibility="{Binding HasErrorDetail, Converter={StaticResource Show}}" />
 <ContentControl x:Name="AdvancedHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource AdvancedSettingsView}" />
                                 </StackPanel>
 

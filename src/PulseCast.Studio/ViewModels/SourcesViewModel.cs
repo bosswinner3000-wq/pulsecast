@@ -12,7 +12,9 @@ public sealed class LayerItem : ObservableObject
 
     internal PreviewLayer Layer { get; }
     public string Name => Layer.DisplayName;
-    public string Label => !Layer.Visible ? $"{Name} (hidden)" : Layer.ImageIssue is null ? Name : $"{Name} (can't show)";
+    public string Label => !Layer.Visible ? $"{Name} (hidden)"
+        : SourcesViewModel.HasCameraIssue(Layer) ? $"No video: {Name}"
+        : Layer.ImageIssue is null ? Name : $"{Name} (can't show)";
     public override string ToString() => Label;
     internal void Refresh() => Raise(string.Empty);
 }
@@ -400,7 +402,7 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
                 } + " Until then viewers see a plain color block.";
             }
 
-            if (layer.CaptureIssue is { Length: > 0 } issue) return issue + vendor;
+            if (layer.CaptureIssue is { Length: > 0 } issue) return CameraIssue(issue) + vendor;
             return (layer.HasLiveCapture ? "Video is coming in." : "Viewers see a plain color block until video comes in.") + vendor;
         }
     }
@@ -462,7 +464,7 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
     internal bool IsCovered
     {
         get => _covered;
-        set { if (_covered != value) { _covered = value; Refreshed?.Invoke(); } }
+        set { if (_covered != value) { _covered = value; Raise(nameof(CanRetryCamera)); Refreshed?.Invoke(); } }
     }
 
     private LayerSlider Geometry(string label, double min, double max, int index) => new(label, min, max,

@@ -434,7 +434,8 @@ public class SessionTests
         vm.StreamKey = Rig.Key;
         Rig.Wait(vm.PickScreenAsync());
         Rig.Wait(vm.ToggleSessionAsync());
-        Assert.Contains("Display went away", vm.Status);
+        Assert.Contains(PlainMessages.Unexpected, vm.Status);
+        Assert.Contains("Display went away", vm.ErrorDetail);
         Assert.True(vm.GoLive.CanExecute(null));
     });
 
