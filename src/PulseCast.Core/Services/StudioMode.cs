@@ -162,11 +162,18 @@ public sealed class StudioMode : IDisposable
     internal void ApplyTaken(Action applyLayout)
     {
         TimedFade.Request? fade = null;
-        lock (_gate)
+        if (LastAppliedTransition == StudioTransition.Fade)
         {
-            if (IsEnabled && !_disposed && !_privacyCover && LastAppliedTransition == StudioTransition.Fade)
+            // Wait out a frame being painted before taking _gate, so privacy off never waits here.
+            lock (Fade.ComposeGate)
             {
-                fade = Fade.Begin();
+                lock (_gate)
+                {
+                    if (IsEnabled && !_disposed && !_privacyCover && LastAppliedTransition == StudioTransition.Fade)
+                    {
+                        fade = Fade.Begin();
+                    }
+                }
             }
         }
 

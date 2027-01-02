@@ -22,6 +22,12 @@ internal sealed class TimedFade
 
     internal Request? Current => Volatile.Read(ref _current);
 
+    /// <summary>
+    /// Held by the pump from checking for a request through painting layers, so a layout
+    /// change cannot land in between. <see cref="Cancel"/> never waits for it.
+    /// </summary>
+    internal object ComposeGate { get; } = new();
+
     /// <summary>Asks for a fade. Until <see cref="Release"/>, the pump keeps showing the old frame.</summary>
     internal Request Begin()
     {

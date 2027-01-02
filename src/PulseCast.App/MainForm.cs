@@ -2254,7 +2254,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             TabIndex = 4,
             Visible = false,
             AccessibleName = "Take",
-            AccessibleDescription = "Take the staged studio preview to program with a cut."
+            AccessibleDescription = "Take the staged studio preview to program with the chosen transition."
         };
         _studioTakeButton.Click += (_, _) => _commands.Take();
 

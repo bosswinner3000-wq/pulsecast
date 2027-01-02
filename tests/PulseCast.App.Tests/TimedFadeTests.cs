@@ -168,7 +168,6 @@ public class TimedFadeTests
         session.Privacy.EnableCapture();
         _preview.ClearPrivacyCover();
         _verticalPreview.ClearPrivacyCover();
-        _layers.Fade.Release(_layers.Fade.Begin());
         session.VideoQueue.TryEnqueue(Sample(40));
 
         for (var i = 0; i < 4; i++)
@@ -178,6 +177,47 @@ public class TimedFadeTests
 
         Assert.Equal(40, Shown(_preview));
         Assert.Equal(40, Shown(_verticalPreview));
+    }
+
+    [Fact]
+    public async Task FadeTake_WaitsForFrameBeingPainted_ButPrivacyDoesNot()
+    {
+        using var studio = new StudioMode { Fade = _layers.Fade };
+        studio.Enable();
+        studio.Transition = StudioTransition.Fade;
+        studio.StagePreview("look");
+        Assert.True(studio.Take(out _));
+        var applied = false;
+        Task take;
+
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var painter = Task.Run(() =>
+        {
+            lock (_layers.Fade.ComposeGate)
+            {
+                entered.Set();
+                release.Wait(PipeTestIo.DefaultReadTimeout);
+            }
+        });
+        entered.Wait(PipeTestIo.DefaultReadTimeout);
+        try
+        {
+            take = Task.Run(() => studio.ApplyTaken(() => applied = true));
+            await Task.Delay(100);
+            Assert.False(take.IsCompleted);
+
+            await Task.Run(() => studio.SetPrivacyCover(true)).WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            release.Set();
+            await painter;
+        }
+
+        await take.WaitAsync(PipeTestIo.DefaultReadTimeout);
+        Assert.True(applied);
+        Assert.Null(_layers.Fade.Current);
     }
 
     private async Task<int> StartHalfwayFadeAsync(CaptureSession session, Stream client)
