@@ -9,7 +9,7 @@ public sealed record LicenseEntry(string Title, string Text)
 
 public sealed record LicenseSet(string Summary, string? SourceUrl, IReadOnlyList<LicenseEntry> Entries);
 
-/// <summary>Open-source notices. The entry point stays hidden when this build has none.</summary>
+/// <summary>Open-source notices. The entry point is hidden when there are none.</summary>
 public sealed class LicensesViewModel : ObservableObject
 {
     private readonly Lazy<LicenseSet?> _set;
@@ -59,12 +59,8 @@ internal static class LicenseSource
 {
     public static LicenseSet? Load()
     {
-#if PULSECAST_LICENSES
         var catalog = PulseCast.App.Services.ThirdPartyLicenses.Load();
         return new LicenseSet(catalog.Summary, catalog.SourceUrl,
             catalog.Notices.Select(n => new LicenseEntry(n.Title, n.DisplayText)).ToList());
-#else
-        return null;
-#endif
     }
 }

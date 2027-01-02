@@ -1,6 +1,6 @@
 # FFmpeg and the Windows encoder
 
-Colin chose an LGPL FFmpeg build on Jan 1, 2027, with `h264_mf` replacing `libx264`. FFmpeg is not bundled yet. Lookup is unchanged: configured path, then beside the app, then PATH. This page records technical behavior only and draws no legal conclusions.
+Colin chose an LGPL FFmpeg build on Jan 1, 2027, with `h264_mf` replacing `libx264`. This page records technical behavior only and draws no legal conclusions.
 
 ## Encoder
 
@@ -16,9 +16,40 @@ The fallback encoder appears as **Windows** and uses `h264_mf` in its default so
 - **Frame rate:** `h264_mf` accepted 172 fps and rejected 200 fps in a local check.
 - **Frame size:** `h264_mf` accepted sizes up to 8192x4320 in a local check.
 
+## Custom build
+
+`scripts/ffmpeg/build-ffmpeg.sh` cross-builds one static `ffmpeg.exe` on Ubuntu 26.04. The `PulseCast FFmpeg Build` workflow runs it and checks the result under Wine. It uploads nothing.
+
+`src/PulseCast.Core/Licenses/ffmpeg-components.json` pins every input by SHA-256:
+
+| Component | Purpose |
+| --- | --- |
+| FFmpeg 9.0.2 | Encoding and output |
+| Opus | Audio for WHIP |
+| SRT | SRT output |
+| OpenSSL | SRT encryption only. RTMPS and HTTPS use Windows SChannel and its certificate store |
+| nv-codec-headers, Intel VPL, AMD AMF headers | NVENC, QSV, and AMF |
+
+The script downloads all inputs into the source archive and builds only from those copies. The archive also holds the script, the pins, and the toolchain versions. `bash build-ffmpeg.sh OUT .` inside an unpacked archive rebuilds without downloads. The build uses `--enable-version3` (LGPLv3) because OpenSSL 3 is Apache-2.0 licensed. Compiler runtime libraries come from Ubuntu packages; their notices are copied into the bundle, and their sources are not archived.
+
+To update an input, change its pin and notice, raise the `build` suffix, and update `scripts/ffmpeg-release.json`.
+
+## Bundling and releases
+
+`scripts/Build-Installer.ps1` calls `scripts/Add-BundledFfmpeg.ps1`, which fetches the binary and source archives pinned in `scripts/ffmpeg-release.json`. It checks hashes, confirms every pinned input is in the source archive, checks the license flags and required components, and writes `ffmpeg\` inside the app. It puts `ffmpeg-<build>-sources.tar` beside the installer. **Publish that archive in the same release as the installer.**
+
+Both archives are stored in the GitHub prerelease `ffmpeg-9.0.2-pulsecast1`, which the updater ignores. Keep that release available. A new FFmpeg build needs a new prerelease approved by Colin. The installer workflow uploads checksums only. `-WithoutFfmpeg` builds a test installer with no FFmpeg.
+
+The app looks for FFmpeg at the configured path, then in `ffmpeg\`, then beside the app, then on PATH. It checks every bundled file against `ffmpeg-bundle.json` and refuses a damaged bundle. The app never downloads FFmpeg.
+
+## Licenses view
+
+`ThirdPartyLicenses` in `PulseCast.Core` supplies the notices and the source link. The WinForms app shows them under Advanced, **Open-source licenses**. The WPF app can reuse the same data.
+
 ## Open decisions for Colin
 
 | Decision | Owner | Status |
 | --- | --- | --- |
-| Storage location for the custom FFmpeg build and its sources | Colin | Open |
+| Storage location for the custom FFmpeg build and its sources | Colin | Approved: GitHub prerelease |
 | H.264 patent licensing review | Colin | Open |
+| Review of LGPLv3 choice, notices, and toolchain runtime handling | Colin | Open |

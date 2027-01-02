@@ -325,6 +325,28 @@ public class AdvancedTests
     });
 
     [Fact]
+    public void Licenses_LoadTheCoreNotices() => Run(rig =>
+    {
+        rig.Advanced = new AdvancedHost();
+        var vm = rig.Open();
+        var w = new MainWindow(vm);
+        try
+        {
+            var catalog = ThirdPartyLicenses.Load();
+            Assert.NotEmpty(catalog.Notices);
+            vm.OpenSettings.Execute(null);
+            Layout(w);
+            Assert.Equal(Visibility.Visible, MainWindow.Part<Button>(w.AboutToolsHost, "LicensesButton")!.Visibility);
+            vm.OpenLicenses.Execute(null);
+            Layout(w);
+            Assert.Equal(catalog.Summary, vm.Licenses.Summary);
+            Assert.Equal(catalog.Notices.Select(n => n.Title), vm.Licenses.Entries.Select(e => e.Title));
+            Assert.Equal(catalog.Notices[0].DisplayText, MainWindow.Part<TextBox>(w.LicensesHost, "LicenseBox")!.Text);
+        }
+        finally { w.Close(); }
+    });
+
+    [Fact]
     public void Views_FitTheSmallWindowAndAreAccessible() => Run(rig =>
     {
         rig.Advanced = new AdvancedHost

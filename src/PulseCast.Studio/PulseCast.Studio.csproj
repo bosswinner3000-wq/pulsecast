@@ -13,19 +13,9 @@
     <ApplicationIcon>..\..\assets\brand\pulsecast.ico</ApplicationIcon>
   </PropertyGroup>
 
-  <!-- Picks up the Core license notices once they are in the tree. -->
-  <PropertyGroup Condition="Exists('..\PulseCast.Core\Services\ThirdPartyLicenses.cs')">
-    <DefineConstants>$(DefineConstants);PULSECAST_LICENSES</DefineConstants>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\PulseCast.Core\PulseCast.Core.csproj" />
   </ItemGroup>
-
-  <!-- Picks up the Core license notices once they are in the tree. -->
-  <PropertyGroup Condition="Exists('..\PulseCast.Core\Services\ThirdPartyLicenses.cs')">
-    <DefineConstants>$(DefineConstants);PULSECAST_LICENSES</DefineConstants>
-  </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="PulseCast.Studio.Tests" />

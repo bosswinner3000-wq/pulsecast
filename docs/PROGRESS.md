@@ -58,11 +58,21 @@ Next WPF slice: first-run guide. It and later screens use the `BrandLogo` contro
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
 
+## 6.1 phase 4: LGPL FFmpeg and the Windows encoder
+
+Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. A follow-up adds a minimal LGPL FFmpeg build in CI with a matching source archive, installer bundling, and an **Open-source licenses** view. The build and its sources are stored in the `ffmpeg-9.0.2-pulsecast1` prerelease. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
+
+- Windows N and KN editions need the Media Feature Pack for `h264_mf`. Without it there is no fallback encoder and replay saving fails.
+- On busy synthetic content `h264_mf` produced more than a 500 kbps request. Real screen content: **NEEDS CONFIRMATION**.
+- Open for Colin: patent review.
+- CI results are recorded on PRs #43 and #54.
+- Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
+
 ## WPF remote, replay, studio mode, and app upkeep
 
 `PulseCast.Studio` now has remote pairing, replay, studio mode, and keyboard shortcuts on top of `SessionCommandController`, `RemoteHost`, and `CameraLayoutController`. `BoundedUiDispatcher` in Core gives remote commands the same bounded wait and 503 behavior as the WinForms dispatcher. Remote Hide everything and Stop take the same path as the window's buttons. The Remote page labels are now "Hide everything" and "Show this now". Replay, studio mode, and shortcuts sit under Settings > Advanced and are saved. An invalid shortcut shows an error and leaves the earlier set working. Up next draws a diagram of the staged layout, because the engine has no second composed picture. Switching is instant, and no Fade choice is offered until timed Fade exists.
 
-`Program.cs` runs the Velopack hook, quiet updates, and local crash and session reports. Settings > About opens the reports folder. The licenses view reads `ThirdPartyLicenses` from Core when that file is present (PR #54) and stays hidden otherwise. 6.2 update safety (PR #47) is not wired yet. Local run with a stub encoder, loopback remote, and fake update source: **PASS** (46 of 46). Real phone, installed update, real replay encode, and Dell checks: **NOT RUN**.
+`Program.cs` runs the Velopack hook, quiet updates, and local crash and session reports. Settings > About opens the reports folder. The licenses view shows the `ThirdPartyLicenses` notices from Core. 6.2 update safety (PR #47) is not wired yet. Local run with a stub encoder, loopback remote, and fake update source: **PASS** (47 of 47). Real phone, installed update, real replay encode, and Dell checks: **NOT RUN**.
 
 ## Background replay encoding
 
@@ -178,3 +188,9 @@ dotnet test .\tests\PulseCast.AvSkew.Tests\PulseCast.AvSkew.Tests.csproj -c Rele
 ## One-clock audio mixer (PR #38)
 
 `AudioMixPipeline` mixes mic and desktop audio on one clock, producing one 10 ms chunk for every 10 ms elapsed. Each source has its own buffer with a 20 ms cushion, and idle sources contribute silence. Audio captured before FFmpeg connects to the audio pipe is discarded. Automated tests: **PASS** in Windows CI on `835fbdb`; results for the final head are recorded on the PR. Dell hardware check and A/V sync measurement: **NOT RUN**.
+
+## Headphone monitoring
+
+**Monitor** on each mixer source now plays that source locally. It is off by default. `HeadphoneMonitor` in Core holds the device choice and status, and playback runs on its own thread behind a short queue, so a slow or failing device cannot stall or change the live mix. Privacy off and stop end playback.
+
+Monitoring plays on a device other than the one desktop audio records. Only when the PC has a single output device may it share that device: desktop capture then switches to Windows process loopback that leaves out PulseCast, and switches back when monitoring stops or another output device appears. Switching can briefly interrupt desktop audio. Otherwise, or where process loopback is unavailable (before Windows build 20348), monitoring stays silent on the recorded device and asks for another one. Automated test results are recorded on the PR for `cursor/headphone-monitoring-6f99`. Dell hardware check: **NOT RUN**.
