@@ -75,8 +75,10 @@ internal static class PlainMessages
         _ => text
     };
 
-    public static string Encoder(EncoderSelectionResult? chosen) =>
-        string.IsNullOrEmpty(chosen?.SelectedLabel) ? string.Empty : $"Encoder in use: {chosen.SelectedLabel}";
+    public static string Encoder(EncoderSelectionResult? chosen, bool fellBack = false) =>
+        string.IsNullOrEmpty(chosen?.SelectedLabel) ? string.Empty
+        : fellBack ? $"Encoder in use: {chosen.SelectedLabel}, because your graphics encoder isn't available."
+        : $"Encoder in use: {chosen.SelectedLabel}";
 
     private static string? Known(string text)
     {

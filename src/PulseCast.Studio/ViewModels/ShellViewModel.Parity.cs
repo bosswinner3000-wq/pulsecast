@@ -41,12 +41,14 @@ public sealed partial class ShellViewModel
     private void NoteEncoder()
     {
         var note = _service.LastEncoderSelectionExplanation ?? string.Empty;
-        _encoderNote = DiagnosticRedactor.Redact(PlainMessages.Encoder(_service.LastEncoderSelection), StreamKey, AlsoStreamKey);
-        RaiseAll(nameof(EncoderNote), nameof(HasEncoderNote));
         // Auto choosing the Windows encoder is normal. Losing a chosen or probed one is worth saying.
-        if (_service.LastEncoderSelection is { FellBack: true } chosen && !note.StartsWith("Auto:", StringComparison.Ordinal))
+        var chosen = _service.LastEncoderSelection;
+        var fellBack = chosen is { FellBack: true } && !note.StartsWith("Auto:", StringComparison.Ordinal);
+        _encoderNote = DiagnosticRedactor.Redact(PlainMessages.Encoder(chosen, fellBack), StreamKey, AlsoStreamKey);
+        RaiseAll(nameof(EncoderNote), nameof(HasEncoderNote));
+        if (fellBack)
         {
-            _notice = Join(_notice, $"Your graphics encoder isn't available, so PulseCast is using {chosen.SelectedLabel}.");
+            _notice = Join(_notice, $"Your graphics encoder isn't available, so PulseCast is using {chosen!.SelectedLabel}.");
         }
     }
 

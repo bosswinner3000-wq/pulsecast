@@ -90,6 +90,9 @@ public class ParityTests
         Assert.Contains(VerticalRecording.FolderFor(vm.RecordingPath), vm.AlsoNote);
         vm.RecordingPath = System.IO.Path.Combine(rig.Dir, "clips", "main.mp4");
         Assert.Contains("clips", vm.AlsoNote);
+        vm.RecordingPath = System.IO.Path.Combine(rig.Dir, "vertical canvas", "main.mp4");
+        Assert.Contains(System.IO.Path.Combine(rig.Dir, "vertical canvas"), vm.AlsoNote);
+        vm.RecordingPath = System.IO.Path.Combine(rig.Dir, "clips", "main.mp4");
 
         rig.Service.Lanes.EnableAlso(vm.AlsoSendTo);
         rig.Service.Lanes.Also!.SetRecordingNote("Saved to vertical-1.mp4");
@@ -198,6 +201,7 @@ public class ParityTests
         Assert.True(vm.IsRunning, vm.Status);
         Assert.True(w.SoundTiming.IsEnabled);
         Assert.True(vm.HasEncoderNote);
+        Assert.Contains("graphics encoder", vm.EncoderNote);
         Assert.Contains("graphics encoder", vm.Status);
         w.Close();
     });

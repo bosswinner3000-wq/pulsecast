@@ -326,7 +326,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public bool HasProtocolNote => OutputSettingsRules.ShowsProtocolNote(Destination);
     public string ProtocolNote => PlainMessages.ProtocolNote;
     public string AlsoNote => VerticalRecording.IsSelected(AlsoSendTo)
-        ? VerticalRecording.DescribeChoice(AlsoSendTo, RecordingPath).Replace("vertical canvas", "vertical version")
+        ? $"Records the vertical version to a new file each time in {VerticalRecording.FolderFor(RecordingPath)}. The file is finished when you stop."
         : PlainMessages.AlsoNote;
 
     public string Summary
