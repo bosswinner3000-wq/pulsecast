@@ -68,7 +68,7 @@ public class RecordingLocationTests
             if (first is null)
             {
                 var target = info.ArgumentList[^1];
-                File.WriteAllText(target[(target.LastIndexOf(']') + 1)..], "video");
+                File.WriteAllText(target[(target.LastIndexOf(']') + 1)..].Replace(@"\'", "'"), "video");
                 first = process;
             }
 
@@ -87,7 +87,7 @@ public class RecordingLocationTests
         vm.Input = ShellViewModel.TestInput;
         vm.StreamKey = Rig.Key;
         vm.SaveCopy = true;
-        vm.RecordingPath = Path.Combine(rig.Dir, "show.mp4");
+        vm.RecordingPath = Path.Combine(rig.Dir, "O'Brien", "show.mp4");
 
         Rig.Wait(vm.ToggleSessionAsync());
         Assert.True(vm.IsRunning, vm.Status);
@@ -148,6 +148,67 @@ public class RecordingLocationTests
             Assert.False(ConfigurationService.Load().AlsoSrtEncryptionRequired);
         });
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SrtEncryption_SurvivesAFailedSaveOfAnotherServer(bool start) => Sta.Run(() =>
+    {
+        const string a = "srt://127.0.0.1:9000";
+        const string b = "srt://127.0.0.1:9100";
+        const string c = "srt://127.0.0.1:9200";
+        const string secret = "?passphrase=dummy-passphrase";
+        using var rig = new Rig();
+        ConfigurationService.Save(new StreamPreferences
+        {
+            FirstRunCompleted = true,
+            Destination = OutputDestination.CustomSrt,
+            ServerUrl = a + secret,
+            AlsoSendTo = OutputDestination.CustomSrt,
+            AlsoServerUrl = a + secret
+        });
+        var vm = rig.Open();
+        vm.Input = ShellViewModel.TestInput;
+        vm.StreamKey = Rig.Key;
+        vm.AlsoStreamKey = Rig.Key;
+
+        void Use(string url) => vm.ServerUrl = vm.AlsoServerUrl = url;
+        void Save()
+        {
+            if (start)
+            {
+                Rig.Wait(vm.ToggleSessionAsync());
+                Assert.True(vm.IsRunning, vm.Status);
+                Rig.Wait(vm.ToggleSessionAsync());
+                Rig.Until(() => vm.IsEditing, () => vm.Status);
+                return;
+            }
+
+            vm.OpenSettings.Execute(null);
+            vm.CloseSettings.Execute(null);
+        }
+
+        var blocker = ConfigurationService.ConfigFilePath + ".tmp";
+        Directory.CreateDirectory(blocker);
+        Use(b);
+        Save();
+        Use(c + secret);
+        Save();
+        Assert.Equal(a, ConfigurationService.Load().ServerUrl);
+        Directory.Delete(blocker);
+
+        foreach (var url in new[] { a, c })
+        {
+            Use(url);
+            Assert.True(vm.NeedsSrtPassphrase, url);
+            Assert.True(vm.AlsoNeedsSrtPassphrase, url);
+        }
+
+        vm.SendWithoutEncryption.Execute(null);
+        Assert.False(vm.NeedsSrtPassphrase);
+        Use(a);
+        Assert.True(vm.NeedsSrtPassphrase);
+    });
 
     [Fact]
     public void SendWithoutEncryption_ShowsOnlyWhileBlocked_AndIsRemembered() => Sta.Run(() =>
