@@ -111,6 +111,9 @@ public sealed class PhoneCameraTests : IDisposable
         var page = _router.Handle(new PhoneCameraRequest("GET", "/", Authority, null, null, [], "192.168.1.9"));
         Assert.Equal(200, page.Status);
         Assert.DoesNotContain("ABC234", page.Body);
+        Assert.Contains("<h1><svg", page.Body);
+        Assert.Contains("class=\"brand-mark\"", page.Body);
+        Assert.Contains("<link rel=\"icon\" type=\"image/png\"", page.Body);
         Assert.Equal(403, _router.Handle(new PhoneCameraRequest("GET", "/", "evil.test", null, null, [], "x")).Status);
         Assert.Equal(403, _router.Handle(new PhoneCameraRequest("POST", PhoneCameraRouter.PairPath, Authority, "https://evil.test", null, [], "x")).Status);
         for (var i = 0; i < 10; i++)
@@ -304,6 +307,10 @@ public sealed class PhoneCameraTests : IDisposable
         Assert.True(hidden.GetProperty("hidden").GetBoolean());
         Assert.False(layer.HasLiveCapture);
         Assert.Contains("hidden", controller.DescribePhone());
+        service.PrivacyOffForStop();
+        Assert.True(host.Feed.IsHidden);
+        service.ReleasePrivacyCover();
+        Assert.False(host.Feed.IsHidden);
 
         controller.UseMyPhone(_ => { });
         Assert.False(host.IsRunning);

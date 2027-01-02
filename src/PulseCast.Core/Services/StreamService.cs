@@ -162,7 +162,7 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Last full encoder selection (capabilities + fallback explanation).</summary>
     public EncoderSelectionResult? LastEncoderSelection { get; private set; }
 
-    /// <summary>When false, unavailable manual HW encoders fail instead of falling back to x264.</summary>
+    /// <summary>When false, unavailable manual HW encoders fail instead of falling back to Windows.</summary>
     public bool AllowEncoderFallback { get; set; } = true;
 
     /// <summary>Latest plain-words overload / drop warning while live (1.6).</summary>
@@ -353,6 +353,9 @@ public sealed class StreamService : IAsyncDisposable
             LastPostStreamSummary = string.Empty;
             var targetFps = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30.0;
             _healthMonitor = new StreamHealthMonitor(targetFps);
+            _healthMonitor.UsePacedFrames(() => _captureBridge?.Compositor.Telemetry is { } t
+                ? new PacedFrameCounts(t.FreshFrames, t.RepeatedFrames, t.SkippedFrames)
+                : null);
             lock (_stderrGate)
             {
                 _stderrCapture.Clear();
@@ -372,6 +375,7 @@ public sealed class StreamService : IAsyncDisposable
             try
             {
                 sessionToken.ThrowIfCancellationRequested();
+                ThrowIfPrivacyEnding();
 
                 // Hardware runtime probes are up to three sequential 12s encodes. Do not hold
                 // the non-reentrant _gate across them, or Stop cannot cancel a stuck probe.
@@ -413,6 +417,7 @@ public sealed class StreamService : IAsyncDisposable
                     _activeConfig.Encoder = config.Encoder;
                 }
 
+                ThrowIfPrivacyEnding();
                 if (config.InputKind == CaptureInputKind.WindowsCapture)
                 {
                     await AttachCaptureAsync(config, captureSession!, ownsCaptureSession, sessionToken)
@@ -424,21 +429,33 @@ public sealed class StreamService : IAsyncDisposable
                     _activeConfig.CaptureHeight = config.CaptureHeight;
                 }
 
-                launched = await LaunchPublisherWithOptionalHwFallbackAsync(
-                        config,
-                        resolvedFfmpeg,
-                        sessionToken,
-                        generation)
-                    .ConfigureAwait(false);
-                _process = launched.Value.process;
-                Lanes.Primary.SetStatus(StreamStatus.Running);
-
-                if (config.HasAlsoSendTo)
+                // Only the launch waits use this token, so a publisher already running still quits gracefully.
+                using var launchCts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
+                Interlocked.Exchange(ref _launchCts, launchCts);
+                try
                 {
-                    alsoLaunched = await LaunchAlsoLaneAsync(config, resolvedFfmpeg, sessionToken, generation)
+                    ThrowIfPrivacyEnding();
+                    launched = await LaunchPublisherWithOptionalHwFallbackAsync(
+                            config,
+                            resolvedFfmpeg,
+                            launchCts.Token,
+                            generation)
                         .ConfigureAwait(false);
-                    _alsoProcess = alsoLaunched.Value.process;
-                    Lanes.Also?.SetStatus(StreamStatus.Running);
+                    _process = launched.Value.process;
+                    Lanes.Primary.SetStatus(StreamStatus.Running);
+
+                    if (config.HasAlsoSendTo)
+                    {
+                        ThrowIfPrivacyEnding();
+                        alsoLaunched = await LaunchAlsoLaneAsync(config, resolvedFfmpeg, launchCts.Token, generation)
+                            .ConfigureAwait(false);
+                        _alsoProcess = alsoLaunched.Value.process;
+                        Lanes.Also?.SetStatus(StreamStatus.Running);
+                    }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _launchCts, null);
                 }
 
                 PublishAggregateStatus();
@@ -464,6 +481,9 @@ public sealed class StreamService : IAsyncDisposable
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
+                // A later stop must not clean this process up again and re-redact stderr without the keys.
+                _process = null;
+                _alsoProcess = null;
                 VirtualCamera.Stop();
                 DetachPreviewOutputs();
                 ClearSessionLaunchState();
@@ -485,6 +505,9 @@ public sealed class StreamService : IAsyncDisposable
                 await CleanupCaptureAsync().ConfigureAwait(false);
                 await CleanupAlsoProcessAsync(alsoLaunched?.process, config.AlsoStreamKey).ConfigureAwait(false);
                 await CleanupProcessAsync(launched?.process, config.StreamKey).ConfigureAwait(false);
+                // A later stop must not clean this process up again and re-redact stderr without the keys.
+                _process = null;
+                _alsoProcess = null;
                 VirtualCamera.Stop();
                 DetachPreviewOutputs();
                 ClearSessionLaunchState();
@@ -566,6 +589,39 @@ public sealed class StreamService : IAsyncDisposable
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
     }
 
+    private volatile bool _privacyEnding;
+    private CancellationTokenSource? _launchCts;
+
+    /// <summary>
+    /// Hides everything now and keeps it hidden through teardown, including a start still in progress.
+    /// The caller then stops the session with <see cref="StopAsync"/>.
+    /// </summary>
+    internal void PrivacyOffForStop()
+    {
+        _privacyEnding = true;
+        PrivacyOff();
+        try { Volatile.Read(ref _launchCts)?.Cancel(); } catch (ObjectDisposedException) { /* launch finished */ }
+    }
+
+    /// <summary>Lifts any privacy cover before the next start.</summary>
+    internal void ReleasePrivacyCover()
+    {
+        _privacyEnding = false;
+        if (Preview.IsPrivacyCoverVisible) Preview.ClearPrivacyCover();
+        if (VerticalPreview.IsPrivacyCoverVisible) VerticalPreview.ClearPrivacyCover();
+        if (Studio.IsPrivacyCoverVisible) Studio.SetPrivacyCover(false);
+        PhoneCamera.SetHidden(false);
+    }
+
+    private void ThrowIfPrivacyEnding()
+    {
+        if (_privacyEnding)
+        {
+            PrivacyOff();
+            throw new OperationCanceledException("Start was canceled by privacy off.");
+        }
+    }
+
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -623,10 +679,18 @@ public sealed class StreamService : IAsyncDisposable
         config.CaptureHeight = height;
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
-        Preview.ClearPrivacyCover();
-        VerticalPreview.ClearPrivacyCover();
-        Studio.SetPrivacyCover(false);
-        PhoneCamera.SetHidden(false);
+        if (!_privacyEnding)
+        {
+            Preview.ClearPrivacyCover();
+            VerticalPreview.ClearPrivacyCover();
+            Studio.SetPrivacyCover(false);
+            PhoneCamera.SetHidden(false);
+            if (_privacyEnding)
+            {
+                PhoneCamera.SetHidden(true);
+            }
+        }
+
         AttachPreviewOutputs();
         var bridge = new CapturePipeBridge(
             captureSession,
@@ -646,6 +710,7 @@ public sealed class StreamService : IAsyncDisposable
 
         captureSession.CaptureFaulted += OnCaptureFaulted;
         await captureSession.StartAsync(sessionToken).ConfigureAwait(false);
+        ThrowIfPrivacyEnding();
         _cameraPump = CameraFrames;
         await CameraFrames.StartAsync(captureSession.Privacy, captureSession.Copies, sessionToken)
             .ConfigureAwait(false);
@@ -691,6 +756,15 @@ public sealed class StreamService : IAsyncDisposable
             LastCaptureBridgeSummary = session.Copies.SummarizeWith(bridge?.Compositor.Telemetry);
             try
             {
+                // The monitor outlives bridge replacements, so its history covers the whole session.
+                foreach (var e in _healthMonitor.Events)
+                {
+                    if (e.Kind != StreamHealthKind.StepDownApplied)
+                    {
+                        bridge?.Compositor.Telemetry.RecordHealthEvent($"{e.AtUtc:O} {e.Kind} {e.Detail}");
+                    }
+                }
+
                 LastTelemetryReportPath = bridge?.Compositor.Telemetry.WriteSessionReport(session.Copies);
                 if (!string.IsNullOrWhiteSpace(LastTelemetryReportPath))
                 {
@@ -717,8 +791,19 @@ public sealed class StreamService : IAsyncDisposable
             try { await bridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         }
 
-        Preview.ResetIdle();
-        VerticalPreview.ResetIdle();
+        if (_privacyEnding)
+        {
+            Preview.ShowPrivacyCover();
+            VerticalPreview.ShowPrivacyCover();
+            Studio.SetPrivacyCover(true);
+            Replay.Flush();
+        }
+        else
+        {
+            Preview.ResetIdle();
+            VerticalPreview.ResetIdle();
+        }
+
         // Every way capture ends comes through here, including a publisher that exits on its own.
         Replay.EndTimeline();
 
@@ -1055,6 +1140,7 @@ public sealed class StreamService : IAsyncDisposable
         {
             if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
             {
+                config.ResolvedFfmpegEncoder = FfmpegCommandBuilder.ResolveEncoder(config);
                 LastEncoderSelectionExplanation =
                     $"Using pre-resolved FFmpeg encoder id '{config.ResolvedFfmpegEncoder}'.";
                 LastEncoderSelection = new EncoderSelectionResult(
@@ -1109,7 +1195,7 @@ public sealed class StreamService : IAsyncDisposable
         var result = await probe
             .ProbeAsync(resolvedFfmpeg, cancellationToken, verifyHardwareRuntime: true)
             .ConfigureAwait(false);
-        if (EncoderProbe is null && string.IsNullOrWhiteSpace(result.Failure))
+        if (EncoderProbe is null && string.IsNullOrWhiteSpace(result.Failure) && !result.FallbackRuntimeFailed)
         {
             _cachedEncoderProbe = result;
             _cachedEncoderProbePath = resolvedFfmpeg;
@@ -1120,7 +1206,7 @@ public sealed class StreamService : IAsyncDisposable
 
     /// <summary>
     /// Launches FFmpeg; if a hardware encoder dies during pipe connect and fallback is allowed,
-    /// retries once with libx264 (when libx264 remains available per last selection caps).
+    /// retries once with h264_mf (when h264_mf remains available per last selection caps).
     /// </summary>
     private async Task<(Process process, Task<int> exited)> LaunchPublisherWithOptionalHwFallbackAsync(
         StreamConfig config,
@@ -1132,10 +1218,11 @@ public sealed class StreamService : IAsyncDisposable
         {
             return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ShouldRetryLaunchWithX264(config, ex))
+        catch (Exception ex) when (ShouldRetryLaunchWithWindows(config, ex))
         {
+            ThrowIfPrivacyEnding();
             var softOk = LastEncoderSelection?.Capabilities
-                .FirstOrDefault(c => string.Equals(c.Label, EncoderLabels.X264, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault(c => string.Equals(c.Label, EncoderLabels.Windows, StringComparison.OrdinalIgnoreCase))
                 ?.Available
                 ?? true; // pre-resolved path: assume soft encode is the documented target
 
@@ -1145,20 +1232,20 @@ public sealed class StreamService : IAsyncDisposable
             }
 
             var prior = config.ResolvedFfmpegEncoder ?? config.Encoder;
-            config.ResolvedFfmpegEncoder = "libx264";
-            config.Encoder = EncoderLabels.X264;
+            config.ResolvedFfmpegEncoder = EncoderLabels.FallbackFfmpegId;
+            config.Encoder = EncoderLabels.Windows;
             if (_activeConfig is not null)
             {
-                _activeConfig.ResolvedFfmpegEncoder = "libx264";
-                _activeConfig.Encoder = EncoderLabels.X264;
+                _activeConfig.ResolvedFfmpegEncoder = EncoderLabels.FallbackFfmpegId;
+                _activeConfig.Encoder = EncoderLabels.Windows;
             }
 
             LastEncoderSelectionExplanation =
-                $"Hardware encode failed at launch ({prior}): {ex.Message}. Falling back to x264 (libx264).";
+                $"Hardware encode failed at launch ({prior}): {ex.Message}. Falling back to Windows (h264_mf).";
             LastEncoderSelection = new EncoderSelectionResult(
                 prior,
-                EncoderLabels.X264,
-                "libx264",
+                EncoderLabels.Windows,
+                EncoderLabels.FallbackFfmpegId,
                 FellBack: true,
                 Explanation: LastEncoderSelectionExplanation,
                 LastEncoderSelection?.Capabilities ?? Array.Empty<EncoderCapability>());
@@ -1172,11 +1259,12 @@ public sealed class StreamService : IAsyncDisposable
                 await RecreateCaptureBridgeUnderHeldGateAsync(config, generation).ConfigureAwait(false);
             }
 
+            ThrowIfPrivacyEnding();
             return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
         }
     }
 
-    private bool ShouldRetryLaunchWithX264(StreamConfig config, Exception ex)
+    private bool ShouldRetryLaunchWithWindows(StreamConfig config, Exception ex)
     {
         if (!AllowEncoderFallback)
         {
@@ -1348,9 +1436,13 @@ public sealed class StreamService : IAsyncDisposable
             config.CaptureHeight > 0 ? config.CaptureHeight : Math.Max(2, session.Video?.Height ?? 720));
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
-        Preview.ClearPrivacyCover();
-        VerticalPreview.ClearPrivacyCover();
-        Studio.SetPrivacyCover(false);
+        if (!_privacyEnding)
+        {
+            Preview.ClearPrivacyCover();
+            VerticalPreview.ClearPrivacyCover();
+            Studio.SetPrivacyCover(false);
+        }
+
         AttachPreviewOutputs();
         var bridge = new CapturePipeBridge(
             session,

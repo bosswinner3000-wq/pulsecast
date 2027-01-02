@@ -14,14 +14,16 @@ public sealed record PhoneWebAppPageModel(
 public static class PhoneWebAppPage
 {
     /// <summary>Shown on the Remote listener, which does not accept camera frames.</summary>
-    internal const string MovedHtml =
+    internal static readonly string MovedHtml = PulseCast.App.Branding.BrandAssets.BrandPage(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\" />"
         + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" /><title>PulseCast</title></head>"
         + "<body style=\"background:#0b1116;color:#ebf2f6;font-family:system-ui,sans-serif;padding:16px\">"
-        + "<p>To use your phone as a camera, click Use my phone in PulseCast on your PC and scan the QR code.</p>"
-        + "</body></html>";
+        + "<h1>PulseCast</h1><p>To use your phone as a camera, click Use my phone in PulseCast on your PC and scan the QR code.</p>"
+        + "</body></html>");
 
-    public static string RenderHtml(PhoneWebAppPageModel model)
+    public static string RenderHtml(PhoneWebAppPageModel model) => PulseCast.App.Branding.BrandAssets.BrandPage(RenderPage(model));
+
+    private static string RenderPage(PhoneWebAppPageModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
         var qualities = model.QualityOptions is { Count: > 0 }

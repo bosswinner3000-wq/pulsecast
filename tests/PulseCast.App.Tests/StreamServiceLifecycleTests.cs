@@ -11,9 +11,9 @@ public class StreamServiceLifecycleTests
     {
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
-        Encoder = "x264",
+        Encoder = "Windows",
         // Stub ffmpeg.exe cannot answer -encoders; skip capability probe in lifecycle tests.
-        ResolvedFfmpegEncoder = "libx264",
+        ResolvedFfmpegEncoder = "h264_mf",
         BitrateKbps = 2500
     };
 

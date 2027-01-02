@@ -31,7 +31,7 @@ public class LayoutPersistenceTests : IDisposable
         {
             ServerUrl = "rtmp://localhost/live",
             StreamKey = "must-not-persist",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 4500
         });
 

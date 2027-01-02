@@ -128,8 +128,8 @@ public class StreamServiceLayerIntegrationTests
     {
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
-        Encoder = EncoderLabels.X264,
-        ResolvedFfmpegEncoder = "libx264",
+        Encoder = EncoderLabels.Windows,
+        ResolvedFfmpegEncoder = "h264_mf",
         BitrateKbps = 2500,
         InputKind = CaptureInputKind.WindowsCapture,
         CaptureWidth = width,

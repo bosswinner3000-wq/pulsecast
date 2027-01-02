@@ -317,6 +317,25 @@ public sealed class PreviewLayerGraph
         return null;
     }
 
+    internal bool HasVisibleLayers
+    {
+        get
+        {
+            lock (_gate)
+            {
+                foreach (var layer in _layers)
+                {
+                    if (layer.Visible)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+    }
+
     /// <summary>Snapshot for the encode/preview thread — avoids holding the UI lock while blitting.</summary>
     public PreviewLayer[] SnapshotVisible()
     {

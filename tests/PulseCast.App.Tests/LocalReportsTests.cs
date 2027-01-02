@@ -143,7 +143,7 @@ public sealed class LocalReportsTests : IDisposable
         try
         {
             service.ReportRecorder = recorder;
-            service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["libx264"]));
+            service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf"]));
             var config = MockHardwareHarness.SyntheticConfig(serverUrl: Url);
             config.StreamKey = Key;
             await service.StartAsync(config);
