@@ -21,5 +21,7 @@ TestResults/
 *.crt
 *.dpapi
 *.dpapi.*.tmp
+*.streamkey-server
+*.streamkey-server.tmp
 .env
 .env.*
