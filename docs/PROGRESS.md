@@ -12,7 +12,8 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Agent safety rules and planning docs (PR #21)** | **Merged** (`4aa9694a7be0566d974721d87044598af4f233c6`) |
 | **5.5 leftover saved-key and remote fixes (PR #23)** | **Merged** (`e8896b5de16cecc165ffd89460c126f3acc9c41a`) |
 | **Live camera capture (PR #22)** | **Merged** (`710ff5d862ddbfa226eca6e2c1210aa999b32570`) |
-| **6.1 phase 1: user data location** | **In progress on `cursor/m61-app-data-paths-c975`** |
+| **6.1 phase 1: user data location (PR #24)** | **Merged** (`dd109bcd395327bf74ebb7bf802f86224ba2aa67`) |
+| **6.1 phase 2: installer** | **In progress on `cursor/m61-velopack-installer-c975`** |
 
 ## Camera mode probe fix
 
@@ -20,10 +21,10 @@ The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was foun
 
 ## Milestone 6.1
 
-Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. No installer writes the marker until phase 2.
+Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg and updates are not included yet.
 
 ### Exact next step
-- With Colin's approval, 6.1 phase 2 (installer), after choosing the installer tool and update host.
+- With Colin's approval, 6.1 phase 3 (quiet updates).
 
 ## Live camera capture (PR #22)
 

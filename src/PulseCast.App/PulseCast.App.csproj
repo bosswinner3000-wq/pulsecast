@@ -9,7 +9,13 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <Version>0.6.1</Version>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Keep in step with the vpk version in scripts/Build-Installer.ps1. -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="PulseCast.App.Tests" />

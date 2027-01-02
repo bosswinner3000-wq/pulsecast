@@ -24,17 +24,20 @@ Status: implemented. A `pulsecast.installed` marker beside the executable select
 - Done when tests cover migration, a failed copy, and an unreadable config.
 
 ### 2. Installer
+Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds an unsigned installer into `artifacts/installer/releases`, and `scripts/Test-Installer.ps1` installs, launches, and uninstalls it on a clean profile. The `PulseCast Installer` workflow runs both on demand and on PRs that touch packaging. It uploads a build artifact and never publishes a release. The app installs to `%LOCALAPPDATA%\PulseCastApp`, and uninstalling keeps user data. FFmpeg is not included yet.
+
 - Ship `pulsecast.installed` beside the executable. Velopack installs under `%LOCALAPPDATA%\<packId>`, so pick an ID other than `PulseCast` to keep user data outside the install root.
 - Add a version number and publish self-contained for `win-x64`.
-- Per-user install with no admin prompt, a Start menu shortcut, and an uninstaller. Proposed tool: Velopack (free, MIT), which also handles updates. Inno Setup is the fallback if Colin prefers a hand-written updater. Confirm current terms and behavior before adopting.
+- Per-user install with no admin prompt, a Start menu shortcut, and an uninstaller. Tool: Velopack (free, MIT), which also handles updates.
 - A separate manual release workflow builds the installer and a checksum. Publishing a release stays Colin's call.
 - Done when CI installs, launches in sim mode, and uninstalls on a clean runner.
 
 ### 3. Quiet updates
+- `Program.cs` turns off Velopack's automatic apply at startup so this phase controls when updates apply. The release build will need to download the previous release for delta packages.
 - Check once at startup in the background and download quietly. Apply on the next launch or when the app closes.
 - Never apply or prompt while streaming or recording. This pulls one rule forward from 6.2 because restarting mid-stream is unsafe.
 - One plain status line. No new settings page. A failed check stays silent and is logged locally.
-- Update feed over HTTPS only, with integrity checks. Proposed host: GitHub Releases on this public repo.
+- Update feed over HTTPS only, with integrity checks. Host: GitHub Releases on this public repo.
 - Keep the updater behind an interface so 6.2 can add staging and rollback.
 - Done when an automated test updates version N to N+1 and settings and a dummy saved key survive.
 
@@ -54,7 +57,7 @@ Status: implemented. A `pulsecast.installed` marker beside the executable select
 ## Decisions for Colin
 | Decision | Needed by | Suggested default | Status |
 |---|---|---|---|
-| Installer tool and update host | Phase 2 | Velopack + GitHub Releases | Open |
+| Installer tool and update host | Phase 2 | Velopack + GitHub Releases | Approved |
 | Code signing certificate | Before public release | Unsigned for internal testing | Open |
 | FFmpeg distribution license | Phase 4 | None; needs review | Open |
 | Whether reports leave the PC | Phase 5 | Local only | Open |
