@@ -69,19 +69,43 @@ public sealed class LayoutSession
             lock (_gate)
             {
                 _preferredWebcamId = value;
+                _otherDeviceInSlot = false;
                 _waitForPreferredWebcam = false;
             }
         }
     }
 
-    /// <summary>True from restore until the user changes the webcam choice.</summary>
-    internal bool HoldsRestoredWebcam
+    /// <summary>True while a chosen or restored device holds the camera slot, even when unplugged.</summary>
+    internal bool HoldsChosenCamera
     {
         get
         {
             lock (_gate) return _waitForPreferredWebcam;
         }
     }
+
+    /// <summary>Uses this device, of any kind, in the camera slot and never swaps in another.</summary>
+    internal void HoldChosenCamera(string deviceId, bool otherDevice = false)
+    {
+        lock (_gate)
+        {
+            _otherDeviceInSlot = otherDevice;
+            _preferredWebcamId = deviceId;
+            _waitForPreferredWebcam = true;
+            _cameraExplicitlyUnbound = false;
+        }
+    }
+
+    /// <summary>True when a phone, capture card, or virtual camera holds the camera slot.</summary>
+    internal bool OtherDeviceInSlot
+    {
+        get { lock (_gate) return _otherDeviceInSlot; }
+    }
+
+    private bool _otherDeviceInSlot;
+
+    /// <summary>Reapplies the current layout without showing or recreating the camera layer.</summary>
+    internal void ReapplyKeepingCameraState() => Apply(Current, keepCameraState: true);
 
     /// <summary>Remember the user's CAMERA MODE choice for this device across layout/hot-plug.</summary>
     public void RememberCameraMode(string deviceId, string? modeLabel)
@@ -383,7 +407,7 @@ public sealed class LayoutSession
         var preferred = !string.IsNullOrWhiteSpace(preferredId)
             ? _cameras.FindById(preferredId!)
             : null;
-        if (preferred is not null && preferred.Kind == CameraDeviceKind.Webcam)
+        if (preferred is not null && (preferred.Kind == CameraDeviceKind.Webcam || _waitForPreferredWebcam))
         {
             CameraLayerBinder.BindListedDevice(
                 camera,
@@ -394,7 +418,7 @@ public sealed class LayoutSession
 
         if (_waitForPreferredWebcam)
         {
-            // A restored camera that is missing must not be swapped for another one.
+            // A chosen or restored camera that is missing must not be swapped for another one.
             CameraLayerBinder.Unbind(camera);
             return false;
         }
@@ -453,7 +477,8 @@ public sealed class LayoutSession
         bool CameraExplicitlyUnbound,
         Dictionary<string, string> Modes,
         Dictionary<NamedLayoutKind, CameraPlacement> Placements,
-        HashSet<string> AutoHidden);
+        HashSet<string> AutoHidden,
+        bool OtherDeviceInSlot = false);
 
     internal State ExportState()
     {
@@ -466,7 +491,8 @@ public sealed class LayoutSession
                 _cameraExplicitlyUnbound,
                 new Dictionary<string, string>(_preferredModeByDevice, StringComparer.Ordinal),
                 new Dictionary<NamedLayoutKind, CameraPlacement>(_cameraPlacement),
-                new HashSet<string>(_autoHiddenByScreen, StringComparer.Ordinal));
+                new HashSet<string>(_autoHiddenByScreen, StringComparer.Ordinal),
+                _otherDeviceInSlot);
         }
     }
 
@@ -478,6 +504,7 @@ public sealed class LayoutSession
             _current = state.Current;
             _preferredWebcamId = state.PreferredWebcamId;
             _waitForPreferredWebcam = state.PreferredWebcamId is not null;
+            _otherDeviceInSlot = state.OtherDeviceInSlot && state.PreferredWebcamId is not null;
             _cameraExplicitlyUnbound = state.CameraExplicitlyUnbound;
             _preferredModeByDevice.Clear();
             foreach (var (id, mode) in state.Modes) _preferredModeByDevice[id] = mode;

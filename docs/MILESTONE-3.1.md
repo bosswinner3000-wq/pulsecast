@@ -43,7 +43,7 @@ A few named layouts (Screen, Screen and camera, Camera) switchable without a col
 | Camera / phone honesty when deferred | Unit / STA | Stub notes + layout honesty labels |
 | Layout switch on fake capture + stub FFmpeg | Windows CI mocks | `FakeCaptureLayoutPipelineTests`, `StreamServiceLayoutIntegrationTests` |
 | Privacy cover survives layout switch | STA / pipe mocks | `MainFormLayoutsSourcesTests`, layout pipeline tests |
-| Vertical crop/placement independent of named layout | Pipe mocks | `FakeCaptureLayoutPipelineTests`, `StreamServiceLayoutIntegrationTests` |
+| Vertical crop/placement independent of named layout (since Jan 2, 2027 the Camera layout shows only the camera; the saved arrangement returns afterward) | Pipe mocks | `FakeCaptureLayoutPipelineTests`, `StreamServiceLayoutIntegrationTests` |
 | Layouts/sources kept out of `pulsecast.json` | Unit | `LayoutPersistenceTests` |
 | User camera placement survives layout round-trip | Unit / compositor | `NamedLayoutTests`, `LayerOverlayCompositorTests` |
 | Screen restores auto-hidden device stubs | Unit / STA | `NamedLayoutTests`, `MainFormLayoutsSourcesTests` |

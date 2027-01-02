@@ -15,6 +15,9 @@ public sealed class VerticalLayerPlacement
     public float CropRight { get; set; }
     public float CropBottom { get; set; }
 
+    /// <summary>Trims the edges evenly so the picture fills the box without stretching.</summary>
+    internal bool FillsBox { get; init; }
+
     public void Clamp()
     {
         Width = Math.Clamp(Width, PreviewLayer.MinNormalizedSize, 1f);

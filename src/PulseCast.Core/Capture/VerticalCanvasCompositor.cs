@@ -49,12 +49,20 @@ public static class VerticalCanvasCompositor
         }
 
         var started = Stopwatch.GetTimestamp();
-        var (left, top, width, height) = CropRegion(landscapeWidth, landscapeHeight, canvas);
         var bytes = checked(canvas.Width * canvas.Height * 4);
         var portrait = reuse is not null && reuse.Length == bytes ? reuse : new byte[bytes];
-        BgraScaler.FitCropRegionInto(
-            landscapeBaseBgra.Slice(0, expected), landscapeWidth, left, top, width, height,
-            portrait, canvas.Width, canvas.Height);
+        if (canvas.IsCameraOnly)
+        {
+            // The Camera layout never shows the screen, even where the camera does not cover it.
+            System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(portrait.AsSpan()).Fill(0xFF000000u);
+        }
+        else
+        {
+            var (left, top, width, height) = CropRegion(landscapeWidth, landscapeHeight, canvas);
+            BgraScaler.FitCropRegionInto(
+                landscapeBaseBgra.Slice(0, expected), landscapeWidth, left, top, width, height,
+                portrait, canvas.Width, canvas.Height);
+        }
         LayerOverlayCompositor.ApplyWithPlacements(portrait, canvas.Width, canvas.Height, layers, canvas);
         telemetry?.RecordVerticalCanvas(Stopwatch.GetElapsedTime(started));
         return portrait;
