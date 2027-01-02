@@ -18,6 +18,8 @@ on:
       - src/PulseCast.App/Program.cs
       - src/PulseCast.App/PulseCast.App.csproj
       - src/PulseCast.Core/PulseCast.Core.csproj
+      - src/PulseCast.Core/Services/*Update*.cs
+      - src/PulseCast.App/UI/QuietUpdateHost.cs
 
 permissions:
   contents: read
@@ -36,9 +38,12 @@ jobs:
         env:
           INSTALLER_VERSION: ${{ inputs.version }}
         run: ./scripts/Build-Installer.ps1 -Version $env:INSTALLER_VERSION
-      - name: Test install, launch, and uninstall
+      - name: Build a newer version for the update test
         shell: pwsh
-        run: ./scripts/Test-Installer.ps1 -Setup artifacts/installer/releases/PulseCastApp-win-Setup.exe
+        run: ./scripts/Build-Installer.ps1 -Version 999.0.0 -OutputDirectory artifacts/installer-next
+      - name: Test install, launch, update, and uninstall
+        shell: pwsh
+        run: ./scripts/Test-Installer.ps1 -Setup artifacts/installer/releases/PulseCastApp-win-Setup.exe -UpdateFeed artifacts/installer-next/releases
       - uses: actions/upload-artifact@v4
         with:
           name: PulseCast-installer-win-x64
