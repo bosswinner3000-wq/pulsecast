@@ -14,9 +14,9 @@ public sealed class PreviewLayer
         "preview capture not active yet";
 
     private readonly object _sourceGate = new();
-    private byte[]? _sourceBgra;
-    private int _sourceWidth;
-    private int _sourceHeight;
+    private LayerSourceFrame? _source;
+    private long _sourceVersion;
+    private Camera.CameraFrameBufferPool? _copyPool;
     private string? _captureIssue;
 
     private PreviewLayer(string id, PreviewLayerKind kind, string displayName)
@@ -91,7 +91,7 @@ public sealed class PreviewLayer
         {
             lock (_sourceGate)
             {
-                return _sourceBgra is not null && _sourceWidth > 0 && _sourceHeight > 0;
+                return _source is not null;
             }
         }
     }
@@ -267,15 +267,40 @@ public sealed class PreviewLayer
             throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(bgra));
         }
 
-        var copy = new byte[length];
+        Camera.CameraFrameBufferPool pool;
+        lock (_sourceGate)
+        {
+            pool = _copyPool ??= new Camera.CameraFrameBufferPool();
+        }
+
+        var copy = pool.Rent(length);
         bgra.Slice(0, length).CopyTo(copy);
+        PublishSource(copy, width, height, pool.Return);
+    }
+
+    /// <summary>
+    /// Takes over a pooled camera frame without copying. The caller may still dispose
+    /// <paramref name="sample"/>. Other samples are copied.
+    /// </summary>
+    internal void TakeSourceFrame(VideoFrameSample sample)
+    {
+        if (sample.TryDetachPooledBuffer(out var buffer, out var release))
+        {
+            PublishSource(buffer, sample.Width, sample.Height, release);
+            return;
+        }
+
+        SetSourceBgra(sample.Bgra, sample.Width, sample.Height);
+    }
+
+    private void PublishSource(byte[] buffer, int width, int height, Action<byte[]> release)
+    {
         bool notify;
         lock (_sourceGate)
         {
-            var becameLive = _sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0;
-            _sourceBgra = copy;
-            _sourceWidth = width;
-            _sourceHeight = height;
+            var becameLive = _source is null;
+            _source?.Release();
+            _source = new LayerSourceFrame(buffer, width, height, ++_sourceVersion, release);
             var issueChanged = _captureIssue is not null;
             _captureIssue = null;
             notify = becameLive || issueChanged;
@@ -307,9 +332,27 @@ public sealed class PreviewLayer
     {
         lock (_sourceGate)
         {
-            _sourceBgra = null;
-            _sourceWidth = 0;
-            _sourceHeight = 0;
+            _source?.Release();
+            _source = null;
+            _copyPool = null;
+        }
+
+        LandscapeScale.Drop();
+        VerticalScale.Drop();
+    }
+
+    /// <summary>Each output lane keeps its own scaled copy of this layer.</summary>
+    internal LayerScaleCache LandscapeScale { get; } = new();
+
+    internal LayerScaleCache VerticalScale { get; } = new();
+
+    /// <summary>Borrows the current frame without copying. The caller must release it.</summary>
+    internal LayerSourceFrame? AcquireSource()
+    {
+        lock (_sourceGate)
+        {
+            _source?.Retain();
+            return _source;
         }
     }
 
@@ -317,7 +360,7 @@ public sealed class PreviewLayer
     {
         lock (_sourceGate)
         {
-            if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+            if (_source is null)
             {
                 bgra = default;
                 width = 0;
@@ -325,19 +368,21 @@ public sealed class PreviewLayer
                 return false;
             }
 
-            bgra = _sourceBgra;
-            width = _sourceWidth;
-            height = _sourceHeight;
+            // The span outlives this lock, so its buffer must never be recycled.
+            _source.KeepBuffer();
+            bgra = _source.Bgra;
+            width = _source.Width;
+            height = _source.Height;
             return true;
         }
     }
 
-    /// <summary>Thread-safe snapshot for the capture pump / compositor.</summary>
+    /// <summary>Thread-safe snapshot of the current source frame.</summary>
     public bool TryCopySource(out byte[] bgra, out int width, out int height)
     {
         lock (_sourceGate)
         {
-            if (_sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0)
+            if (_source is null)
             {
                 bgra = Array.Empty<byte>();
                 width = 0;
@@ -345,9 +390,9 @@ public sealed class PreviewLayer
                 return false;
             }
 
-            bgra = (byte[])_sourceBgra.Clone();
-            width = _sourceWidth;
-            height = _sourceHeight;
+            bgra = (byte[])_source.Bgra.Clone();
+            width = _source.Width;
+            height = _source.Height;
             return true;
         }
     }

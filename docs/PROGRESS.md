@@ -57,6 +57,10 @@ This head hardens camera close/reopen, keeps intentional stops from looking like
 
 PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a background worker and cached per device, cameras in use are never probed, device IDs are always MF symbolic links (a failed listing keeps the last MF list), privacy off releases the camera, unplug HRESULTs are mapped, `MFStartup`/`MFShutdown` are paired, camera frame buffers are reused, and a timed-out Flush defers reader release.
 
+### Cheaper camera compositing
+
+`CameraLayerCapturePump` hands pooled camera frames to `PreviewLayer` without copying. `LayerOverlayCompositor` reads that frame in place, scales it with precomputed offsets in `LayerScaleCache`, and reuses the result until the frame, size, or crop changes. Output pixels match the previous scaler. Landscape and vertical keep separate caches, and clearing a layer (including privacy off) drops both. The default camera mode is unchanged. In one synthetic `tools/engine-perf` run each on a cloud VM, compared with `d61f707`, the camera overlay case went from 7.45 to 6.10 ms median per frame and from 7.03 to 0.00 MiB allocated per frame. Automated test results are recorded on [PR #42](https://github.com/bosswinner3000-wq/pulsecast/pull/42). Dell hardware check and speed measurement: **NOT RUN**.
+
 ### Next hardware step
 - Colin-approved camera check in the app UI, then the batched hardware pass.
 
