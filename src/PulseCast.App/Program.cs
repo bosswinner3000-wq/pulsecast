@@ -30,7 +30,7 @@ internal static class Program
         }
 
         var recorder = new Services.SessionReportRecorder(reports);
-        var form = new MainForm(new Services.StreamService { ReportRecorder = recorder });
+        var form = MainForm.CreateWithSavedLayouts(new Services.StreamService { ReportRecorder = recorder });
         using var updates = updater is null ? null : new UI.QuietUpdateHost(form, updater);
         updates?.Start();
         Application.Run(form);

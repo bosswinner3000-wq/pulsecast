@@ -13,6 +13,7 @@ TestResults/
 *.user
 *.suo
 **/pulsecast.json
+**/pulsecast-layouts.json*
 
 # Secrets and local certificates (never commit)
 *.key

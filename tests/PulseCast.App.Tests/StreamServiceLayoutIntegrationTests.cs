@@ -149,18 +149,36 @@ public class StreamServiceLayoutIntegrationTests
     }
 
     [Fact]
-    public void NewStreamService_StartsOnScreenLayout_AndDoesNotPersistSources()
+    public void NewStreamService_StartsOnScreenLayout_UntilSavedSourcesLoad()
     {
-        var first = new StreamService();
-        first.Layouts.Apply(NamedLayoutKind.Camera);
-        first.Layers.AddFromSource(SourceKind.Text);
-        Assert.Equal(NamedLayoutKind.Camera, first.Layouts.Current);
-        Assert.NotEmpty(first.Layers.Layers);
+        var path = Path.Combine(Path.GetTempPath(), $"pc-layouts-{Guid.NewGuid():N}.json");
+        try
+        {
+            var first = new StreamService();
+            using (var store = new SavedLayouts(first, new CameraLayoutController(first), path))
+            {
+                store.Load();
+                first.Layouts.Apply(NamedLayoutKind.Camera);
+                first.Layers.AddFromSource(SourceKind.Text);
+            }
 
-        var second = new StreamService();
-        Assert.Equal(NamedLayoutKind.Screen, second.Layouts.Current);
-        Assert.Empty(second.Layers.Layers);
-        Assert.Contains("Screen", second.Layouts.HonestyNote, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(NamedLayoutKind.Camera, first.Layouts.Current);
+            Assert.NotEmpty(first.Layers.Layers);
+
+            var second = new StreamService();
+            Assert.Equal(NamedLayoutKind.Screen, second.Layouts.Current);
+            Assert.Empty(second.Layers.Layers);
+            Assert.Contains("Screen", second.Layouts.HonestyNote, StringComparison.OrdinalIgnoreCase);
+
+            using var restored = new SavedLayouts(second, new CameraLayoutController(second), path);
+            restored.Load();
+            Assert.Equal(NamedLayoutKind.Camera, second.Layouts.Current);
+            Assert.Equal(first.Layers.Layers.Select(l => l.Kind), second.Layers.Layers.Select(l => l.Kind));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     private static StreamConfig CaptureConfig(int width, int height) => new()

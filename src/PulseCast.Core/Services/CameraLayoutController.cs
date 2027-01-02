@@ -32,8 +32,25 @@ internal sealed class CameraLayoutController
     private readonly StreamService _service;
     private bool _phoneLayersExplicitlyUnbound;
     private bool _bindBrowserPhone;
+    private string? _chosenCameraId;
+    private bool _awaitingChosenCamera;
 
     public CameraLayoutController(StreamService service) => _service = service;
+
+    /// <summary>The camera the user picked, kept while a restored one is missing.</summary>
+    internal string? ChosenCameraId => _chosenCameraId;
+
+    internal bool PhoneLayersExplicitlyUnbound => _phoneLayersExplicitlyUnbound;
+
+    /// <summary>Raised after the user changes the camera choice.</summary>
+    internal event Action? CameraChosen;
+
+    internal void RestoreCameraChoice(string? deviceId, bool phoneUnbound)
+    {
+        _chosenCameraId = deviceId;
+        _awaitingChosenCamera = deviceId is not null && Find(deviceId) is null;
+        _phoneLayersExplicitlyUnbound = phoneUnbound;
+    }
 
     public string LayoutNote => _service.Layouts.HonestyNote;
     public string StudioPreviewText => "Studio Preview: " + (_service.Studio.PreviewLook ?? "—");
@@ -95,10 +112,15 @@ internal sealed class CameraLayoutController
             deviceIds.Add(device.Id);
         }
 
-        var index = CameraPickerSelection.DeviceIndexAfterRefresh(
-            previous is { AwaitingDevices: false } && string.IsNullOrEmpty(previous.Id),
-            previous?.Id,
-            deviceIds);
+        var previousId = previous?.Id;
+        var previousNone = previous is { AwaitingDevices: false } && string.IsNullOrEmpty(previousId);
+        if (previous is null or { AwaitingDevices: true } || (_awaitingChosenCamera && previousNone))
+        {
+            previousId = _chosenCameraId;
+            previousNone = _service.Layouts.CameraExplicitlyUnbound;
+        }
+
+        var index = CameraPickerSelection.DeviceIndexAfterRefresh(previousNone, previousId, deviceIds);
         if (index == 0 && _bindBrowserPhone && !_phoneLayersExplicitlyUnbound)
         {
             // Show the phone that is about to bind, so choosing (none) can unbind it.
@@ -127,6 +149,8 @@ internal sealed class CameraLayoutController
     public bool ApplyCamera(string? deviceId, CameraCaptureMode? mode)
     {
         var device = Find(deviceId);
+        _chosenCameraId = device?.Id;
+        _awaitingChosenCamera = false;
         _service.Layouts.CameraExplicitlyUnbound = device is null;
         if (device is null)
         {
@@ -159,6 +183,7 @@ internal sealed class CameraLayoutController
         }
 
         _service.Layers.NotifyMutated();
+        CameraChosen?.Invoke();
         return reapplied;
     }
 
@@ -217,6 +242,7 @@ internal sealed class CameraLayoutController
         _phoneLayersExplicitlyUnbound = false;
         selectDevice(device.Id);
         EnsurePhoneLayerBound(device);
+        CameraChosen?.Invoke();
         var live = _service.Layers.Layers.Any(layer =>
             layer.Kind == PreviewLayerKind.PhoneStub
             && string.Equals(layer.BoundDeviceId, device.Id, StringComparison.Ordinal)
@@ -264,11 +290,14 @@ internal sealed class CameraLayoutController
             if (!_phoneLayersExplicitlyUnbound)
             {
                 EnsurePhoneLayerBound(browser);
+                CameraChosen?.Invoke();
             }
         }
 
-        PhoneLayerBinding.Refresh(_service.Layers, _service.Cameras, _phoneLayersExplicitlyUnbound);
+        PhoneLayerBinding.Refresh(_service.Layers, _service.Cameras, _phoneLayersExplicitlyUnbound, IsAwaitingSavedDevice);
     }
+
+    internal Func<string, bool>? IsAwaitingSavedDevice { get; set; }
 
     public string DescribePhone()
     {
