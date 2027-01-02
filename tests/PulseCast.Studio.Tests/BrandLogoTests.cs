@@ -42,7 +42,7 @@ public class BrandLogoTests
         var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(logo);
         var pixel = new byte[4];
-        bitmap.CopyPixels(new Int32Rect(size / 2, size / 2, 1, 1), pixel, 4, 0);
+        bitmap.CopyPixels(new Int32Rect(size / 2, size / 8, 1, 1), pixel, 4, 0);
         Assert.Equal(255, pixel[3]);
         Assert.Equal("PulseCast logo", UIElementAutomationPeer.CreatePeerForElement(logo).GetName());
     });

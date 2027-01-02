@@ -1,6 +1,6 @@
 # PulseCast brand assets
 
-The mark is a "P" with a play-button counter and a broadcast arc on a teal tile. The tile (`#0A827B`) keeps at least 3:1 contrast on both the dark and light backgrounds, so one mark works in both themes.
+The mark is a pair of flowing teal streams with a white pulse on a dark teal tile. The teal rim (`#1FA99C`) stands out on the dark theme and the tile (`#0B2228`) stands out on the light theme, each at 3:1 contrast or better, so one mark works in both.
 
 | File | Use |
 |---|---|

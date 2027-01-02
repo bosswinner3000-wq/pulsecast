@@ -28,8 +28,9 @@ public class BrandAssetsTests
     {
         using var stream = new MemoryStream(BrandAssets.Read(BrandAssets.MarkPng));
         using var mark = new Bitmap(stream);
+        var rim = mark.GetPixel(64, 4);
         var tile = mark.GetPixel(64, 112);
-        Assert.True(AppTheme.MeetsNonTextContrast(tile, AppTheme.Dark.Background));
+        Assert.True(AppTheme.MeetsNonTextContrast(rim, AppTheme.Dark.Background));
         Assert.True(AppTheme.MeetsNonTextContrast(tile, AppTheme.Light.Background));
         Assert.True(AppTheme.MeetsNonTextContrast(Color.White, tile));
     }
