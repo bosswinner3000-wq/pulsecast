@@ -7,10 +7,9 @@ public sealed partial class WasapiCaptureSource : ISelfExcludingLoopback
     private const int EventCallback = 0x00040000;
     private static readonly TimeSpan ExclusionTimeout = TimeSpan.FromSeconds(1);
 
-    private int _excludeRequested;
-    private int _excludeState; // 0 = normal, 1 = excluding, -1 = unavailable
+    private readonly CaptureExclusionHandshake _exclusion = new();
 
-    bool ISelfExcludingLoopback.IsExcludingSelf => Volatile.Read(ref _excludeState) == 1;
+    bool ISelfExcludingLoopback.IsExcludingSelf => _exclusion.IsActive;
 
     bool ISelfExcludingLoopback.SetExcludeSelf(bool exclude, CancellationToken token)
     {
@@ -19,24 +18,19 @@ public sealed partial class WasapiCaptureSource : ISelfExcludingLoopback
             return false;
         }
 
-        if (exclude)
-        {
-            Interlocked.CompareExchange(ref _excludeState, 0, -1);
-        }
-
-        Volatile.Write(ref _excludeRequested, exclude ? 1 : 0);
         if (!exclude)
         {
+            _exclusion.End();
             return false;
         }
 
+        var request = _exclusion.Begin();
         var deadline = Environment.TickCount64 + (long)(ExclusionTimeout.TotalMilliseconds * 1.5);
         while (Environment.TickCount64 < deadline && !IsLost)
         {
-            var state = Volatile.Read(ref _excludeState);
-            if (state != 0)
+            if (_exclusion.Result(request) is bool result)
             {
-                return state == 1;
+                return result;
             }
 
             if (token.WaitHandle.WaitOne(10))

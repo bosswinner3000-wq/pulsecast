@@ -85,6 +85,43 @@ public class HeadphoneMonitorTests
     }
 
     [Fact]
+    public void Choices_KeepMissingDevice()
+    {
+        var mixer = new AudioMixer();
+        mixer.Monitor.Backend = new FakeBackend();
+        mixer.Monitor.DeviceId = "gone";
+        var choices = mixer.Monitor.ListChoices();
+        Assert.Null(choices[0].Id);
+        Assert.Contains(choices, c => c.Id == "gone");
+    }
+
+    [Fact]
+    public void AutomaticChoice_FollowsDefaultChange_ThroughFeedbackCheck()
+    {
+        using var rig = new Rig(captured: "speakers");
+        rig.Mixer.Microphone.MonitoringEnabled = true;
+        rig.PlayUntilHeard(Pcm(500), null, 500);
+        rig.Backend.DefaultId = "speakers";
+        Until(() => rig.Backend.Opened.Contains("speakers"));
+        Assert.True(rig.Loopback.IsExcludingSelf);
+    }
+
+    [Fact]
+    public void ExclusionHandshake_IgnoresAnswersToEarlierRequests()
+    {
+        var handshake = new CaptureExclusionHandshake();
+        var first = handshake.Begin();
+        handshake.Answer(first, true);
+        Assert.True(handshake.IsActive);
+        handshake.End();
+        var second = handshake.Begin();
+        Assert.Null(handshake.Result(second));
+        Assert.False(handshake.IsActive);
+        handshake.Answer(second, false);
+        Assert.False(handshake.Result(second));
+    }
+
+    [Fact]
     public void PrivacyOff_ClosesOutput()
     {
         using var rig = new Rig();
@@ -145,7 +182,13 @@ public class HeadphoneMonitorTests
                 }
             }
 
-            Until(() => backend.Writes > 0);
+            var tick = 40;
+            Until(() =>
+            {
+                session.AudioPipeline.Step(1, ++tick * AudioMixClock.QuantumTicks);
+                session.MixedAudioQueue.Flush();
+                return backend.Writes > 0;
+            });
             session.AudioPipeline.Stop(); // Returns even though the device is stuck.
             Assert.Equal(HeadphoneMonitor.WaitingStatus, mixer.Monitor.Status);
         }
@@ -179,7 +222,7 @@ public class HeadphoneMonitorTests
         {
             Mixer.Monitor.Backend = Backend;
             Loopback = new FakeSource(Device(captured)) { CanExclude = canExclude };
-            Session = new HeadphoneMonitorSession(Mixer, Loopback, Privacy);
+            Session = new HeadphoneMonitorSession(Mixer, Loopback, Privacy) { DefaultCheckMs = 10 };
             Session.Start();
         }
 
@@ -213,7 +256,10 @@ public class HeadphoneMonitorTests
         public volatile int Writes;
         public volatile int Last;
 
-        public IReadOnlyList<AudioEndpointInfo> ListOutputs() => [Device("speakers"), Device("phones", true)];
+        public volatile string DefaultId = "phones";
+
+        public IReadOnlyList<AudioEndpointInfo> ListOutputs()
+            => [Device("speakers", DefaultId == "speakers"), Device("phones", DefaultId == "phones")];
 
         public IMonitorOutput? Open(string deviceId)
         {

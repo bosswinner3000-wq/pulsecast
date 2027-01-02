@@ -81,9 +81,9 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
         IAudioClient? client = null;
         IAudioCaptureClient? capture = null;
         ExcludingCapture? excluding = null;
-        var excludingTried = false;
+        long handledRequest = 0;
         long resumeAt = 0;
-        Volatile.Write(ref _excludeState, 0);
+        _exclusion.Reset();
         try
         {
             var type = Type.GetTypeFromCLSID(ClsidMmDeviceEnumerator)!;
@@ -205,30 +205,34 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
                 {
                     if (_loopback)
                     {
-                        var wantExclusion = Volatile.Read(ref _excludeRequested) != 0;
-                        if (wantExclusion && !excludingTried)
+                        var request = _exclusion.Request;
+                        var wantExclusion = request != 0;
+                        if (wantExclusion && request != handledRequest)
                         {
-                            excludingTried = true;
-                            excluding = ExcludingCapture.TryOpen();
-                            Volatile.Write(ref _excludeState, excluding is null ? -1 : 1);
+                            handledRequest = request;
+                            excluding ??= ExcludingCapture.TryOpen();
+                            _exclusion.Answer(request, excluding is not null);
+                            if (excluding is not null)
+                            {
+                                resumeAt = 0;
+                            }
                         }
-                        else if (!wantExclusion && excludingTried)
+                        else if (!wantExclusion && handledRequest != 0)
                         {
-                            excludingTried = false;
+                            handledRequest = 0;
+                            _exclusion.Reset();
                             if (excluding is not null)
                             {
                                 excluding.Dispose();
                                 excluding = null;
                                 resumeAt = Environment.TickCount64 + 50;
                             }
-
-                            Volatile.Write(ref _excludeState, 0);
                         }
 
                         // After a failure, endpoint audio stays muted until monitoring has stopped.
                         if (excluding is not null && !excluding.Drain(EmitExcluding, privacy.TryAdmit()))
                         {
-                            Volatile.Write(ref _excludeState, -1);
+                            _exclusion.Answer(handledRequest, false);
                             excluding.Dispose();
                             excluding = null;
                             resumeAt = long.MaxValue;
@@ -335,7 +339,7 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
         }
         finally
         {
-            Volatile.Write(ref _excludeState, 0);
+            _exclusion.Reset();
             excluding?.Dispose();
             try { client?.Stop(); } catch { /* ignore */ }
             if (capture is not null) Marshal.ReleaseComObject(capture);

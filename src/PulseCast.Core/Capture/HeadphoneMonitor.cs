@@ -41,7 +41,7 @@ public sealed class HeadphoneMonitor
     internal const string NeedsSecondDeviceStatus =
         "Monitoring is silent: desktop audio records this device. Choose another device under Listen on.";
     internal const string NoDeviceStatus = "Monitoring is silent: that playback device isn't available.";
-    internal const string FailedStatus = "Monitoring stopped: the playback device couldn't play. Turn Monitor off and on to retry.";
+    internal const string FailedStatus = "Monitoring stopped: the playback device couldn't play. Turn Monitor off for both sources, then on again to retry.";
 
     private readonly AudioMixer _mixer;
     private string? _deviceId;
@@ -85,6 +85,23 @@ public sealed class HeadphoneMonitor
 
     internal string? SessionStatus => Volatile.Read(ref _sessionStatus);
 
+    /// <summary>
+    /// Picker entries: the Windows default first, then each device. A chosen device that
+    /// is missing stays listed, so refreshing never moves playback to another device.
+    /// </summary>
+    public IReadOnlyList<MonitorDeviceChoice> ListChoices()
+    {
+        var choices = new List<MonitorDeviceChoice> { new(null, AutomaticDeviceName) };
+        var devices = ListDevices();
+        choices.AddRange(devices.Select(d => new MonitorDeviceChoice(d.Id, d.Name)));
+        if (DeviceId is { } chosen && ChooseDevice(devices, chosen) is null)
+        {
+            choices.Add(new MonitorDeviceChoice(chosen, "Unavailable device"));
+        }
+
+        return choices;
+    }
+
     internal void SetSessionStatus(string? status) => Volatile.Write(ref _sessionStatus, status);
 
     internal static IMonitorOutputBackend CreateDefaultBackend() => new WasapiMonitorBackend();
@@ -111,4 +128,10 @@ public sealed class HeadphoneMonitor
                || SameDevice(outputId, captured.Id));
 
     private static bool SameDevice(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>One entry in the Listen on picker. A null id means the Windows default.</summary>
+public sealed record MonitorDeviceChoice(string? Id, string Name)
+{
+    public override string ToString() => Name;
 }

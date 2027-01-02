@@ -22,6 +22,7 @@ public sealed class AudioMixerStripPanel : Panel
     private readonly ComboBox _monitorDeviceBox = new();
     private readonly Label _monitorStatusLabel = new();
     private bool _monitorShown;
+    private bool _loadingMonitorDevices;
     private System.Windows.Forms.Timer? _meterTimer;
 
     public AudioMixerStripPanel(AudioMixer mixer)
@@ -180,11 +181,13 @@ public sealed class AudioMixerStripPanel : Panel
         _monitorDeviceBox.AccessibleDescription = "Playback device for monitored audio.";
         _monitorDeviceBox.SelectedIndexChanged += (_, _) =>
         {
-            if (_monitorDeviceBox.SelectedItem is MonitorDeviceItem item)
+            if (!_loadingMonitorDevices && _monitorDeviceBox.SelectedItem is MonitorDeviceChoice item)
             {
                 _mixer.Monitor.DeviceId = item.Id;
             }
         };
+
+        _monitorDeviceBox.DropDown += (_, _) => LoadMonitorDevices();
 
         _monitorStatusLabel.Name = "audioMixerMonitorStatusLabel";
         _monitorStatusLabel.AutoSize = true;
@@ -214,20 +217,7 @@ public sealed class AudioMixerStripPanel : Panel
         if (!_monitorShown)
         {
             _monitorShown = true;
-            var chosen = monitor.DeviceId;
-            _monitorDeviceBox.Items.Clear();
-            _monitorDeviceBox.Items.Add(new MonitorDeviceItem(null, HeadphoneMonitor.AutomaticDeviceName));
-            var selected = 0;
-            foreach (var device in monitor.ListDevices())
-            {
-                var index = _monitorDeviceBox.Items.Add(new MonitorDeviceItem(device.Id, device.Name));
-                if (string.Equals(device.Id, chosen, StringComparison.OrdinalIgnoreCase))
-                {
-                    selected = index;
-                }
-            }
-
-            _monitorDeviceBox.SelectedIndex = selected;
+            LoadMonitorDevices();
             _monitorPanel.Visible = true;
         }
 
@@ -238,9 +228,27 @@ public sealed class AudioMixerStripPanel : Panel
         }
     }
 
-    private sealed record MonitorDeviceItem(string? Id, string Name)
+    private void LoadMonitorDevices()
     {
-        public override string ToString() => Name;
+        var chosen = _mixer.Monitor.DeviceId;
+        var choices = _mixer.Monitor.ListChoices();
+        _loadingMonitorDevices = true;
+        try
+        {
+            _monitorDeviceBox.Items.Clear();
+            foreach (var choice in choices)
+            {
+                var index = _monitorDeviceBox.Items.Add(choice);
+                if (string.Equals(choice.Id, chosen, StringComparison.OrdinalIgnoreCase))
+                {
+                    _monitorDeviceBox.SelectedIndex = index;
+                }
+            }
+        }
+        finally
+        {
+            _loadingMonitorDevices = false;
+        }
     }
 
     private void StartMeterTimer()

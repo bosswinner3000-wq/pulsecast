@@ -21,6 +21,8 @@ internal sealed class HeadphoneMonitorSession
     private bool _needsExclusion;
     private bool _attempted;
     private string? _attemptedDevice;
+    private string? _resolvedDevice;
+    private long _nextDefaultCheck;
 
     public HeadphoneMonitorSession(AudioMixer mixer, IAudioCaptureSource? loopback, PrivacyGate privacy)
     {
@@ -30,6 +32,8 @@ internal sealed class HeadphoneMonitorSession
         _privacy = privacy;
         _thread = new Thread(Run) { IsBackground = true, Name = "PulseCast monitor" };
     }
+
+    internal int DefaultCheckMs { get; init; } = 2000;
 
     public void Start() => _thread.Start();
 
@@ -105,11 +109,13 @@ internal sealed class HeadphoneMonitorSession
             return;
         }
 
-        if (!_attempted || device != _attemptedDevice)
+        if (!_attempted || device != _attemptedDevice || DefaultChanged(device))
         {
             Close();
             _attempted = true;
             _attemptedDevice = device;
+            _resolvedDevice = null;
+            _nextDefaultCheck = Environment.TickCount64 + DefaultCheckMs;
             try
             {
                 Open(device, token);
@@ -160,6 +166,18 @@ internal sealed class HeadphoneMonitorSession
         }
     }
 
+    private bool DefaultChanged(string? requested)
+    {
+        if (requested is not null || Environment.TickCount64 < _nextDefaultCheck)
+        {
+            return false;
+        }
+
+        _nextDefaultCheck = Environment.TickCount64 + DefaultCheckMs;
+        var current = HeadphoneMonitor.ChooseDevice(_monitor.ListDevices(), null)?.Id;
+        return !string.Equals(current, _resolvedDevice, StringComparison.OrdinalIgnoreCase);
+    }
+
     private void Open(string? requested, CancellationToken token)
     {
         var backend = _monitor.Backend;
@@ -170,6 +188,7 @@ internal sealed class HeadphoneMonitorSession
             return;
         }
 
+        _resolvedDevice = device.Id;
         if (HeadphoneMonitor.WouldFeedBack(device.Id, _loopback?.Endpoint))
         {
             // Exclusion must be confirmed before any sound reaches the captured device.

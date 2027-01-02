@@ -111,6 +111,12 @@ public class MainFormAudioMixerTests
             Assert.Null(mixer.Monitor.DeviceId);
             Assert.Equal(mixer.Monitor.Status, form.Controls.Find("audioMixerMonitorStatusLabel", true).Single().Text);
 
+            micMonitor.Checked = deskMonitor.Checked = false;
+            mixer.Monitor.DeviceId = "missing-device";
+            micMonitor.Checked = deskMonitor.Checked = true;
+            Assert.Equal("missing-device", mixer.Monitor.DeviceId);
+            Assert.Equal("missing-device", (monitorDevice.SelectedItem as MonitorDeviceChoice)?.Id);
+
             var layout = form.Controls.Find("layoutComboBox", true).FirstOrDefault() as ComboBox;
             Assert.NotNull(layout);
             if (layout!.Items.Count > 1)
