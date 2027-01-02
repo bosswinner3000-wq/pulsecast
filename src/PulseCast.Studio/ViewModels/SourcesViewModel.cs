@@ -12,7 +12,7 @@ public sealed class LayerItem : ObservableObject
 
     internal PreviewLayer Layer { get; }
     public string Name => Layer.DisplayName;
-    public string Label => Layer.Visible ? Name : $"{Name} (hidden)";
+    public string Label => !Layer.Visible ? $"{Name} (hidden)" : Layer.ImageIssue is null ? Name : $"{Name} (can't show)";
     public override string ToString() => Label;
     internal void Refresh() => Raise(string.Empty);
 }
@@ -65,7 +65,7 @@ public sealed class LayerSlider(string label, double min, double max, Func<doubl
 }
 
 /// <summary>Layouts, cameras, and layers over the engine's layer graph.</summary>
-public sealed class SourcesViewModel : ObservableObject, IDisposable
+public sealed partial class SourcesViewModel : ObservableObject, IDisposable
 {
     private readonly StreamService _service;
     private readonly PreviewLayerGraph _graph;
@@ -108,8 +108,7 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
         ToggleAdjust = new RelayCommand(() => Set(ref _adjusting, !_adjusting, nameof(IsAdjusting)));
         UseMyPhone = new RelayCommand(ConnectPhone);
 
-        // Image is left out: nothing in the engine loads a picture file for it yet.
-        AddChoices = SourceCatalog.Addable.Where(e => e.Kind != SourceKind.Image)
+        AddChoices = SourceCatalog.Addable
             .Select(e => new AddChoice(e.DisplayName, new RelayCommand(() => Add(e.Kind)))).ToList();
 
         Placement =
@@ -307,8 +306,11 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
 
     internal void Add(SourceKind kind)
     {
-        var layer = _graph.AddFromSource(kind);
-        if (CameraLayerBinder.KindForLayer(layer.Kind) is { } deviceKind)
+        if (kind == SourceKind.Image)
+        {
+            if (!AddImage()) return;
+        }
+        else if (_graph.AddFromSource(kind) is var layer && CameraLayerBinder.KindForLayer(layer.Kind) is { } deviceKind)
         {
             var chosen = _camera?.Item.Id is { } id ? _service.Cameras.FindById(id) : null;
             if (chosen?.Kind == deviceKind) CameraLayerBinder.BindListedDevice(layer, chosen, _mode?.Item.Mode);
@@ -380,7 +382,7 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
         get
         {
             if (_graph.Selected is not { } layer) return string.Empty;
-            if (layer.Kind == PreviewLayerKind.Image) return "This source shows a plain color block.";
+            if (layer.Kind == PreviewLayerKind.Image) return DescribeImage(layer);
             if (CameraLayerBinder.KindForLayer(layer.Kind) is null) return string.Empty;
             if (layer.Kind == PreviewLayerKind.PhoneStub && (IsPhoneRunning || HasPhoneError)) return string.Empty;
             var vendor = string.IsNullOrWhiteSpace(layer.BoundVendorHonesty) ? string.Empty : " " + layer.BoundVendorHonesty;

@@ -44,6 +44,7 @@ internal sealed class SavedLayer
     public SavedCrop Crop { get; set; } = new();
     public float Opacity { get; set; } = 1f;
     public string? Text { get; set; }
+    public string? ImagePath { get; set; }
     public string? DeviceId { get; set; }
     public string? Mode { get; set; }
     public SavedRect? VerticalRect { get; set; }
@@ -427,6 +428,12 @@ internal sealed class SavedLayouts : IDisposable
                 layer.TextContent = saved.Text.Trim();
             }
 
+            if (saved.Kind == PreviewLayerKind.Image && saved.ImagePath is { } imagePath)
+            {
+                // A bad picture only affects its own layer.
+                graph.RestoreImage(layer, imagePath);
+            }
+
             if (saved.HiddenByScreenLayout) hidden.Add(layer.Id);
 
             if (saved.VerticalRect is { } rect)
@@ -549,6 +556,10 @@ internal sealed class SavedLayouts : IDisposable
                 Crop = new SavedCrop { Left = layer.CropLeft, Top = layer.CropTop, Right = layer.CropRight, Bottom = layer.CropBottom },
                 Opacity = layer.Opacity,
                 Text = layer.Kind == PreviewLayerKind.Text ? SafeText(layer.TextContent, secrets) : null,
+                // An empty path restores as an image to choose again, never as a plain color block.
+                ImagePath = layer.Image is { } image
+                    ? LayerImage.IsUsablePath(image.Path) && SafeText(image.Path, secrets) is not null ? image.Path : string.Empty
+                    : null,
                 DeviceId = SafeId(deviceId),
                 Mode = SafeId(mode)
             };

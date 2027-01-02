@@ -71,6 +71,95 @@ public sealed class PreviewLayerGraph
         return layer;
     }
 
+    /// <summary>
+    /// Adds a layer showing a picture file, sized to its shape. A file that can't be loaded
+    /// still gets a layer, which draws nothing and explains why in <see cref="PreviewLayer.ImageIssue"/>.
+    /// </summary>
+    public PreviewLayer AddImage(string path)
+    {
+        var layer = PreviewLayer.CreateDefault(PreviewLayerKind.Image);
+        var pending = LayerImage.Pending(path);
+        layer.SetImage(pending);
+        lock (_gate)
+        {
+            _layers.Add(layer);
+            _selected = layer;
+        }
+
+        RaiseChanged();
+        LoadImage(layer, pending, fit: true);
+        return layer;
+    }
+
+    /// <summary>Replaces a layer's picture and keeps its placement.</summary>
+    public void SetImage(string id, string path)
+    {
+        if (!TryGet(id, out var layer) || layer!.Kind != PreviewLayerKind.Image) return;
+        var hadImage = layer.Image is not null;
+        var pending = LayerImage.Pending(path);
+        layer.ClearSource();
+        lock (_gate) layer.SetImage(pending);
+        layer.DropImageCaches();
+        RaiseChanged();
+        LoadImage(layer, pending, fit: !hadImage);
+    }
+
+    internal void RestoreImage(PreviewLayer layer, string path)
+    {
+        layer.ClearSource();
+        if (path.Length == 0)
+        {
+            layer.SetImage(new LayerImage(path, null, LayerImage.NotSavedIssue));
+            return;
+        }
+
+        var pending = LayerImage.Pending(path);
+        layer.SetImage(pending);
+        LoadImage(layer, pending, fit: false);
+    }
+
+    internal Func<string, long, LayerImage> ImageLoader { get; set; } = LayerImage.Load;
+
+    /// <summary>Files are read off the caller's thread, so a slow drive cannot hold up the window.</summary>
+    private void LoadImage(PreviewLayer layer, LayerImage pending, bool fit)
+    {
+        var start = (layer.Width, layer.Height);
+        var load = ImageLoader;
+        layer.ImageLoad = Services.DedicatedThread.Run(() =>
+        {
+            var image = load(pending.Path, ImageBudget(layer));
+            lock (_gate)
+            {
+                if (!_layers.Contains(layer) || !ReferenceEquals(layer.Image, pending)) return;
+                if (image.Picture is { } picture && picture.Pixels > ImageBudget(layer))
+                    image = new LayerImage(image.Path, null, LayerImage.LimitIssue);
+                if (fit && start == (layer.Width, layer.Height)) FitToImage(layer, image);
+                layer.SetImage(image);
+            }
+
+            RaiseChanged();
+        });
+    }
+
+    private long ImageBudget(PreviewLayer except)
+    {
+        lock (_gate)
+        {
+            return LayerImage.MaxTotalPixels - _layers.Where(l => !ReferenceEquals(l, except)).Sum(l => l.Image?.Picture?.Pixels ?? 0);
+        }
+    }
+
+    private static void FitToImage(PreviewLayer layer, LayerImage image)
+    {
+        if (image.Picture is not { } picture) return;
+        // Shape on a 16:9 canvas, inside a box a third of the canvas tall or 40% wide.
+        var aspect = (double)picture.Width / picture.Height / (16d / 9d);
+        var height = Math.Min(1d / 3, 0.4 / aspect);
+        layer.Width = (float)(height * aspect);
+        layer.Height = (float)height;
+        layer.ClampGeometry();
+    }
+
     /// <summary>Move toward the start of the list (drawn earlier / under later layers).</summary>
     public bool MoveEarlier(string id)
     {

@@ -145,6 +145,13 @@ public static class LayerOverlayCompositor
             return;
         }
 
+        if (layer.Image is not null)
+        {
+            var pictures = ReferenceEquals(cache, layer.VerticalScale) ? layer.VerticalPicture : layer.LandscapePicture;
+            BlitPicture(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity, cropLeft, cropTop, cropRight, cropBottom, pictures);
+            return;
+        }
+
         switch (layer.Kind)
         {
             case PreviewLayerKind.CameraStub:
@@ -231,6 +238,48 @@ public static class LayerOverlayCompositor
                 for (var si = 0; si < rowBytes; si += 4, di += 4)
                 {
                     BlendPixel(canvas, di, row[si], row[si + 1], row[si + 2], opacity);
+                }
+            }
+        }
+    }
+
+    /// <summary>Blends a premultiplied picture over the canvas. A picture that failed to load draws nothing.</summary>
+    private static void BlitPicture(
+        byte[] canvas, int canvasWidth, int destX, int destY, int destW, int destH, PreviewLayer layer, float opacity,
+        float cropLeft, float cropTop, float cropRight, float cropBottom, LayerPictureCache cache)
+    {
+        lock (cache.Gate)
+        {
+            if (layer.Image?.Picture is not { } picture) return;
+            var src = cache.GetScaled(picture, destW, destH, cropLeft, cropTop, cropRight, cropBottom);
+            int w = cache.Width, h = cache.Height;
+            destX += (destW - w) / 2;
+            destY += (destH - h) / 2;
+            var fade = (int)Math.Round(opacity * 256);
+            var si = 0;
+            for (var y = 0; y < h; y++)
+            {
+                var di = ((destY + y) * canvasWidth + destX) * 4;
+                for (var x = 0; x < w; x++, si += 4, di += 4)
+                {
+                    int a = src[si + 3];
+                    if (a == 0) continue;
+                    if (a == 255 && fade == 256)
+                    {
+                        canvas[di] = src[si];
+                        canvas[di + 1] = src[si + 1];
+                        canvas[di + 2] = src[si + 2];
+                        canvas[di + 3] = 255;
+                        continue;
+                    }
+
+                    var keep = 255 - ((a * fade) >> 8);
+                    for (var c = 0; c < 3; c++)
+                    {
+                        canvas[di + c] = (byte)Math.Min(255, ((src[si + c] * fade) >> 8) + (canvas[di + c] * keep + 127) / 255);
+                    }
+
+                    canvas[di + 3] = 255;
                 }
             }
         }
