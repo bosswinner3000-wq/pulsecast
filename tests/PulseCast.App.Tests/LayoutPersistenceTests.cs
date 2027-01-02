@@ -7,8 +7,8 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>
-/// Milestone 3.1 layouts and sources are session state. Non-secret stream
-/// preferences still persist; stream keys and layout graphs do not.
+/// Layouts and sources persist in their own file (see <see cref="SavedLayoutsTests"/>).
+/// They stay out of <c>pulsecast.json</c>, and stream keys stay out of both.
 /// </summary>
 [Collection("PulseCastConfigFile")]
 public class LayoutPersistenceTests : IDisposable
