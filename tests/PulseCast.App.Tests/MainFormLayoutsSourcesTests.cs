@@ -272,32 +272,50 @@ public class MainFormLayoutsSourcesTests
     }
 
     [Fact]
-    public void NewForm_StartsOnScreenLayout_WithoutPersistingLayouts()
+    public void NewForm_RestoresSavedLayoutAndSources()
     {
-        RunSta(() =>
+        var path = Path.Combine(Path.GetTempPath(), $"pc-layouts-{Guid.NewGuid():N}.json");
+        try
         {
-            using (var first = ShowForm())
+            RunSta(() =>
             {
-                var layoutBox = first.Controls.Find("layoutComboBox", true).FirstOrDefault() as ComboBox;
-                Assert.NotNull(layoutBox);
-                layoutBox!.SelectedIndex = 2;
-                Application.DoEvents();
-                Assert.Equal(NamedLayoutKind.Camera, first.SessionService.Layouts.Current);
-            }
+                using (var first = ShowForm(path))
+                {
+                    var layoutBox = first.Controls.Find("layoutComboBox", true).FirstOrDefault() as ComboBox;
+                    Assert.NotNull(layoutBox);
+                    Assert.Equal(0, layoutBox!.SelectedIndex);
+                    layoutBox.SelectedIndex = 2;
+                    first.SessionService.Layers.AddFromSource(SourceKind.Text);
+                    Application.DoEvents();
+                    Assert.Equal(NamedLayoutKind.Camera, first.SessionService.Layouts.Current);
+                }
 
-            using var second = ShowForm();
-            Assert.Equal(NamedLayoutKind.Screen, second.SessionService.Layouts.Current);
-            Assert.Empty(second.SessionService.Layers.Layers);
-            var layoutBox2 = second.Controls.Find("layoutComboBox", true).FirstOrDefault() as ComboBox;
-            Assert.NotNull(layoutBox2);
-            Assert.Equal(0, layoutBox2!.SelectedIndex);
-        });
+                var saved = File.ReadAllText(path);
+                using (var second = ShowForm(path))
+                {
+                    Assert.Equal(NamedLayoutKind.Camera, second.SessionService.Layouts.Current);
+                    var layoutBox2 = second.Controls.Find("layoutComboBox", true).FirstOrDefault() as ComboBox;
+                    Assert.NotNull(layoutBox2);
+                    Assert.Equal(2, layoutBox2!.SelectedIndex);
+                    var list = second.Controls.Find("layerListBox", true).FirstOrDefault() as ListBox;
+                    Assert.Equal(2, list!.Items.Count);
+                }
+
+                Assert.Equal(saved, File.ReadAllText(path));
+            });
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
-    private static MainForm ShowForm()
+    private static MainForm ShowForm(string? savedLayoutsPath = null)
     {
         Application.EnableVisualStyles();
-        var form = new MainForm();
+        var form = savedLayoutsPath is null
+            ? new MainForm()
+            : new MainForm(new PulseCast.App.Services.StreamService(), savedLayoutsPath);
         form.SuppressFirstRunGuide = true;
         form.StartPosition = FormStartPosition.Manual;
         form.Location = new Point(-4000, -4000);
