@@ -28,6 +28,10 @@ public class BrandLogoTests
             Assert.True(themeRight > 840, "Header buttons should stay on the right.");
             Assert.Equal(48, w.AboutLogo.ActualWidth);
             Assert.StartsWith("Version ", AboutInfo.VersionText);
+            Assert.Contains("Colin Letourneau. All rights reserved.", w.AboutCopyright.Text);
+            Assert.Contains("FFmpeg keep their own licenses", w.AboutCopyright.Text);
+            var copyrightRight = w.AboutCopyright.TransformToAncestor(root).Transform(new Point(w.AboutCopyright.ActualWidth, 0)).X;
+            Assert.True(w.AboutCopyright.ActualHeight > 0 && copyrightRight <= 864, "The copyright notice should fit in the window.");
         }
         finally { w.Close(); }
     });
