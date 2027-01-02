@@ -43,5 +43,8 @@ public sealed class StreamPreferences
     public string HotkeySaveReplay { get; set; } = "F11";
     public string HotkeyTake { get; set; } = "F6";
 
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SoundPreferences? Sound { get; set; }
+
     public DateTime? LastSavedUtc { get; set; }
 }

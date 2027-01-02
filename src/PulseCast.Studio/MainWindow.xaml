@@ -24,9 +24,16 @@
     <Grid x:Name="Root" Background="{DynamicResource BackgroundBrush}">
         <Grid x:Name="Shell" Margin="12,8" IsEnabled="{Binding IsShellEnabled}">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
                 <RowDefinition />
                 <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Scrolls only on very short screens. The status bar stays in place. -->
+            <ScrollViewer x:Name="ShellScroll" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <Grid x:Name="ShellBody">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
@@ -110,17 +117,38 @@
                 <!-- Preview -->
                 <c:Region x:Name="Stage" Grid.Column="1" Margin="8,0" Padding="8" Background="{DynamicResource PreviewBrush}" AutomationProperties.Name="Preview">
                     <DockPanel>
-                        <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Center" Margin="0,8,0,0">
+                        <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Center" Margin="0,4,0,0">
+                            <Button x:Name="CollapsedStopButton" Content="{Binding GoLiveLabel}" Command="{Binding GoLiveButton}" Style="{StaticResource DangerButton}"
+                                    Margin="4,4,4,0" Visibility="{Binding ShowCollapsedStop, Converter={StaticResource Show}}" />
                             <Button x:Name="ShowThisNowButton" Content="{x:Static vm:ShellViewModel.ShowThisNowLabel}" Style="{StaticResource PrimaryButton}"
-                                    Command="{Binding ShowThisNow}" Margin="4,0"
+                                    Command="{Binding ShowThisNow}" Margin="4,4,4,0"
                                     Visibility="{Binding IsStudioModeOn, Converter={StaticResource Show}}" />
-                            <Button x:Name="SaveReplayButton" Content="Save replay" Command="{Binding SaveReplay}" Margin="4,0"
+                            <Button x:Name="SaveReplayButton" Content="Save replay" Command="{Binding SaveReplay}" Margin="4,4,4,0"
                                     Visibility="{Binding IsReplayOn, Converter={StaticResource Show}}" />
-                            <Button x:Name="HideEverythingButton" Content="{x:Static vm:ShellViewModel.HideEverythingLabel}"
-                                    Command="{Binding HideEverything}" Margin="4,0" />
-                            <CheckBox x:Name="VerticalToggle" Content="Vertical" IsChecked="{Binding IsVerticalPreview}" Margin="8,0,4,0" VerticalAlignment="Center"
+                            <CheckBox x:Name="VerticalToggle" Content="Vertical" IsChecked="{Binding IsVerticalPreview}" Margin="8,4,4,0" VerticalAlignment="Center"
                                       ToolTip="Show and arrange the vertical version" AutomationProperties.Name="Vertical preview" />
+                            <Button x:Name="HideEverythingButton" Content="{Binding HideLabel}" AutomationProperties.Name="{Binding HideLabel}"
+                                    Command="{Binding HideEverything}" Margin="20,4,4,0" />
                         </WrapPanel>
+                        <!-- Its own row, away from the hide button, so a double click cannot undo the hiding. -->
+                        <Button x:Name="ShowPreviewButton" DockPanel.Dock="Bottom" Content="Show preview again" Command="{Binding ShowPreviewAgain}"
+                                HorizontalAlignment="Center" Margin="0,8,0,4" Visibility="{Binding CanOfferPreview, Converter={StaticResource Show}}"
+                                ToolTip="{x:Static vm:ShellViewModel.ShowPreviewHelp}"
+                                AutomationProperties.HelpText="{x:Static vm:ShellViewModel.ShowPreviewHelp}" />
+                        <!-- The same note for keyboard users. -->
+                        <TextBlock x:Name="ShowPreviewNote" DockPanel.Dock="Bottom" Text="{x:Static vm:ShellViewModel.ShowPreviewHelp}"
+                                   TextAlignment="Center" Margin="8,8,8,0">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=ShowPreviewButton}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <UniformGrid Rows="1">
                             <DockPanel x:Name="UpNextView" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="{Binding IsStudioModeOn, Converter={StaticResource Show}}">
                                 <TextBlock DockPanel.Dock="Top" Text="Up next" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,0,0,4" />
@@ -165,7 +193,14 @@
                         </DockPanel>
                         <DockPanel x:Name="DestinationBody" Visibility="{Binding IsDestinationOpen, Converter={StaticResource Show}}">
                             <StackPanel DockPanel.Dock="Bottom">
-                                <Button x:Name="GoLiveButton" Content="{Binding GoLiveLabel}" Command="{Binding GoLive}" Margin="4,8,4,4">
+                                <Button x:Name="OpenAlsoPassphraseButton" AutomationProperties.Name="Enter second passphrase" Command="{Binding OpenAlsoPassphrase}" Margin="4,8,4,0" Padding="4"
+                                        Visibility="{Binding ShowsAlsoPassphraseLink, Converter={StaticResource Show}}"><TextBlock Text="Enter second passphrase" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+                                <Button x:Name="SendAlsoWithoutEncryptionShortcut" Command="{Binding SendAlsoWithoutEncryption}" Click="OnSrtDropClicked" Margin="4,6,4,0" Padding="4" AutomationProperties.Name="Stop requiring encryption for the second destination" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}"><TextBlock Text="Stop requiring encryption (second destination)" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+                                <DockPanel Margin="4,8,4,0" Visibility="{Binding ShowsAlsoSrtUndoShortcut, Converter={StaticResource Show}}">
+                                    <Button x:Name="UndoAlsoSrtDropShortcut" DockPanel.Dock="Right" Content="Undo" Command="{Binding UndoAlsoSrtDrop}" Click="OnSrtUndoClicked" Margin="6,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Undo and require encryption again for the second destination" />
+                                    <TextBlock Text="Second destination: encryption is no longer required." Style="{StaticResource MutedText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                </DockPanel>
+                                <Button x:Name="GoLiveButton" Content="{Binding GoLiveLabel}" Command="{Binding GoLiveButton}" Margin="4,8,4,4">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource GoLiveButton}">
                                             <Style.Triggers>
@@ -178,7 +213,14 @@
                                         </Style>
                                     </Button.Style>
                                 </Button>
-                                <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" MaxHeight="54" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" ToolTip="{Binding Summary}" />
+                                <TextBlock Text="{Binding RecordingLine}" Style="{StaticResource MutedText}" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" ToolTip="{Binding RecordingLine}"
+                                           Visibility="{Binding HasRecordingSummary, Converter={StaticResource Show}}" />
+                                <TextBlock Text="{Binding AlsoLine}" Style="{StaticResource MutedText}" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" ToolTip="{Binding AlsoLine}"
+                                           Visibility="{Binding HasAlso, Converter={StaticResource Show}}" />
+                                <UniformGrid Rows="1" Margin="2,4,2,2" Visibility="{Binding HasRecordingFolder, Converter={StaticResource Show}}">
+                                    <Button Content="Change folder" Command="{Binding ChangeRecordingFolder}" MinHeight="28" Padding="2" Margin="2" FontSize="12" AutomationProperties.Name="Change recordings folder" />
+                                    <Button Content="Open folder" Command="{Binding OpenRecordingFolder}" MinHeight="28" Padding="2" Margin="2" FontSize="12" AutomationProperties.Name="Open recordings folder" />
+                                </UniformGrid>
                             </StackPanel>
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel IsEnabled="{Binding IsEditing}" Margin="4">
@@ -187,20 +229,31 @@
                                     <StackPanel Visibility="{Binding IsServerUrlVisible, Converter={StaticResource Show}}">
                                         <TextBlock Text="Server address" Style="{StaticResource FieldLabel}" />
                                         <TextBlock x:Name="ServerUrlHintText" Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasServerUrlHint, Converter={StaticResource Show}}" />
-                                        <TextBox x:Name="ServerUrlBox" Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Server address" />
-                                        <Button x:Name="SendWithoutEncryptionButton" Content="Send without encryption" Command="{Binding SendWithoutEncryption}" HorizontalAlignment="Left" Margin="0,0,0,8" Visibility="{Binding NeedsSrtPassphrase, Converter={StaticResource Show}}" />
+                                        <TextBox x:Name="ServerUrlBox" Text="{Binding ShownServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Server address" />
+                                        <StackPanel Visibility="{Binding ShowsSrtPassphrase, Converter={StaticResource Show}}">
+                                            <TextBlock Text="Passphrase" Style="{StaticResource FieldLabel}" />
+                                            <TextBlock Text="Required for this server." Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding NeedsSrtPassphrase, Converter={StaticResource Show}}" />
+                                            <PasswordBox x:Name="PassphraseBox" Margin="0,0,0,8" AutomationProperties.Name="Passphrase" AutomationProperties.HelpText="Optional unless this server used encryption before. It is never saved."
+                                                         IsEnabled="{Binding CanEnterSrtPassphrase}" PasswordChanged="OnPassphraseChanged" />
+                                        </StackPanel>
+                                        <Button x:Name="SendWithoutEncryptionButton" AutomationProperties.Name="Stop requiring encryption" Command="{Binding SendWithoutEncryption}" Click="OnSrtDropClicked" HorizontalAlignment="Left" Padding="6,4" Margin="0,0,0,8" Visibility="{Binding NeedsSrtPassphrase, Converter={StaticResource Show}}"><TextBlock Text="Stop requiring encryption" TextWrapping="Wrap" TextAlignment="Center" /></Button>
+                                        <DockPanel Margin="0,0,0,8" Visibility="{Binding CanUndoSrtDrop, Converter={StaticResource Show}}">
+                                            <Button x:Name="UndoSrtDropButton" DockPanel.Dock="Right" Content="Undo" Command="{Binding UndoSrtDrop}" Click="OnSrtUndoClicked" Margin="6,0,0,0" AutomationProperties.Name="Undo and require encryption again" />
+                                            <TextBlock Text="Encryption is no longer required." Style="{StaticResource MutedText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                                        </DockPanel>
                                     </StackPanel>
                                     <TextBlock Text="{Binding ProtocolNote}" Style="{StaticResource MutedText}" Margin="0,0,0,8" Visibility="{Binding HasProtocolNote, Converter={StaticResource Show}}" />
                                     <StackPanel x:Name="KeyFields" Visibility="{Binding IsStreaming, Converter={StaticResource Show}}">
                                         <TextBlock Text="{Binding KeyLabel}" Style="{StaticResource FieldLabel}" />
                                         <PasswordBox x:Name="KeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding KeyLabel}" PasswordChanged="OnKeyChanged" />
+                                        <v:KeyNoteView DataContext="{Binding KeyNote}" />
                                         <CheckBox x:Name="RememberKeyBox" Content="Remember my key" IsChecked="{Binding RememberKey}" HorizontalAlignment="Left" />
                                     </StackPanel>
                                     <TextBlock Text="Video quality" Style="{StaticResource FieldLabel}" Margin="0,8,0,3" />
                                     <ComboBox x:Name="QualityBox" ItemsSource="{Binding Qualities}" SelectedItem="{Binding Quality}" Margin="0,0,0,6" AutomationProperties.Name="Video quality" />
                                     <CheckBox Content="Save a copy on this PC" IsChecked="{Binding SaveCopy}" HorizontalAlignment="Left"
                                               Visibility="{Binding IsStreaming, Converter={StaticResource Show}}" />
-                                    <Button x:Name="SendAlsoWithoutEncryptionShortcut" Command="{Binding SendAlsoWithoutEncryption}" HorizontalAlignment="Left" Margin="0,8,0,0" AutomationProperties.Name="Send without encryption to the second destination" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}"><TextBlock Text="Send without encryption (second destination)" TextWrapping="Wrap" /></Button>
+
                                 </StackPanel>
                             </ScrollViewer>
                         </DockPanel>
@@ -210,11 +263,15 @@
 
             <!-- Mixer -->
             <c:Region x:Name="Mixer" Grid.Row="2" Margin="0,8,0,0" Padding="12,8" AutomationProperties.Name="Sound">
-                <v:MixerView x:Name="MixerEditor" DataContext="{Binding Sound}" />
+                <ScrollViewer x:Name="MixerScroll" VerticalScrollBarVisibility="Auto" Focusable="False" MaxHeight="160">
+                    <v:MixerView x:Name="MixerEditor" DataContext="{Binding Sound}" />
+                </ScrollViewer>
             </c:Region>
+            </Grid>
+            </ScrollViewer>
 
             <!-- Status -->
-            <DockPanel Grid.Row="3" Margin="0,8,0,0" MinHeight="28">
+            <DockPanel Grid.Row="1" Margin="0,8,0,0" MinHeight="28">
                 <Button x:Name="LowerQualityButton" DockPanel.Dock="Right" Content="Lower video quality" Command="{Binding LowerQuality}" Margin="8,0,4,0"
                         Visibility="{Binding IsStepDownVisible, Converter={StaticResource Show}}" />
                 <ContentControl x:Name="UpdateHost" DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource UpdateStatusView}" />
@@ -233,8 +290,16 @@
                 <c:Region Padding="0" AutomationProperties.Name="Settings">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Text="Settings" Style="{StaticResource Heading}" FontSize="18" Margin="0,0,0,8" />
-                        <Button x:Name="CloseSettingsButton" DockPanel.Dock="Bottom" Content="Done" Style="{StaticResource PrimaryButton}"
-                                Command="{Binding CloseSettings}" HorizontalAlignment="Right" MinWidth="80" Margin="4,16,4,4" />
+                        <StackPanel DockPanel.Dock="Bottom">
+                            <TextBlock Text="{Binding SettingsHeldNote}" TextWrapping="Wrap" Margin="4,12,4,0" AutomationProperties.LiveSetting="Assertive"
+                                       Visibility="{Binding IsSettingsHeld, Converter={StaticResource Show}}" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Undo invalid bitrate" Command="{Binding UndoBitrate}" Margin="4,16,4,4"
+                                        Visibility="{Binding IsSettingsHeld, Converter={StaticResource Show}}" />
+                                <Button x:Name="CloseSettingsButton" Content="Done" Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding CloseSettings}" MinWidth="80" Margin="4,16,4,4" />
+                            </StackPanel>
+                        </StackPanel>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4">
                             <StackPanel>
                                 <CheckBox x:Name="AdvancedToggle" Content="Advanced" IsChecked="{Binding IsAdvancedOpen}" HorizontalAlignment="Left" />
@@ -242,12 +307,14 @@
                                            Text="PulseCast picks the best settings for you. Turn on Advanced for more options."
                                            Visibility="{Binding IsAdvancedClosed, Converter={StaticResource Show}}" />
                                 <StackPanel x:Name="AdvancedSection" Visibility="{Binding IsAdvancedOpen, Converter={StaticResource Show}}">
+                                    <TextBlock Text="{Binding SettingsLockedNote}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding IsRunning, Converter={StaticResource Show}}" />
                                     <StackPanel IsEnabled="{Binding IsEditing}">
 <TextBlock Text="Video" Style="{StaticResource SubHeading}" />
 <TextBlock Text="Encoder" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Encoders}" SelectedItem="{Binding Encoder}" Margin="0,0,0,8" AutomationProperties.Name="Encoder" />
 <TextBlock Text="Bitrate (kbps)" Style="{StaticResource FieldLabel}" />
-<TextBox Text="{Binding BitrateText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Bitrate (kbps)" />
+<TextBox Text="{Binding BitrateText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Bitrate (kbps)" AutomationProperties.HelpText="{Binding BitrateError}" />
+<TextBlock Text="{Binding BitrateError}" TextWrapping="Wrap" Margin="0,-4,0,8" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasBitrateError, Converter={StaticResource Show}}" />
 <StackPanel x:Name="DeveloperInput" Visibility="{Binding ShowDeveloperOptions, Converter={StaticResource Show}}">
 <TextBlock Text="Video source" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Inputs}" SelectedItem="{Binding Input}" Margin="0,0,0,8" AutomationProperties.Name="Video source" />
@@ -255,9 +322,9 @@
 <TextBlock Text="Recording file" Style="{StaticResource FieldLabel}" />
 <TextBlock Text="{Binding RecordingHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" />
 <TextBox Text="{Binding RecordingPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Recording file" AutomationProperties.HelpText="{Binding RecordingHint}" />
+<TextBlock Text="{Binding RecordingError}" TextWrapping="Wrap" Margin="0,-4,0,8" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasRecordingError, Converter={StaticResource Show}}" />
 <TextBlock Text="Sound devices" Style="{StaticResource SubHeading}" />
-<TextBlock Text="Microphone" Style="{StaticResource FieldLabel}" />
-<ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone}" Margin="0,0,0,8" AutomationProperties.Name="Microphone" />
+<TextBlock Text="Choose your microphone in the Sound panel." Style="{StaticResource MutedText}" Margin="0,0,0,6" />
 <TextBlock Text="Computer sound" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Loopbacks}" SelectedItem="{Binding Loopback}" Margin="0,0,0,8" AutomationProperties.Name="Computer sound" />
 </StackPanel>
@@ -271,10 +338,23 @@
 <StackPanel x:Name="AlsoDetails" Visibility="{Binding NeedsAlsoDetails, Converter={StaticResource Show}}">
 <TextBlock Text="Second server address" Style="{StaticResource FieldLabel}" />
 <TextBlock Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasAlsoServerUrlHint, Converter={StaticResource Show}}" />
-<TextBox Text="{Binding AlsoServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Second server address" />
-<Button x:Name="SendAlsoWithoutEncryptionButton" Content="Send without encryption" Command="{Binding SendAlsoWithoutEncryption}" HorizontalAlignment="Left" Margin="0,0,0,8" AutomationProperties.Name="Send without encryption to the second destination" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}" />
+<TextBox Text="{Binding ShownAlsoServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Second server address" />
+<StackPanel Visibility="{Binding ShowsAlsoSrtPassphrase, Converter={StaticResource Show}}">
+<TextBlock Text="Second passphrase" Style="{StaticResource FieldLabel}" />
+<TextBlock Text="Required for this server." Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}" />
+<PasswordBox x:Name="AlsoPassphraseBox" Margin="0,0,0,8" AutomationProperties.Name="Second passphrase" AutomationProperties.HelpText="Optional unless this server used encryption before. It is never saved."
+             IsEnabled="{Binding CanEnterAlsoSrtPassphrase}" PasswordChanged="OnPassphraseChanged" />
+<TextBlock Text="{Binding AlsoError}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasAlsoPassphraseError, Converter={StaticResource Show}}" />
+</StackPanel>
+<Button x:Name="SendAlsoWithoutEncryptionButton" Content="Stop requiring encryption" Command="{Binding SendAlsoWithoutEncryption}" Click="OnSrtDropClicked" HorizontalAlignment="Left" Margin="0,0,0,8" AutomationProperties.Name="Stop requiring encryption for the second destination" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}" />
+<StackPanel Orientation="Horizontal" Margin="0,0,0,8" Visibility="{Binding CanUndoAlsoSrtDrop, Converter={StaticResource Show}}">
+<TextBlock Text="Encryption is no longer required." Style="{StaticResource MutedText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+<Button x:Name="UndoAlsoSrtDropButton" Content="Undo" Command="{Binding UndoAlsoSrtDrop}" Click="OnSrtUndoClicked" Margin="8,0,0,0" AutomationProperties.Name="Undo and require encryption again for the second destination" />
+</StackPanel>
 <TextBlock Text="{Binding AlsoKeyLabel}" Style="{StaticResource FieldLabel}" />
 <PasswordBox x:Name="AlsoKeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding AlsoKeyLabel}" PasswordChanged="OnKeyChanged" />
+<TextBlock Text="{Binding AlsoError}" TextWrapping="Wrap" Margin="0,2,0,4" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasAlsoFieldError, Converter={StaticResource Show}}" />
+<v:KeyNoteView DataContext="{Binding AlsoKeyNote}" />
 <CheckBox Content="Remember my second key" IsChecked="{Binding RememberAlsoKey}" HorizontalAlignment="Left" />
 </StackPanel>
 <TextBlock Text="{Binding PrimaryLaneStatus}" Style="{StaticResource MutedText}" />
@@ -286,6 +366,7 @@
 </StackPanel>
 </StackPanel>
 <TextBlock Text="{Binding EncoderNote}" Style="{StaticResource MutedText}" Margin="0,4,0,0" Visibility="{Binding HasEncoderNote, Converter={StaticResource Show}}" />
+<TextBlock Text="{Binding ErrorDetail}" Style="{StaticResource MutedText}" Margin="0,4,0,0" Visibility="{Binding HasErrorDetail, Converter={StaticResource Show}}" />
 <ContentControl x:Name="AdvancedHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource AdvancedSettingsView}" />
                                 </StackPanel>
 
@@ -311,5 +392,23 @@
                         Visibility="{Binding IsRemoteOpen, Converter={StaticResource Show}}" />
         <ContentControl x:Name="LicensesHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource LicensesOverlay}"
                         Visibility="{Binding IsLicensesOpen, Converter={StaticResource Show}}" />
+
+        <Grid x:Name="ConfirmOverlay" DataContext="{Binding Confirmation}" Background="#8C000000" Visibility="{Binding IsOpen, Converter={StaticResource Show}}"
+              KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+            <Border Width="440" Margin="16" Padding="18" CornerRadius="10" BorderThickness="1" VerticalAlignment="Center"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}">
+                <c:Region Padding="0" AutomationProperties.Name="Please confirm">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource Heading}" FontSize="18" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,0,0,16" />
+                        <WrapPanel HorizontalAlignment="Right">
+                            <Button x:Name="ConfirmButton" Content="{Binding ConfirmLabel}" Style="{StaticResource DangerButton}" Command="{Binding Confirm}" Margin="4" />
+                            <Button x:Name="KeepButton" Content="{Binding KeepLabel}" Style="{StaticResource PrimaryButton}" Command="{Binding Keep}" Margin="12,4,4,4"
+                                    AutomationProperties.HelpText="{Binding Message}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </c:Region>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

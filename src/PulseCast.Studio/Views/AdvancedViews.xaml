@@ -6,9 +6,9 @@
     <BooleanToVisibilityConverter x:Key="Show" />
 
     <DataTemplate x:Key="UpdateStatusView">
-        <DockPanel MaxWidth="400" Margin="12,0,4,0" Visibility="{Binding Maintenance.HasUpdateStatus, Converter={StaticResource Show}}">
-            <Button x:Name="RollBackButton" DockPanel.Dock="Right" Content="Go back" Command="{Binding Maintenance.RollBack}" Margin="8,0,0,0"
-                    AutomationProperties.Name="Go back to the previous version" AutomationProperties.HelpText="{Binding Maintenance.UpdateStatus}"
+        <DockPanel MaxWidth="480" Margin="12,0,4,0" Visibility="{Binding Maintenance.HasUpdateStatus, Converter={StaticResource Show}}">
+            <Button x:Name="RollBackButton" DockPanel.Dock="Right" Content="Restore previous version" Command="{Binding Maintenance.RollBack}" Margin="8,0,0,0"
+                    AutomationProperties.Name="Restore previous version" AutomationProperties.HelpText="{Binding Maintenance.UpdateStatus}"
                     Visibility="{Binding Maintenance.CanRollBack, Converter={StaticResource Show}}" />
             <TextBlock Text="{Binding Maintenance.UpdateStatus}" Style="{DynamicResource MutedText}" VerticalAlignment="Center" MaxHeight="58"
                        TextTrimming="CharacterEllipsis" ToolTip="{Binding Maintenance.UpdateStatus}" AutomationProperties.LiveSetting="Polite" />
@@ -128,15 +128,22 @@
                     </StackPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4">
                         <StackPanel>
-                            <TextBlock TextWrapping="Wrap" Text="Control PulseCast from your phone's browser. Your phone must be on the same Wi-Fi as this PC." />
+                            <TextBlock TextWrapping="Wrap" Text="Control PulseCast from your phone's browser. Your phone must be on the same Wi-Fi as this PC. Connect it before you start streaming or recording." />
                             <StackPanel Margin="0,12,0,0" Visibility="{Binding Remote.IsOn, Converter={StaticResource Show}}">
-                                <TextBlock Text="Open this address on your phone" Style="{DynamicResource FieldLabel}" />
+                                <DockPanel Margin="0,0,0,8">
+                                    <Image x:Name="RemoteQrImage" DockPanel.Dock="Left" Source="{Binding Remote.Qr}" Width="150" Height="150" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                           AutomationProperties.Name="QR code to open remote control on your phone" Visibility="{Binding Remote.HasQr, Converter={StaticResource Show}}" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Scan this with your phone's camera." TextWrapping="Wrap" Margin="0,0,0,8" Visibility="{Binding Remote.HasQr, Converter={StaticResource Show}}" />
+                                        <TextBlock Text="Pairing code" Style="{DynamicResource FieldLabel}" />
+                                        <TextBlock x:Name="CodeText" Text="{Binding Remote.Code}" FontSize="28" FontWeight="Bold" FontFamily="Consolas" Foreground="{DynamicResource AccentBrush}" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock Text="Or open this address on your phone" Style="{DynamicResource FieldLabel}" />
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Content="Copy" Command="{Binding Remote.CopyAddress}" Margin="8,0,0,0" AutomationProperties.Name="Copy remote address" />
                                     <TextBox x:Name="AddressBox" Text="{Binding Remote.Address, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Remote address" />
                                 </DockPanel>
-                                <TextBlock Text="Pairing code" Style="{DynamicResource FieldLabel}" Margin="0,10,0,0" />
-                                <TextBlock x:Name="CodeText" Text="{Binding Remote.Code}" FontSize="28" FontWeight="Bold" FontFamily="Consolas" Foreground="{DynamicResource AccentBrush}" />
                                 <TextBlock Text="{Binding Remote.MaskNote}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"
                                            Visibility="{Binding Remote.CanReveal, Converter={StaticResource Show}}" />
                                 <Button x:Name="RevealButton" Content="{Binding Remote.RevealLabel}" Command="{Binding Remote.ToggleReveal}" HorizontalAlignment="Left" Margin="0,6,0,4"

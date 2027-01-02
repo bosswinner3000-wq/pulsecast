@@ -23,12 +23,28 @@ public sealed class MaintenanceViewModel : ObservableObject
             _reportsMessage = openReports() ? string.Empty : "Could not open the reports folder.";
             Raise(nameof(ReportsMessage));
         });
-        RollBack = new RelayCommand(() =>
-        {
-            if (_updater?.RequestRollback(_busy()) == true) CloseRequested?.Invoke();
-            Refresh();
-        }, () => CanRollBack);
+        RollBack = new RelayCommand(() => Confirmation?.Ask(new ConfirmationRequest(
+            "Restore the previous version?",
+            UpdateStatus + " PulseCast will close and restart. Settings and layouts changed since the update will be lost.",
+            "Keep this version",
+            "Restore and restart",
+            () =>
+            {
+                if (_updater?.RequestRollback(_busy()) == true)
+                {
+                    _rollingBack = true;
+                    CloseRequested?.Invoke();
+                }
+
+                Refresh();
+            })), () => CanRollBack);
     }
+
+    private bool _rollingBack;
+    internal IConfirmation? Confirmation { get; set; }
+
+    /// <summary>Rollback, a crash, and Windows shutdown close without a question.</summary>
+    internal bool ClosesWithoutAsking => _rollingBack || _skipUpdate;
 
     public RelayCommand OpenReports { get; }
     public RelayCommand RollBack { get; }

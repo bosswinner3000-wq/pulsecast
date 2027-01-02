@@ -26,7 +26,7 @@ internal interface ISessionCommandView
 /// Hotkey and remote commands for one session, independent of any UI toolkit.
 /// Remote calls reach it through an <see cref="IUiThreadDispatcher"/>.
 /// </summary>
-internal sealed class SessionCommandController
+internal sealed partial class SessionCommandController
 {
     private const string LayoutLookPrefix = CameraLayoutController.LayoutLookPrefix;
 
@@ -62,7 +62,8 @@ internal sealed class SessionCommandController
             PhoneMicrophoneInUse = () => service.PhoneCamera.IsRunning,
             NextLayout = () => NextLayoutHandler,
             ChooseLayout = kind => LayoutHandler?.Invoke(kind) == true,
-            UpNext = () => UpNextName?.Invoke()
+            UpNext = () => UpNextName?.Invoke(),
+            Describe = DescribeForRemote
         };
     }
 
@@ -141,6 +142,7 @@ internal sealed class SessionCommandController
         }
 
         _view.SyncReplayAndVirtualCamera();
+        _replayError = null;
         ReplaySaveInFlight = true;
         _view.RefreshSaveReplayState();
         _view.ShowStatusText("Saving replay…");
@@ -152,6 +154,7 @@ internal sealed class SessionCommandController
                 return (ok, savedPath, saveError);
             }).ConfigureAwait(true);
 
+            _replayError = result.saveError;
             if (_view.IsClosed)
             {
                 return result.ok;
@@ -181,19 +184,21 @@ internal sealed class SessionCommandController
         }
     }
 
-    public void Take()
+    public void Take() => TryTake();
+
+    private bool TryTake()
     {
         if (!_view.StudioModeOn)
         {
             _view.ShowStatusText("Studio mode is off — turn it on in Advanced before Take.");
-            return;
+            return false;
         }
 
         if (CanTake?.Invoke() == false || !_service.Studio.Take(out var applied))
         {
             _view.ShowStatusText("Nothing is staged in Studio Preview to take.");
             _view.RefreshStudio();
-            return;
+            return false;
         }
 
         if (!string.IsNullOrWhiteSpace(applied) && applied.StartsWith(LayoutLookPrefix, StringComparison.Ordinal))
@@ -209,6 +214,7 @@ internal sealed class SessionCommandController
 
         _view.RefreshLayoutAndStudio();
         _view.ShowActivity("Took studio preview to program.");
+        return true;
     }
 
     private void ShowReplayResult(string message)
@@ -249,6 +255,11 @@ internal sealed class SessionCommandController
             if (HideHandler is not null) HideHandler();
             else _view.ShowActivity(_session.TurnPrivacyOff());
         }
+        else
+        {
+            // A restore still waiting to lift the cover must give up.
+            _session.KeepCovered();
+        }
     }
 
     // Remote outcomes use fixed wording so paths and destination details stay on the PC.
@@ -257,6 +268,7 @@ internal sealed class SessionCommandController
         "go-live" => GoLiveFromRemoteAsync(),
         "stop" => StopFromRemoteAsync(),
         "save-replay" => SaveReplayFromRemoteAsync(),
+        "take" => Task.FromResult(TakeFromRemote()),
         _ => null
     };
 
@@ -306,8 +318,6 @@ internal sealed class SessionCommandController
             return null;
         }
 
-        return _service.Replay.IsEnabled
-            ? "Could not save the replay. Check the PC for details."
-            : "Replay is off. Turn it on in Advanced on the PC.";
+        return ReplayFailure();
     }
 }

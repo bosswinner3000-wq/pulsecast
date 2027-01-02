@@ -104,6 +104,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             status => ApplyStatus(_session.DescribeStatus(status, StreamKey)), ApplyHealth, RefreshLanes);
         ConnectAdvanced(loaded.Preferences);
         ConnectParity();
+        ConnectSafety();
         _service.PreviewEnded += OnPreviewEnded;
         RefreshReadiness();
         RefreshLanes();
@@ -196,6 +197,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         {
             if (value == _settings.StreamKey) return;
             _settings.StreamKey = value;
+            KeyNote.Cancel();
             var notice = _preferences.KeyEdited(StreamKeySlot.Primary, _rememberKey, value);
             Edited();
             ShowNotice(notice);
@@ -261,7 +263,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public AudioEndpointChoice Microphone
     {
         get => Microphones.FirstOrDefault(m => m.Id == _settings.MicrophoneId) ?? Microphones[0];
-        set { if (value is not null) { _settings.MicrophoneId = value.Id; Raise(); } }
+        set { if (value is not null) ChooseMicrophone(value); }
     }
 
     public AudioEndpointChoice Loopback
@@ -289,7 +291,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             // Going live with a second output turns the canvas on even when its preview is off.
             if (!HasAlso) _service.Vertical.Enabled = false;
             Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(NeedsAlsoDetails), nameof(AlsoNote),
-                nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary));
+                nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary), nameof(GoLiveLabel));
             ShowNotice(notice);
             RefreshLanes();
         }
@@ -308,6 +310,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         {
             if (value == _settings.AlsoStreamKey) return;
             _settings.AlsoStreamKey = value;
+            AlsoKeyNote.Cancel();
             var notice = _preferences.KeyEdited(StreamKeySlot.Also, _rememberAlsoKey, value);
             Edited();
             ShowNotice(notice);
@@ -321,6 +324,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     }
 
     private bool IsRecordOnly => OutputDestination.IsRecordOnly(Destination);
+    private bool RecordsOnly => VerticalRecording.RecordsOnly(Destination, AlsoSendTo);
     public bool IsStreaming => !IsRecordOnly;
     public bool IsServerUrlVisible => IsStreaming && (IsAdvancedOpen || OutputSettingsRules.NeedsServerUrl(Destination));
     public string KeyLabel => OutputSettingsRules.IsWhip(Destination) ? "WHIP token (optional)" : "Stream key";
@@ -356,8 +360,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public bool IsEditing => _editing;
     public bool IsRunning => !_editing;
     public string GoLiveLabel => IsRunning
-        ? (IsRecordOnly ? "Stop recording" : "Stop streaming")
-        : (IsRecordOnly ? "Start recording" : "Go live");
+        ? (RecordsOnly ? "Stop recording" : "Stop streaming")
+        : (RecordsOnly ? "Start recording" : "Go live");
 
     public string Badge => _badge;
     public bool HasBadge => _badge.Length > 0;
@@ -379,9 +383,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
     {
         var (microphones, loopbacks) = await Task.Run(AudioEndpointChoices.List);
         if (_closed) return;
-        Microphones = microphones;
+        ListMicrophones(microphones);
         Loopbacks = loopbacks;
-        RaiseAll(nameof(Microphones), nameof(Loopbacks), nameof(Microphone), nameof(Loopback));
+        RaiseAll(nameof(Loopbacks), nameof(Loopback));
 
         var encoders = await OutputSettingsRules.DiscoverEncodersAsync(_service.FfmpegPath, _service.EncoderProbe);
         if (_closed || encoders is not { Count: > 0 } || IsRunning) return;
@@ -441,6 +445,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         if (_session.Generation != generation)
         {
             _settings.RememberSrtEncryption();
+            _startedAt = Clock();
             SetHidden(false);
         }
 
@@ -576,6 +581,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     {
         var also = slot == StreamKeySlot.Also;
         if (value == (also ? _rememberAlsoKey : _rememberKey)) return;
+        if (!value && AskBeforeDeletingKey(slot)) return;
         var ok = _preferences.TryChangeReuse(slot, also ? _rememberKey : value, also ? value : _rememberAlsoKey,
             also ? AlsoStreamKey : StreamKey, out var notice);
         if (ok)
@@ -673,7 +679,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _statusCore = view.StatusText;
         _badge = view.Status switch
         {
-            StreamStatus.Running => IsRecordOnly ? "REC" : "LIVE",
+            StreamStatus.Running => RecordsOnly ? "REC" : "LIVE",
             StreamStatus.Starting or StreamStatus.Reconnecting => view.BadgeText,
             _ => string.Empty
         };
@@ -704,24 +710,28 @@ public sealed partial class ShellViewModel : IStreamSessionView
         var text = Plain(_statusCore);
         if (_health.Text.Length > 0) text = PlainMessages.Health(_health.Text);
         else text = WithLanes(text);
-        if (_notice is not null) text = $"{PlainMessages.Notice(_notice)} {text}";
+        if (_notice is not null) text = WithNotice(PlainMessages.Notice(_notice), text);
         Status = DiagnosticRedactor.Redact(text, StreamKey, AlsoStreamKey);
         RefreshRecordingSummary();
+        NoteErrorDetail();
         RefreshSrtEncryption();
+        RefreshNotes();
+        if (_hidden) RefreshSafety();
     }
 
     private string Plain(string text)
     {
-        var where = Destination is OutputDestination.Twitch or OutputDestination.YouTube ? Destination : "your server";
+        var live = IsRecordOnly ? AlsoSendTo : Destination;
+        var where = live is OutputDestination.Twitch or OutputDestination.YouTube ? live : "your server";
         if (text == "Ready")
         {
-            return IsRecordOnly ? "Ready to record to this PC." : $"Ready to go live on {where}.";
+            return RecordsOnly ? "Ready to record to this PC." : $"Ready to go live on {where}.";
         }
 
         if (text.StartsWith("Running", StringComparison.Ordinal))
         {
             if (_hidden) return "Everything is hidden.";
-            return IsRecordOnly ? "Recording to this PC." : $"You are live on {where}.";
+            return RecordsOnly ? "Recording to this PC." : $"You are live on {where}.";
         }
 
         if (_service.Status == StreamStatus.Failed && !text.StartsWith("Failed", StringComparison.Ordinal)
@@ -739,7 +749,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             "Also send to: Stream Key is required." => "Enter the second stream key in Settings under Advanced.",
             "Failed" => "Something went wrong. Try again.",
             _ when text.StartsWith("Failed: ", StringComparison.Ordinal) => "Could not continue: " + PlainMessages.Describe(text[8..]),
-            "Stopped" => IsRecordOnly ? "Recording ended." : "Stream ended.",
+            "Stopped" => RecordsOnly ? "Recording ended." : "Stream ended.",
             // Match the text only: probing capture support on every status update can stall the UI.
             _ when text.StartsWith("WGC unsupported", StringComparison.Ordinal) => "Screen capture is not available on this PC.",
             _ => PlainMessages.Describe(text)
@@ -755,7 +765,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             // Launch details stay out of the status line; key and save problems do not.
             var cut = value.IndexOf("Launch args:", StringComparison.Ordinal);
             if (cut >= 0) NoteEncoder();
-            var notice = (cut >= 0 ? value[..cut] : value).Trim();
+            var notice = TakeSoundNotice((cut >= 0 ? value[..cut] : value).Trim());
             if (notice.Length > 0 && !notice.StartsWith("Launch requested", StringComparison.Ordinal) && notice != "Start failed.")
             {
                 ShowNotice(cut >= 0 ? Join(_notice, notice) : notice);

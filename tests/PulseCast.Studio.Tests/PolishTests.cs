@@ -95,7 +95,7 @@ public class PolishTests
         Assert.Equal(PlainMessages.ReconnectFailed,
             PlainMessages.Describe(FfmpegExitMessage.Describe(FfmpegExitMessage.Wsaeconnreset) + " Republish failed: x"));
         Assert.Equal(PlainMessages.RepairNeeded, PlainMessages.Describe(FfmpegLocator.DescribeMissing(System.IO.Path.GetTempPath())));
-        Assert.Equal("Display went away", PlainMessages.Describe("InvalidOperationException: Display went away"));
+        Assert.Equal(PlainMessages.Unexpected, PlainMessages.Describe("InvalidOperationException: Display went away"));
         Assert.Equal("Twitch (Vertical): Failed — " + PlainMessages.CaptureLost,
             PlainMessages.Lane("Twitch (Vertical): Failed — Capture source closed or audio device lost."));
         Assert.Equal(PlainMessages.QualityLowered, PlainMessages.Health(StepDownResult.AppliedFooter));

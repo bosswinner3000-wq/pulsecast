@@ -14,6 +14,17 @@ public static class LocalRecordingPaths
     public static string? PathToPersist(string? path)
         => string.IsNullOrWhiteSpace(path) ? null : path.Trim();
 
+    public const string FolderUnavailableMessage =
+        "PulseCast can't use your recording folder. Check that the drive is connected and has free space, or choose another folder.";
+
+    /// <summary>True when a folder or file name after the drive or share has a character Windows refuses.</summary>
+    internal static bool HasInvalidName(string path)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var rest = path[(Path.GetPathRoot(path)?.Length ?? 0)..];
+        return rest.Split(['\\', '/']).Any(name => name.IndexOfAny(invalid) >= 0);
+    }
+
     /// <summary>
     /// Create the parent of the recording file before FFmpeg starts. A fresh machine
     /// does not have Videos\PulseCast, and FFmpeg will not create it.
@@ -27,7 +38,15 @@ public static class LocalRecordingPaths
             return;
         }
 
-        Directory.CreateDirectory(directory);
+        try
+        {
+            Directory.CreateDirectory(directory);
+        }
+        catch (IOException ex)
+        {
+            // Still an IOException, with the original kept for diagnostics.
+            throw new IOException(FolderUnavailableMessage, ex);
+        }
     }
 
     /// <summary>

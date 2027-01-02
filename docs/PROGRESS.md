@@ -44,8 +44,26 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 - Recordings never replace an earlier file. The default name gets the date and time (`recording-20270102-030405.mp4`). A custom name is used while free and gets the date and time after that. Each reconnect writes a new file. The saved setting is unchanged, and the main window shows the file in use.
 - "Save a copy" works when the recording path has an apostrophe.
 - RTMP stream keys keep a `?query` suffix. Diagnostics mask both parts.
-- Settings remember that an SRT server used a passphrase, without the passphrase. After a restart, Go live waits until the address with its passphrase is entered again or the user clicks "Send without encryption".
+- Settings remember that an SRT server used a passphrase, without the passphrase. After a restart, Go live waits until the passphrase is entered again or the user clicks "Stop requiring encryption".
 - Automated tests only. Real UI, Dell, and live servers: **NOT RUN**.
+
+## Safer hiding, stopping, and removal
+
+- While live the hide button reads "Hide and end stream" ("Hide and end recording" when recording) and sits apart from the other buttons. Hiding is still instant and still ends the stream. Once everything has stopped, "Show preview again" on the PC (approved by Colin on Jan 2, 2027) starts a fresh local preview. It starts no stream, restores no earlier frames or replay, and has no remote command. Its note appears on hover and keyboard focus.
+- Closing the window during a session asks first, with "Keep streaming" as the default. Rollback, a crash, and Windows shutdown skip the question. The window's Stop button ignores clicks for 1.5 seconds after a start and stays reachable when the right panel is collapsed. Shortcuts and Remote stop at once.
+- "Restore previous version" asks before rolling back. Removing a source clears the selection and offers Undo until the layout, camera choice, other sources, or hiding changes.
+- SRT destinations have a masked Passphrase box that is never saved. "Stop requiring encryption" offers Undo for each remembered server, and the main panel links to the second destination's passphrase.
+
+Automated tests with simulated capture cover these. Real UI and Dell checks: **NOT RUN**.
+
+## UX review fixes
+
+- Recording to this PC with a live second destination is shown as live on the PC and on Remote. Changing the second destination cancels an open Remote confirmation.
+- Invalid characters in a recording path are rejected, and a recording folder that can't be created gets a plain message.
+- A Remote hide cancels a "Show preview again" that is still waiting.
+- PulseCast remembers which microphones the mute shortcut muted, so after a restart one muted by hand stays muted.
+- Both destinations share one list of SRT servers that need encryption, and Undo covers that list. The main panel offers "Stop requiring encryption (second destination)" and its Undo beside "Enter second passphrase".
+- Saving a stream key writes the encryption requirement of the server saved with it.
 
 ## Frame processing (PR #30)
 
@@ -77,13 +95,21 @@ When a reconnect or encoder fallback replaces the capture bridge, the newest scr
 
 With two outputs, each streaming encoder now has a stall watchdog. If one stops taking video or sound for 15 seconds, it is ended and handled as a dropped connection, which frees the other output. The other output pauses until then. If one output holds up video and the other holds up sound, sound is let past the output holding it for up to 3 seconds to see which one recovers. Only the stuck output is ended and the other gets a fresh 15 seconds. Replacing or closing pipes no longer leaves connection attempts running on the thread pool, which had built up over reconnects and could hold up the healthy output. Single output and a main output that only records are not watched, and the vertical recorder takes part in the same check, though a stuck recorder is still ended without reconnecting. When a watched output also saves a copy, that copy is written as fragmented MP4 so it stays playable after the encoder is ended. The last few seconds can be missing. Asking FFmpeg to quit did not work while it was stalled, and an `rw_timeout` on the network output sometimes fired after the watchdog. The tradeoff is that every such copy is fragmented, even when the stream ends cleanly. File Explorer then leaves its Length column blank, and whether video editors accept these files is NEEDS CONFIRMATION. Single-output copies keep `+faststart`. The second output reconnects onto new pipes (#79). Regression tests failed before the fix and **PASS** after it, including with the bundled FFmpeg. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
+## Clearer remote and phone pages
+
+The remote page asks before starting or ending a session, shows only the button that fits, and labels hiding "Hide and end stream" while live. Hiding stays instant. Sound status reads "Mic muted" or "Mic on". The page reports a stopped or reconnecting output, local recording, plain overload warnings, and the result of each command. It hides actions that are off and disables commands other than hiding while the PC is unreachable. Pairing offers a QR code, masked while live, and a code form behind the same lockout. The phone page shows when the PC has muted its mic or keeps rejecting its sound. Regression tests failed before the fix and **PASS** after it. Real phones: **NOT RUN**.
+
 ## Thread pool stalls
 
 The WASAPI capture loops and the FFmpeg stdout and stderr reads block for a whole session, so each now runs on its own thread (`DedicatedThread`). On the thread pool they could hold every worker on a machine with few CPUs, which stalled start and stop for several seconds. The RTMP tests no longer raise the minimum thread count. Regression tests failed before the fix and **PASS** after it. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## Preview before going live
 
-Choosing a screen or window starts capture for the preview only. `StreamService.StartPreviewAsync` runs the screen and every bound camera, including phone cameras, through the same compositor with no FFmpeg, pipes, sound, or replay. `Status`, the lanes, `IsBusy`, and `BlocksUpdate` stay idle. Go live continues the same session with the cameras still open, adds sound, and keeps the preview moving until FFmpeg connects. Hiding everything in preview releases the devices and stays hidden until the next Go live. The preview returns after a stream ends, and closing the app releases the devices. Hosts opt in with `StreamSessionController.CheckReadiness(config, source)`; both the WinForms and WPF windows use it. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
+Choosing a screen or window starts capture for the preview only. `StreamService.StartPreviewAsync` runs the screen and every bound camera, including phone cameras, through the same compositor with no FFmpeg, pipes, sound, or replay. `Status`, the lanes, `IsBusy`, and `BlocksUpdate` stay idle. Go live continues the same session with the cameras still open, adds sound, and keeps the preview moving until FFmpeg connects. Hiding everything in preview releases the devices and stays hidden until the next Go live or "Show preview again". The preview returns after a stream ends, and closing the app releases the devices. Hosts opt in with `StreamSessionController.CheckReadiness(config, source)`; both the WinForms and WPF windows use it. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
+## Saved sound choices, Settings errors, and kept keys
+
+The microphone choice and each channel's volume and mute are saved in `pulsecast.json` and restored at launch. The microphone picker is in the Sound panel, which says that levels appear once a session starts and keeps missing-device notices until they are dismissed or the session ends. Settings shows errors beside the fields, stays open while the bitrate is invalid, and explains why fields are locked during a session. A lasting note under each key box says that a key for another server is kept, and deleting a key saved for another destination asks first. Keys are still cleared as soon as the server changes. Real UI and hardware checks: **NOT RUN**.
 
 ## Engine separation
 
@@ -92,6 +118,14 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 ## Camera and screen privacy
 
 Picking a phone, capture card, or virtual camera no longer turns a webcam back on or swaps a chosen one. That device fills the camera slot, or gets its own layer when a chosen webcam holds the slot or a layer of its kind exists. Elgato Facecam counts as a webcam. A camera chosen this session is waited for when unplugged, and changing camera quality keeps a hidden camera hidden. A fresh picker preselects only a webcam. In the Camera layout neither output shows the screen, so a hidden or resized camera reveals black. The vertical output shows the camera, or another connected device when the camera is off, filling the frame (approved Jan 2, 2027). Leaving that layout restores the user's vertical arrangement, and studio mode changes it only on Show this now. Dell hardware check: **NOT RUN**.
+
+## Recovery, accessibility, and small windows
+
+- A failed camera is marked "No video" in the source list and offers "Try again". Retry looks for devices again, is unavailable while everything is hidden, and keeps waiting for an unplugged chosen camera.
+- Pipe failures and unknown exceptions show plain wording. The redacted detail appears under Settings > Advanced and is kept in memory only.
+- Every live region in the window announces text changes, and highlighted dropdown items have an accent border.
+- The summary leads with the recording file name, gives the second destination its own line, and offers "Change folder" and "Open folder". Opened Add and Adjust sections scroll into view, the sound panel height is capped, and on very short screens the window fits the work area and scrolls above a fixed status bar.
+- Covered by automated tests only. Narrator, real displays, and real cameras are NOT RUN.
 
 ## Saved layouts and sources
 
@@ -242,7 +276,7 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 
 ## Hide everything ends the stream
 
-Choosing Hide everything (still labeled "Privacy off" in the WinForms window; Remote now says "Hide everything") hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
+Choosing Hide everything (still labeled "Privacy off" in the WinForms window; Remote now says "Hide everything") hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live or "Show preview again" on the PC. The controller refuses a new start until any stop in progress has finished on the UI thread.
 
 **Default decision:** ending the stream was chosen as the default on Jan 1, 2027, when Colin skipped the question. Colin can change it. Setting `StreamSessionController.EndStreamOnPrivacyOff` to `false` restores the earlier behavior, where the stream keeps running while hidden.
 

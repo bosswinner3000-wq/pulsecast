@@ -21,7 +21,7 @@ public sealed partial class ShellViewModel
     private void DropSrtEncryption(bool also)
     {
         if (IsRunning || !(also ? AlsoNeedsSrtPassphrase : NeedsSrtPassphrase)) return;
-        _settings.StopRequiringSrtEncryption(also);
+        _settings.DropSrtEncryptionWithUndo(also);
         Edited(also ? nameof(AlsoNeedsSrtPassphrase) : nameof(NeedsSrtPassphrase));
         SaveSettings();
     }
@@ -41,11 +41,17 @@ public sealed partial class ShellViewModel
         // The choice is hidden when the other output encrypts to the same server.
         var main = SrtEncryption.Blocks(config.Destination, config.ServerUrl, config.SrtEncryptionRequired)
                    && !SrtEncryption.EncryptedElsewhere(config.ServerUrl, config.AlsoSendTo, config.AlsoServerUrl);
-        var also = SrtEncryption.Blocks(config.AlsoSendTo, config.AlsoServerUrl, config.AlsoSrtEncryptionRequired)
+        var alsoBlocked = SrtEncryption.Blocks(config.AlsoSendTo, config.AlsoServerUrl, config.AlsoSrtEncryptionRequired);
+        var also = alsoBlocked
                    && !SrtEncryption.EncryptedElsewhere(config.AlsoServerUrl, config.Destination, config.ServerUrl);
-        if (main == NeedsSrtPassphrase && also == AlsoNeedsSrtPassphrase) return;
-        NeedsSrtPassphrase = main;
-        AlsoNeedsSrtPassphrase = also;
-        RaiseAll(nameof(NeedsSrtPassphrase), nameof(AlsoNeedsSrtPassphrase));
+        if (main != NeedsSrtPassphrase || also != AlsoNeedsSrtPassphrase || alsoBlocked != ShowsAlsoPassphraseLink)
+        {
+            NeedsSrtPassphrase = main;
+            AlsoNeedsSrtPassphrase = also;
+            ShowsAlsoPassphraseLink = alsoBlocked;
+            RaiseAll(nameof(NeedsSrtPassphrase), nameof(AlsoNeedsSrtPassphrase), nameof(ShowsAlsoPassphraseLink));
+        }
+
+        RefreshSrtFields();
     }
 }

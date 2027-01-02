@@ -6,9 +6,9 @@ namespace PulseCast.Studio.ViewModels;
 
 /// <summary>
 /// Plain wording for engine messages shown in the window. The engine keeps its own wording
-/// for logs and reports. Unknown text passes through unchanged.
+/// for logs and reports. Unknown validation text passes through unchanged; unknown exceptions do not.
 /// </summary>
-internal static class PlainMessages
+internal static partial class PlainMessages
 {
     internal const string RepairNeeded = "PulseCast is missing some files it needs for video. Reinstall PulseCast to fix this.";
     internal const string VideoFailed = "PulseCast couldn't start its video engine. Restart PulseCast, or reinstall it if this keeps happening.";
@@ -27,15 +27,15 @@ internal static class PlainMessages
 
     public static string Describe(string text)
     {
-        if (text == AlsoPrefix + SrtEncryption.RequiredMessage)
-        {
-            return "Second destination: This server used encryption before. In Settings under Advanced, paste the full server address again, including its ?passphrase= part, or choose Send without encryption.";
-        }
-
         if (text.StartsWith(AlsoPrefix, StringComparison.Ordinal))
         {
             var inner = text[AlsoPrefix.Length..];
-            var plain = Known(inner);
+            var plain = inner switch
+            {
+                SrtEncryption.RequiredMessage => "This server used encryption before. Enter its passphrase in Settings under Advanced, or choose Stop requiring encryption.",
+                SrtEncryption.SharedMessage => "Your main destination uses encryption on this same server. Enter its passphrase in Settings under Advanced, or use a different server.",
+                _ => Known(inner)
+            };
             return plain is null ? text : "Second destination: " + plain;
         }
 
@@ -89,7 +89,11 @@ internal static class PlainMessages
     {
         switch (text)
         {
-            case SrtEncryption.RequiredMessage or SrtEncryption.SharedMessage or SrtEncryption.SpellingMessage:
+            case SrtEncryption.RequiredMessage:
+                return ShellViewModel.SrtRequiredText;
+            case SrtEncryption.SharedMessage:
+                return ShellViewModel.SrtSharedText;
+            case SrtEncryption.SpellingMessage:
                 return text;
             case "Stream Key must not include leading or trailing whitespace.":
                 return "Remove the spaces at the start or end of your stream key.";
@@ -125,6 +129,8 @@ internal static class PlainMessages
                 return "Something went wrong.";
         }
 
+        if (text.StartsWith("SRT passphrase must be between ", StringComparison.Ordinal))
+            return $"The passphrase must be {StreamConfigValidator.MinSrtPassphraseLength} to {StreamConfigValidator.MaxSrtPassphraseLength} characters long.";
         if (text.StartsWith("WHIP http://", StringComparison.Ordinal))
             return "Use a secure WHIP address that starts with https.";
         if (text.StartsWith("WHIP token cannot be sent over", StringComparison.Ordinal))
@@ -168,7 +174,9 @@ internal static class PlainMessages
 
         if (text.StartsWith(ExitPrefix, StringComparison.Ordinal))
         {
-            var code = text[ExitPrefix.Length..].TrimEnd('.');
+            var code = text[ExitPrefix.Length..];
+            var end = code.IndexOf(". ", StringComparison.Ordinal);
+            code = (end >= 0 ? code[..end] : code).TrimEnd('.');
             return $"The video stopped unexpectedly. Check your settings and internet connection, then try again. (Error {code})";
         }
 
@@ -188,9 +196,9 @@ internal static class PlainMessages
             var detail = text[match.Length..];
             var inner = detail.IndexOf(" -> ", StringComparison.Ordinal);
             if (inner >= 0) detail = detail[..inner];
-            return detail.Length == 0 ? "Something went wrong." : Known(detail) ?? detail;
+            return detail.Length == 0 ? "Something went wrong." : Known(detail) ?? Unknown(match.Value[..^2], detail);
         }
 
-        return null;
+        return Failure(text);
     }
 }

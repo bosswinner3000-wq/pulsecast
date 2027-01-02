@@ -119,7 +119,7 @@ public sealed partial class StreamService : IAsyncDisposable
         Vertical.FollowLayouts(Layouts);
         Replay.StreamEncoder = () => LastEncoderSelection?.FfmpegId;
         Studio.Fade = Layers.Fade;
-        var phoneFeed = new PulseCast.App.Capture.Phone.PhoneCameraFeed();
+        var phoneFeed = new PulseCast.App.Capture.Phone.PhoneCameraFeed { IsMicrophoneMuted = () => Mixer.Phone.IsMuted };
         PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(phoneFeed, Cameras);
         CameraFrames = new CameraLayerCapturePump(
             Layers, Cameras, new PulseCast.App.Capture.Phone.PhoneCameraSourceFactory(_cameraFactory, phoneFeed));

@@ -32,6 +32,7 @@ public sealed partial class ShellViewModel
 
         SourcePanel = new SourcesViewModel(_service, controller, _host.Post);
         Sound = new MixerViewModel(_service.Mixer, () => _service.PhoneCamera.IsRunning);
+        ConnectSound(loaded.Preferences);
         Guide = new SetupGuideViewModel(this, FinishGuide);
         OpenSetupGuide = new RelayCommand(ShowGuide, () => _editing);
         _firstRun = !loaded.Preferences.FirstRunCompleted;
@@ -114,6 +115,7 @@ public sealed partial class ShellViewModel
 
     private void CloseSourcesAndSound()
     {
+        SaveSound();
         _savedLayouts?.Dispose();
         SourcePanel.Dispose();
     }

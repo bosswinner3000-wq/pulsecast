@@ -47,7 +47,13 @@ public sealed record RemoteSessionStatus(
     bool VirtualCameraEnabled = false,
     string? AlsoSendToPlain = null,
     string? UpNextPlain = null,
-    bool? PhoneMicrophoneMuted = null);
+    bool? PhoneMicrophoneMuted = null,
+    bool RecordOnly = false,
+    string? ServiceName = null,
+    IReadOnlyList<RemoteOutput>? Outputs = null);
+
+/// <summary>State of one output. Both values are fixed words.</summary>
+public sealed record RemoteOutput(string Name, string State);
 
 /// <summary>Default PC-side control surface backed by mixer, layouts, and session start/stop.</summary>
 public sealed class LocalControlSurface : ILocalControlSurface
@@ -125,16 +131,11 @@ public sealed class LocalControlSurface : ILocalControlSurface
 
     public void Stop() => _stop();
 
-    // Microphones the hotkey muted, and the change counts right after, so any manual change voids it.
-    private (bool Mic, bool Phone, int MicChanges, int PhoneChanges)? _hotkeyMuted;
-
     public void ToggleMute()
     {
         var (mic, phone) = (_mixer.Microphone, _mixer.Phone);
-        var remembered = _hotkeyMuted is { } m && m.MicChanges == mic.MuteChanges && m.PhoneChanges == phone.MuteChanges
-            ? _hotkeyMuted
-            : null;
-        _hotkeyMuted = null;
+        var remembered = _mixer.HotkeyMuted;
+        _mixer.HotkeyMuted = null;
 
         if (!PhoneInUse && remembered is null)
         {
@@ -158,7 +159,7 @@ public sealed class LocalControlSurface : ILocalControlSurface
             var (muteMic, mutePhone) = (!mic.IsMuted, !phone.IsMuted);
             phone.IsMuted = true;
             mic.IsMuted = true;
-            _hotkeyMuted = (muteMic, mutePhone, mic.MuteChanges, phone.MuteChanges);
+            _mixer.HotkeyMuted = (muteMic, mutePhone);
             _afterMuteChanged?.Invoke();
         }
     }
@@ -203,6 +204,9 @@ public sealed class LocalControlSurface : ILocalControlSurface
 
     public void SetPrivacyOff(bool privacyOff) => _setPrivacyOff?.Invoke(privacyOff);
 
+    /// <summary>Optional host additions to each snapshot.</summary>
+    public Func<RemoteSessionStatus, RemoteSessionStatus>? Describe { get; init; }
+
     public RemoteSessionStatus SnapshotStatus()
     {
         var status = _status();
@@ -216,7 +220,7 @@ public sealed class LocalControlSurface : ILocalControlSurface
             _ => "Not streaming"
         };
 
-        return new RemoteSessionStatus(
+        var snapshot = new RemoteSessionStatus(
             IsStreaming: streaming,
             StreamStatusPlain: streamPlain,
             LoadWarningPlain: _loadWarningPlain(),
@@ -232,5 +236,6 @@ public sealed class LocalControlSurface : ILocalControlSurface
             AlsoSendToPlain: _alsoSendToPlain?.Invoke(),
             UpNextPlain: UpNext?.Invoke(),
             PhoneMicrophoneMuted: PhoneInUse ? _mixer.Phone.IsMuted : null);
+        return Describe?.Invoke(snapshot) ?? snapshot;
     }
 }

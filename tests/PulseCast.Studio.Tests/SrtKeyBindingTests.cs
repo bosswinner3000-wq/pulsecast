@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows;
+using System.Windows.Automation;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
 using PulseCast.Studio.ViewModels;
@@ -94,5 +96,38 @@ public class SrtKeyBindingTests
         Assert.Equal((A, true), Stored(false));
         Rig.Wait(vm.ToggleSessionAsync());
         Directory.Delete(blocker);
+    });
+
+    [Fact]
+    public void MainPanelShortcut_MatchesTheOtherButtons_AndOffersUndo() => Run(rig =>
+    {
+        Save(A, B + Secret);
+        var vm = rig.Open();
+        vm.Input = ShellViewModel.TestInput;
+        vm.StreamKey = Rig.Key;
+        vm.AlsoStreamKey = Rig.Key;
+        Assert.Contains("Stop requiring encryption", vm.Status);
+        Assert.DoesNotContain("?passphrase=", vm.Status);
+        var w = new MainWindow(vm);
+        Layout(w);
+        Assert.StartsWith("Stop requiring encryption", AutomationProperties.GetName(w.SendAlsoWithoutEncryptionShortcut));
+        Assert.True(Bounds(w, w.DestinationPanel).Contains(Bounds(w, w.SendAlsoWithoutEncryptionShortcut)));
+        Assert.True(Bounds(w, w.DestinationPanel).Contains(Bounds(w, w.GoLiveButton)));
+
+        w.SendAlsoWithoutEncryptionShortcut.Command.Execute(null);
+        Layout(w);
+        Assert.True(vm.ShowsAlsoSrtUndoShortcut);
+        Assert.True(Bounds(w, w.UndoAlsoSrtDropShortcut).Height > 0);
+        w.UndoAlsoSrtDropShortcut.Command.Execute(null);
+        Layout(w);
+        Assert.True(vm.AlsoNeedsSrtPassphrase);
+        Assert.Equal(Visibility.Visible, w.SendAlsoWithoutEncryptionShortcut.Visibility);
+
+        // A server shared by both outputs gets one Undo on the main panel.
+        vm.ServerUrl = B;
+        vm.SendWithoutEncryption.Execute(null);
+        Assert.True(vm.CanUndoSrtDrop && vm.CanUndoAlsoSrtDrop);
+        Assert.False(vm.ShowsAlsoSrtUndoShortcut);
+        Close(vm, w);
     });
 }

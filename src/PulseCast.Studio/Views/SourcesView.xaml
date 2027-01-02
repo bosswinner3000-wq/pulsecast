@@ -27,10 +27,15 @@
             <Button Content="Forward" Style="{StaticResource SmallButton}" Command="{Binding Forward}" AutomationProperties.Name="Move source forward" />
             <Button Content="Backward" Style="{StaticResource SmallButton}" Command="{Binding Backward}" AutomationProperties.Name="Move source backward" />
             <Button x:Name="AddButton" Content="Add" Style="{StaticResource SmallButton}" Command="{Binding ToggleAdd}" AutomationProperties.Name="Add source" />
-            <Button Content="Remove" Style="{StaticResource SmallButton}" Command="{Binding Remove}" AutomationProperties.Name="Remove source" />
+            <Button Content="Remove" Style="{StaticResource SmallButton}" Command="{Binding Remove}" AutomationProperties.Name="Remove source" Click="OnRemoved" />
         </UniformGrid>
+        <DockPanel Margin="2,4" Visibility="{Binding CanUndoRemove, Converter={StaticResource Show}}">
+            <Button x:Name="UndoRemoveButton" DockPanel.Dock="Right" Content="Undo" Style="{StaticResource SmallButton}" Command="{Binding UndoRemove}"
+                    AutomationProperties.Name="Undo removing source" AutomationProperties.HelpText="{Binding RemovedText}" Click="OnAdded" />
+            <TextBlock Text="{Binding RemovedText}" Style="{StaticResource MutedText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
 
-        <ItemsControl ItemsSource="{Binding AddChoices}" Focusable="False" Margin="2,4,2,0"
+        <ItemsControl x:Name="AddSection" ItemsSource="{Binding AddChoices}" Focusable="False" Margin="2,4,2,0"
                       Visibility="{Binding IsAdding, Converter={StaticResource Show}}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -49,6 +54,8 @@
             </StackPanel>
             <TextBlock Text="{Binding LayerNote}" Style="{StaticResource MutedText}" Margin="0,4,0,0"
                        Visibility="{Binding HasLayerNote, Converter={StaticResource Show}}" />
+            <Button x:Name="RetryCameraButton" Content="Try again" Style="{StaticResource SmallButton}" Command="{Binding RetryCamera}" Click="OnRetried"
+                    Margin="4" AutomationProperties.Name="Try the camera again" Visibility="{Binding CanRetryCamera, Converter={StaticResource Show}}" />
             <Button x:Name="ChooseImageButton" Content="Choose another image" Style="{StaticResource SmallButton}" Command="{Binding ChooseImage}"
                     Margin="4" AutomationProperties.Name="Choose another image" Visibility="{Binding IsImage, Converter={StaticResource Show}}" />
         </StackPanel>
@@ -69,7 +76,7 @@
         <Button Content="Adjust" Style="{StaticResource SmallButton}" Command="{Binding ToggleAdjust}" Margin="4,8,4,4"
                 AutomationProperties.Name="Adjust size, position, and crop" Visibility="{Binding CanAdjust, Converter={StaticResource Show}}" />
         <StackPanel Visibility="{Binding CanAdjust, Converter={StaticResource Show}}">
-            <StackPanel Visibility="{Binding IsAdjusting, Converter={StaticResource Show}}">
+            <StackPanel x:Name="AdjustSection" Visibility="{Binding IsAdjusting, Converter={StaticResource Show}}">
                 <StackPanel Visibility="{Binding HasCameraModes, Converter={StaticResource Show}}" Margin="0,4,0,4">
                     <TextBlock Text="Camera quality" Style="{StaticResource FieldLabel}" />
                     <ComboBox ItemsSource="{Binding CameraModes}" SelectedItem="{Binding CameraMode}" Margin="4,2" AutomationProperties.Name="Camera quality" />

@@ -102,6 +102,7 @@ internal sealed partial class PreferencesSession
         preferences.HotkeySaveReplay = OrDefault(preferences.HotkeySaveReplay, hotkeys.SaveReplay);
         preferences.HotkeyTake = OrDefault(preferences.HotkeyTake, hotkeys.Take);
         preferences.TlsCaFilePath ??= string.Empty;
+        preferences.Sound = SoundPreferences.Normalize(preferences.Sound);
     }
 
     /// <summary>Restores keys whose reuse is on and clears keys whose reuse is off.</summary>

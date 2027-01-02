@@ -32,6 +32,14 @@ public partial class SourcesView : UserControl
     // The chosen entry disappears, so keep keyboard focus in the panel.
     private void OnAdded(object sender, RoutedEventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => AddButton.Focus());
+
+    // The button disappears once the camera works again.
+    private void OnRetried(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            ((UIElement?)LayerList.ItemContainerGenerator.ContainerFromItem(LayerList.SelectedItem) ?? LayerList).Focus());
+    // Remove turns itself off, so focus moves to Undo.
+    private void OnRemoved(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => UndoRemoveButton.Focus());
 }
 
 public partial class SoundTimingView : UserControl
@@ -52,8 +60,18 @@ public partial class MixerView : UserControl
         ViewStyles.Attach(this);
         InitializeComponent();
         _timer.Tick += (_, _) => (DataContext as MixerViewModel)?.Refresh();
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is MixerViewModel old) old.PropertyChanged -= OnMixerChanged;
+            if (e.NewValue is MixerViewModel now) now.PropertyChanged += OnMixerChanged;
+        };
         Loaded += (_, _) => _timer.Start();
         Unloaded += (_, _) => _timer.Stop();
+    }
+
+    private void OnMixerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MixerViewModel.Notice)) KeyNoteView.Announce(NoticeText);
     }
 
     private void OnMonitorDevicesOpened(object? sender, EventArgs e) => (DataContext as MixerViewModel)?.LoadMonitorDevices();

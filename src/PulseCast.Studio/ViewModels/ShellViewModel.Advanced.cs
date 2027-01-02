@@ -62,7 +62,8 @@ public sealed partial class ShellViewModel : ISessionCommandView
             LayoutHandler = StageFromRemote,
             UpNextName = () => _isStudioModeOn ? UpNext.Staged?.DisplayName : null,
             // Live frames also fill the studio slot; only a staged layout changes what viewers see.
-            CanTake = () => UpNext.HasNext
+            CanTake = () => UpNext.HasNext,
+            Destination = () => _settings.Destination
         };
         _layoutChoices = CameraLayout;
         var config = StreamConfig.FromPreferences(loaded);
@@ -84,7 +85,8 @@ public sealed partial class ShellViewModel : ISessionCommandView
         OpenLicenses = new RelayCommand(() => SetOverlay(remote: false, licenses: true), () => Licenses.IsAvailable);
         CloseOverlay = new RelayCommand(() =>
         {
-            if (IsOverlayOpen) SetOverlay(false, false);
+            if (Confirmation.IsOpen) CancelConfirmation();
+            else if (IsOverlayOpen) SetOverlay(false, false);
             else CloseSettings.Execute(null);
         });
         UpNext.Changed += ShowThisNow.RaiseCanExecuteChanged;
@@ -127,7 +129,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
         config.StudioModeEnabled = _isStudioModeOn;
         config.StudioTransition = UpNext.Chosen;
         Advanced.ApplyTo(config);
-        return config;
+        return WithSound(config);
     }
 
     /// <summary>Applies a layout, or puts it up next in studio mode. For any layout picker.</summary>

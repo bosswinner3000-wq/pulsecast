@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Windows;
-using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -46,9 +45,7 @@ public partial class MainWindow : Window
 
     private void Connect(ShellViewModel viewModel)
     {
-        var workArea = SystemParameters.WorkArea;
-        Width = Math.Max(MinWidth, Math.Min(Width, workArea.Width));
-        Height = Math.Max(MinHeight, Math.Min(Height, workArea.Height));
+        FitToWorkArea(SystemParameters.WorkArea.Size);
 
         ViewModel = viewModel;
         KeyBox.Password = viewModel.StreamKey;
@@ -64,6 +61,8 @@ public partial class MainWindow : Window
         AddHandler(LostFocusEvent, new RoutedEventHandler(OnAddressLeft), true);
         AddHandler(LostKeyboardFocusEvent, new RoutedEventHandler(OnAddressLeft), true);
         ConnectAdvanced(viewModel);
+        ConnectLayout(viewModel);
+        ConnectSafety(viewModel, realApp: _discoverDevices);
         Loaded += OnLoaded;
         Closing += OnClosing;
         Closed += (_, _) =>
@@ -85,6 +84,7 @@ public partial class MainWindow : Window
     {
         if (_shutdownDone) return;
         e.Cancel = true;
+        if (ViewModel.HoldClose()) return;
         await ViewModel.ShutdownAsync();
         if (_shutdownDone) return;
         _shutdownDone = true;
@@ -105,8 +105,8 @@ public partial class MainWindow : Window
         if (e.OriginalSource is not TextBox box) return;
         switch (box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path?.Path)
         {
-            case nameof(ShellViewModel.ServerUrl): ViewModel.SettleServer(StreamKeySlot.Primary); break;
-            case nameof(ShellViewModel.AlsoServerUrl): ViewModel.SettleServer(StreamKeySlot.Also); break;
+            case nameof(ShellViewModel.ShownServerUrl): ViewModel.SettleServer(StreamKeySlot.Primary); break;
+            case nameof(ShellViewModel.ShownAlsoServerUrl): ViewModel.SettleServer(StreamKeySlot.Also); break;
         }
     }
 
@@ -143,10 +143,6 @@ public partial class MainWindow : Window
             case nameof(ShellViewModel.IsSettingsOpen):
                 Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
                     (ViewModel.IsSettingsOpen ? (UIElement)AdvancedToggle : SettingsButton).Focus());
-                break;
-            case nameof(ShellViewModel.Status):
-                Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-                    UIElementAutomationPeer.FromElement(StatusText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged));
                 break;
         }
     }

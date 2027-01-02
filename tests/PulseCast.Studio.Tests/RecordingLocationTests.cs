@@ -34,7 +34,7 @@ public class RecordingLocationTests
         File.WriteAllText(file, "video");
 
         Rig.Wait(vm.ToggleSessionAsync());
-        Rig.Until(() => vm.Summary.Contains(file), () => vm.Summary);
+        Rig.Until(() => vm.Summary.Contains(Path.GetFileName(file)), () => vm.Summary);
         Assert.True(raised);
         Assert.Equal("earlier", File.ReadAllText(chosen));
         Assert.Equal(chosen, vm.RecordingPath);
@@ -54,7 +54,7 @@ public class RecordingLocationTests
 
         var again = rig.Open();
         again.StreamKey = Rig.Key;
-        Assert.Contains(SrtEncryption.RequiredMessage, again.Status);
+        Assert.Contains(ShellViewModel.SrtRequiredText, again.Status);
     });
 
     [Fact]
@@ -93,12 +93,12 @@ public class RecordingLocationTests
         Assert.True(vm.IsRunning, vm.Status);
         first!.Kill(entireProcessTree: true);
         Rig.Until(() => service.RecordingPaths.Count == 2 && service.Status == StreamStatus.Running, () => vm.Status);
-        Rig.Until(() => vm.Summary.Contains(service.RecordingPaths[1]), () => vm.Summary);
+        Rig.Until(() => vm.Summary.Contains(Path.GetFileName(service.RecordingPaths[1])), () => vm.Summary);
         Rig.Until(() => vm.Status.Contains("your copy continues in " + service.RecordingPaths[1]), () => vm.Status);
 
         service.TransientDisconnectOverride = _ => false;
         Rig.Wait(vm.ToggleSessionAsync());
-        Rig.Until(() => vm.Summary == "Recording file: " + vm.RecordingPath, () => vm.Summary);
+        Rig.Until(() => vm.Summary == "Recording file: show.mp4 in " + Path.Combine(rig.Dir, "O'Brien"), () => vm.Summary);
     });
 
     [Theory]
@@ -230,17 +230,19 @@ public class RecordingLocationTests
         vm.OpenSettings.Execute(null);
         vm.CloseSettings.Execute(null);
 
-        Assert.Contains("Second destination: " + SrtEncryption.SharedMessage, vm.Status);
+        Assert.Contains(PlainMessages.Describe("Also send to: " + SrtEncryption.SharedMessage), vm.Status);
+        Assert.DoesNotContain("?passphrase=", vm.Status);
+        Assert.True(vm.ShowsAlsoPassphraseLink);
         Assert.False(vm.AlsoNeedsSrtPassphrase);
 
         vm.AlsoServerUrl = encrypted;
         vm.ServerUrl = server;
-        Assert.Contains(SrtEncryption.SharedMessage, vm.Status);
+        Assert.Contains(ShellViewModel.SrtSharedText, vm.Status);
         Assert.False(vm.NeedsSrtPassphrase);
 
         // An address left behind on an unused output does not count.
         vm.AlsoSendTo = DualOutput.Off;
-        Assert.Contains(SrtEncryption.RequiredMessage, vm.Status);
+        Assert.Contains(ShellViewModel.SrtRequiredText, vm.Status);
         Assert.True(vm.NeedsSrtPassphrase);
         vm.SendWithoutEncryption.Execute(null);
         Assert.False(vm.NeedsSrtPassphrase);
@@ -282,7 +284,7 @@ public class RecordingLocationTests
         Rig.Pump();
         Assert.Equal(Visibility.Collapsed, w.SendWithoutEncryptionButton.Visibility);
         Assert.Equal(Visibility.Visible, w.SendAlsoWithoutEncryptionButton.Visibility);
-        Assert.Contains("Second destination: This server used encryption before. In Settings under Advanced", vm.Status);
+        Assert.Contains(PlainMessages.Describe("Also send to: " + SrtEncryption.RequiredMessage), vm.Status);
         Assert.False(ConfigurationService.Load().SrtEncryptionRequired);
         Assert.True(ConfigurationService.Load().AlsoSrtEncryptionRequired);
 
@@ -292,6 +294,7 @@ public class RecordingLocationTests
         w.SendAlsoWithoutEncryptionShortcut.Command.Execute(null);
         Rig.Pump();
         Assert.Equal(Visibility.Collapsed, w.SendAlsoWithoutEncryptionButton.Visibility);
+        Assert.DoesNotContain(ShellViewModel.SrtRequiredText, vm.Status);
         Assert.Equal(Visibility.Collapsed, w.SendAlsoWithoutEncryptionShortcut.Visibility);
         Assert.DoesNotContain("used encryption before", vm.Status);
         Assert.DoesNotContain(SrtEncryption.RequiredMessage, vm.Status);
