@@ -16,7 +16,7 @@ internal sealed class PhoneCameraFeed
     internal const int MaxEdge = 1920;
     internal const int MaxFramesPerSecond = 15;
 
-    internal enum Result { Accepted, Invalid, Hidden }
+    internal enum Result { Accepted, Invalid, Hidden, Restart }
 
     private readonly object _gate = new();
     private readonly List<Source> _sources = new();
@@ -26,6 +26,12 @@ internal sealed class PhoneCameraFeed
     public bool IsHidden
     {
         get { lock (_gate) { return _hidden; } }
+    }
+
+    /// <summary>Changes on every Hide. Frames must carry the value seen when the user started the camera.</summary>
+    public long Epoch
+    {
+        get { lock (_gate) { return _epoch; } }
     }
 
     public bool IsInUse
@@ -59,7 +65,7 @@ internal sealed class PhoneCameraFeed
         lock (_gate) { _hidden = false; }
     }
 
-    public Result Accept(byte[] jpeg, out int width, out int height)
+    public Result Accept(byte[] jpeg, long startedAt, out int width, out int height)
     {
         Source[] targets;
         long epoch;
@@ -69,6 +75,11 @@ internal sealed class PhoneCameraFeed
             if (_hidden)
             {
                 return Result.Hidden;
+            }
+
+            if (startedAt != _epoch)
+            {
+                return Result.Restart;
             }
 
             epoch = _epoch;

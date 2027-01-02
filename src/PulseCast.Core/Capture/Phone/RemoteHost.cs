@@ -95,9 +95,7 @@ internal sealed class RemoteHost
         return Router = new LocalLanControlRouter(
             pairing,
             _surface,
-            phonePageHtml: PhoneWebAppPage.RenderHtml(new PhoneWebAppPageModel(
-                pairing.PairingCode,
-                new[] { "720p", "1080p", "Best the phone reports" })),
+            phonePageHtml: PhoneWebAppPage.MovedHtml,
             remotePageHtml: RemoteControlPage.RenderHtml(new RemoteControlPageModel(
                 pairing.PairingCode,
                 layoutLabels)),

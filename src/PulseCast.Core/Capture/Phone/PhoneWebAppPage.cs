@@ -13,6 +13,14 @@ public sealed record PhoneWebAppPageModel(
 /// </summary>
 public static class PhoneWebAppPage
 {
+    /// <summary>Shown on the Remote listener, which does not accept camera frames.</summary>
+    internal const string MovedHtml =
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\" />"
+        + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" /><title>PulseCast</title></head>"
+        + "<body style=\"background:#0b1116;color:#ebf2f6;font-family:system-ui,sans-serif;padding:16px\">"
+        + "<p>To use your phone as a camera, click Use my phone in PulseCast on your PC and scan the QR code.</p>"
+        + "</body></html>";
+
     public static string RenderHtml(PhoneWebAppPageModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
@@ -92,6 +100,7 @@ public static class PhoneWebAppPage
                   const frameGap = 1000 / {{PhoneCameraFeed.MaxFramesPerSecond}};
                   let session = null, stream = null, facing = 'environment', hidden = false;
                   let opening = false, wanted = false, lock = null, timer = null, busy = false;
+                  let epoch = null, startedAt = null;
 
                   try { session = sessionStorage.getItem('pcSession'); } catch (e) {}
                   function keep(value) {
@@ -110,6 +119,7 @@ public static class PhoneWebAppPage
                     const limit = setTimeout(() => abort.abort(), 5000);
                     try {
                       const headers = session ? { 'X-PulseCast-Session': session } : {};
+                    if (path === 'frame') headers['X-PulseCast-Epoch'] = String(startedAt);
                       const res = await fetch('/api/phone/' + path, { method: 'POST', headers, body: body || '', signal: abort.signal, cache: 'no-store' });
                       return res.ok ? { data: await res.json() } : { code: res.status, text: await res.text() };
                     } finally { clearTimeout(limit); }
@@ -137,6 +147,7 @@ public static class PhoneWebAppPage
                       const r = await post('pair', code);
                       if (!r.data) { showPairing(r.text, 'error'); return; }
                       keep(r.data.session);
+                      epoch = r.data.epoch;
                       $('code').value = '';
                       showCamera();
                     } catch (e) {
@@ -165,10 +176,17 @@ public static class PhoneWebAppPage
                     }
                     opening = true;
                     wanted = true;
+                    startedAt = epoch;
                     stopCamera();
                     say('Loading camera… Allow camera access if your phone asks.');
                     const edge = longEdge();
                     try {
+                      if (startedAt === null) {
+                        const s = await post('status');
+                        if (!s.data) throw new Error('status');
+                        epoch = startedAt = s.data.epoch;
+                        if (s.data.hidden) { wanted = false; return; }
+                      }
                       let next;
                       try {
                         next = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: facing, width: { ideal: edge }, height: { ideal: Math.round(edge * 9 / 16) } } });
@@ -230,6 +248,13 @@ public static class PhoneWebAppPage
                       const r = await post(sending ? 'frame' : 'status', sending ? blob : '');
                       if (r.code === 401) { showPairing('Pairing ended. Enter the code shown on your PC.', 'error'); return; }
                       if (!r.data) { say(r.code === 429 ? r.text : 'Reconnecting', 'reconnecting'); return; }
+                      epoch = r.data.epoch;
+                      if (!r.data.hidden && wanted && startedAt !== null && startedAt !== epoch) {
+                        wanted = false;
+                        stopCamera();
+                        say('Your camera was hidden on your PC. Tap Start camera to send video again.');
+                        return;
+                      }
                       if (r.data.hidden) {
                         hidden = true; wanted = false;
                         if (stream) stopCamera();

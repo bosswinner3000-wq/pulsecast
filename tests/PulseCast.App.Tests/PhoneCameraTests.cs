@@ -38,8 +38,8 @@ public sealed class PhoneCameraTests : IDisposable
         Directory.Delete(_dir, recursive: true);
     }
 
-    private PhoneCameraResponse Post(string path, byte[]? body = null, string? session = null, string ip = "192.168.1.9") =>
-        _router.Handle(new PhoneCameraRequest("POST", path, Authority, "https://" + Authority, session, body ?? [], ip));
+    private PhoneCameraResponse Post(string path, byte[]? body = null, string? session = null, string ip = "192.168.1.9", long epoch = 0) =>
+        _router.Handle(new PhoneCameraRequest("POST", path, Authority, "https://" + Authority, session, body ?? [], ip, epoch));
 
     private PhoneCameraResponse Pair(string code, string ip = "192.168.1.9") =>
         Post(PhoneCameraRouter.PairPath, Encoding.UTF8.GetBytes(code), ip: ip);
@@ -225,8 +225,26 @@ public sealed class PhoneCameraTests : IDisposable
         Assert.Equal(0, queue.Count);
 
         _feed.Resume();
-        Post(PhoneCameraRouter.FramePath, Jpeg, session);
+        // A phone that missed the Hide keeps sending under its old start.
+        var epoch = Field(Post(PhoneCameraRouter.FramePath, Jpeg, session), "epoch").GetInt64();
+        Assert.Equal(0, queue.Count);
+        Assert.Equal(1, epoch);
+
+        Post(PhoneCameraRouter.FramePath, Jpeg, session, epoch: epoch);
         Assert.Equal(1, queue.Count);
+    }
+
+    [Fact]
+    public void Tick_ReportsUnusedCodeExpiryOnce()
+    {
+        var raised = 0;
+        _router.Changed += () => raised++;
+        _router.Tick();
+        Assert.Equal(0, raised);
+        _now += PairingSecrets.DefaultLifetime;
+        _router.Tick();
+        _router.Tick();
+        Assert.Equal(1, raised);
     }
 
     [Fact]
@@ -261,8 +279,11 @@ public sealed class PhoneCameraTests : IDisposable
         var paired = await (await http.PostAsync(PhoneCameraRouter.PairPath, new StringContent(code))).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Null(controller.CreatePhoneQrPng());
         http.DefaultRequestHeaders.Add("X-PulseCast-Session", paired.GetProperty("session").GetString());
+        http.DefaultRequestHeaders.Add("X-PulseCast-Epoch", "0");
         (await http.PostAsync(PhoneCameraRouter.FramePath, new ByteArrayContent(Jpeg))).EnsureSuccessStatusCode();
 
+        var choices = controller.ListDevices(new CameraDeviceItem(null, "(none)"));
+        Assert.Equal(PhoneCameraFeed.DeviceId, choices.Items[choices.SelectedIndex].Id);
         controller.RefreshPhoneBindings();
         var layer = Assert.Single(service.Layers.Layers, l => l.Kind == PreviewLayerKind.PhoneStub);
         Assert.Equal(PhoneCameraFeed.DeviceId, layer.BoundDeviceId);

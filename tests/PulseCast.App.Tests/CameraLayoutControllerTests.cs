@@ -161,7 +161,8 @@ public class CameraLayoutControllerTests : IAsyncLifetime
         _service.PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(
             new PulseCast.App.Capture.Phone.PhoneCameraFeed(), _hub, findAddress: () => null);
         view = _controller.UseMyPhone(_ => Assert.Fail("No phone is listed."));
-        Assert.EndsWith(SourceCatalog.PhoneBrowserPairingOffHonesty, view.PairingText);
-        Assert.StartsWith(view.Activity, view.PairingText);
+        const string expected = "Connect this PC to Wi-Fi or your home network, then click Use my phone again.";
+        Assert.Equal(expected, view.Activity);
+        Assert.Equal(expected + " " + SourceCatalog.PhoneBrowserPairingOffHonesty, view.PairingText);
     }
 }

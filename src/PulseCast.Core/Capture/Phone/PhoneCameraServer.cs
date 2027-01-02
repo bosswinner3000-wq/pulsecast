@@ -16,7 +16,8 @@ internal sealed record PhoneCameraRequest(
     string? Origin,
     string? Session,
     byte[] Body,
-    string ClientIp);
+    string ClientIp,
+    long Epoch = 0);
 
 internal sealed record PhoneCameraResponse(int Status, string ContentType, string Body);
 
@@ -38,6 +39,9 @@ internal sealed class PhoneCameraRouter
     internal static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(5);
 
     private readonly object _gate = new();
+
+    // Orders each state change with its hub and feed updates. Readers of State never take it.
+    private readonly object _transitions = new();
     private readonly PhonePairingSession _pairing;
     private readonly PhoneCameraFeed _feed;
     private readonly CameraDeviceHub _hub;
@@ -54,6 +58,7 @@ internal sealed class PhoneCameraRouter
     private bool _streaming;
     private (int Width, int Height) _size;
     private bool _stopped;
+    private bool _expiryNoted;
 
     public PhoneCameraRouter(
         PhonePairingSession pairing,
@@ -123,7 +128,15 @@ internal sealed class PhoneCameraRouter
             return Text(429, "Too many tries. Wait 30 seconds and try again.");
         }
 
-        return request.Path == PairPath ? Pair(request) : Authenticated(request);
+        if (request.Path == PairPath)
+        {
+            lock (_transitions)
+            {
+                return Pair(request);
+            }
+        }
+
+        return Authenticated(request);
     }
 
     private PhoneCameraResponse Pair(PhoneCameraRequest request)
@@ -152,7 +165,7 @@ internal sealed class PhoneCameraRouter
 
         _feed.DropSources();
         Changed?.Invoke();
-        return Json(new { session = token, hidden = _feed.IsHidden, inUse = false });
+        return Json(new { session = token, hidden = _feed.IsHidden, inUse = false, epoch = _feed.Epoch });
     }
 
     private PhoneCameraResponse Authenticated(PhoneCameraRequest request)
@@ -173,7 +186,7 @@ internal sealed class PhoneCameraRouter
 
         if (request.Path == FramePath)
         {
-            var result = _feed.Accept(request.Body, out var width, out var height);
+            var result = _feed.Accept(request.Body, request.Epoch, out var width, out var height);
             if (result == PhoneCameraFeed.Result.Invalid)
             {
                 return Text(400, "That frame could not be read.");
@@ -187,20 +200,50 @@ internal sealed class PhoneCameraRouter
 
         if (request.Path == StopPath)
         {
-            lock (_gate)
+            lock (_transitions)
             {
-                _streaming = false;
-                _pairing.MarkBrowserConnected("Phone browser");
+                StopFrames(token);
             }
-
-            _feed.DropSources();
-            Changed?.Invoke();
         }
 
-        return Json(new { hidden = _feed.IsHidden, inUse = _feed.IsInUse });
+        return Json(new { hidden = _feed.IsHidden, inUse = _feed.IsInUse, epoch = _feed.Epoch });
+    }
+
+    private void StopFrames(byte[] token)
+    {
+        lock (_gate)
+        {
+            if (_stopped || !ReferenceEquals(token, _token))
+            {
+                return;
+            }
+
+            _streaming = false;
+            _pairing.MarkBrowserConnected("Phone browser");
+        }
+
+        _feed.DropSources();
+        Changed?.Invoke();
     }
 
     private void NoteFrame(byte[] token, int width, int height)
+    {
+        lock (_gate)
+        {
+            if (!_stopped && ReferenceEquals(token, _token) && _streaming && _size == (width, height))
+            {
+                _lastFrame = _now();
+                return;
+            }
+        }
+
+        lock (_transitions)
+        {
+            ChangeFeed(token, width, height);
+        }
+    }
+
+    private void ChangeFeed(byte[] token, int width, int height)
     {
         bool changed;
         lock (_gate)
@@ -231,17 +274,31 @@ internal sealed class PhoneCameraRouter
     /// <summary>Notices a phone that stopped sending and a session that ran out.</summary>
     public void Tick()
     {
+        lock (_transitions)
+        {
+            TickCore();
+        }
+    }
+
+    private void TickCore()
+    {
         var expired = false;
         var stalled = false;
+        var codeExpired = false;
         lock (_gate)
         {
-            if (_stopped || _token is null)
+            if (_stopped)
             {
                 return;
             }
 
             var now = _now();
-            if (!SessionAlive(now))
+            if (_token is null)
+            {
+                codeExpired = !_expiryNoted && !_pairing.IsActive;
+                _expiryNoted |= codeExpired;
+            }
+            else if (!SessionAlive(now))
             {
                 _token = null;
                 _streaming = false;
@@ -264,6 +321,11 @@ internal sealed class PhoneCameraRouter
             }
         }
 
+        if (codeExpired)
+        {
+            Changed?.Invoke();
+        }
+
         if (expired || stalled)
         {
             _feed.DropSources();
@@ -277,6 +339,14 @@ internal sealed class PhoneCameraRouter
     }
 
     public void Stop()
+    {
+        lock (_transitions)
+        {
+            StopCore();
+        }
+    }
+
+    private void StopCore()
     {
         lock (_gate)
         {
@@ -315,6 +385,9 @@ internal sealed class PhoneCameraServer : IDisposable
     private readonly PhoneCameraRouter _router;
     private readonly X509Certificate2 _certificate;
     private readonly TcpListener _listener;
+    internal const int MaxConnectionsPerClient = 8;
+
+    private readonly Dictionary<string, int> _perClient = new();
     private readonly SemaphoreSlim _slots;
     private readonly TimeSpan _timeout;
     private readonly CancellationTokenSource _cts = new();
@@ -412,13 +485,44 @@ internal sealed class PhoneCameraServer : IDisposable
                 return;
             }
 
-            if (client.Client.RemoteEndPoint is not IPEndPoint remote || !IsLocal(remote.Address) || !_slots.Wait(0))
+            if (client.Client.RemoteEndPoint is not IPEndPoint remote || !IsLocal(remote.Address)
+                || !TryAdmit(remote.Address.ToString()))
             {
                 client.Dispose();
                 continue;
             }
 
-            _ = Task.Run(() => HandleAsync(client, remote.Address.ToString(), token));
+            var clientIp = remote.Address.ToString();
+            _ = Task.Run(() => HandleAsync(client, clientIp, token));
+        }
+    }
+
+    // One device cannot take every slot.
+    private bool TryAdmit(string clientIp)
+    {
+        lock (_perClient)
+        {
+            _perClient.TryGetValue(clientIp, out var count);
+            if (count >= MaxConnectionsPerClient || !_slots.Wait(0))
+            {
+                return false;
+            }
+
+            _perClient[clientIp] = count + 1;
+            return true;
+        }
+    }
+
+    private void Release(string clientIp)
+    {
+        lock (_perClient)
+        {
+            if (--_perClient[clientIp] == 0)
+            {
+                _perClient.Remove(clientIp);
+            }
+
+            Release(clientIp);
         }
     }
 
@@ -449,7 +553,8 @@ internal sealed class PhoneCameraServer : IDisposable
 
                     deadline.CancelAfter(Timeout.InfiniteTimeSpan);
                     var response = error ?? _router.Handle(request!);
-                    close |= error is not null;
+                    // Only a paired phone keeps its connection open.
+                    close |= error is not null || response.Status != 200 || request!.Method != "POST";
                     deadline.CancelAfter(_timeout);
                     await WriteAsync(tls, response, close, deadline.Token).ConfigureAwait(false);
                     if (close)
@@ -465,7 +570,7 @@ internal sealed class PhoneCameraServer : IDisposable
         }
         finally
         {
-            _slots.Release();
+            Release(clientIp);
         }
     }
 
@@ -502,6 +607,7 @@ internal sealed class PhoneCameraServer : IDisposable
 
         string? host = null, origin = null, session = null;
         var length = 0;
+        long epoch = -1;
         var close = false;
         foreach (var line in lines.Skip(1))
         {
@@ -517,6 +623,13 @@ internal sealed class PhoneCameraServer : IDisposable
                 case "host": host = value; break;
                 case "origin": origin = value; break;
                 case "x-pulsecast-session": session = value; break;
+                case "x-pulsecast-epoch":
+                    if (!long.TryParse(value, System.Globalization.NumberStyles.None, null, out epoch))
+                    {
+                        epoch = -1;
+                    }
+
+                    break;
                 case "connection": close = value.Equals("close", StringComparison.OrdinalIgnoreCase); break;
                 case "transfer-encoding": return (bad, malformed, true);
                 case "content-length":
@@ -545,7 +658,7 @@ internal sealed class PhoneCameraServer : IDisposable
             await stream.ReadExactlyAsync(body.AsMemory(copied), token).ConfigureAwait(false);
         }
 
-        return (new PhoneCameraRequest(first[0], path, host, origin, session, body, clientIp), null, close);
+        return (new PhoneCameraRequest(first[0], path, host, origin, session, body, clientIp, epoch), null, close);
     }
 
     private static async Task WriteAsync(Stream stream, PhoneCameraResponse response, bool close, CancellationToken token)

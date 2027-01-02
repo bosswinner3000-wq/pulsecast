@@ -99,6 +99,12 @@ internal sealed class CameraLayoutController
             previous is { AwaitingDevices: false } && string.IsNullOrEmpty(previous.Id),
             previous?.Id,
             deviceIds);
+        if (index == 0 && _bindBrowserPhone && !_phoneLayersExplicitlyUnbound)
+        {
+            // Show the phone that is about to bind, so choosing (none) can unbind it.
+            index = deviceIds.IndexOf(PhoneCameraFeed.DeviceId) + 1;
+        }
+
         return new PickerChoices<CameraDeviceItem>(items, index);
     }
 
