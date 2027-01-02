@@ -9,7 +9,7 @@ namespace PulseCast.App.UI;
 /// the remote is detached, or the wait times out. Detaching releases waiters, so stopping
 /// the listener from the UI thread cannot deadlock.
 /// </summary>
-internal sealed class UiThreadDispatcher
+internal sealed class UiThreadDispatcher : IUiThreadDispatcher
 {
     public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(4);
     public static readonly TimeSpan DefaultStartedGrace = TimeSpan.FromSeconds(2);

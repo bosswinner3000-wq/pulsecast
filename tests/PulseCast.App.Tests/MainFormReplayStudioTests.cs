@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Windows.Forms;
 using PulseCast.App.Services;
+using PulseCast.App.UI;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -139,7 +140,7 @@ public class MainFormReplayStudioTests
                 var hotkeyBox = form.Controls.Find("hotkeyMuteTextBox", true).OfType<TextBox>().First();
                 hotkeyBox.Focus();
                 Application.DoEvents();
-                Assert.True(StudioHotkeys.IsTypingTarget(hotkeyBox));
+                Assert.True(WinFormsHotkeys.IsTypingTarget(hotkeyBox));
                 var muteWhileTyping = micMute.Checked;
                 Assert.False(form.ProcessCmdKeyForTests(Keys.F8));
                 Application.DoEvents();

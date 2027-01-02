@@ -1,4 +1,3 @@
-using System.Windows.Forms;
 using PulseCast.App.Capture;
 using PulseCast.App.Services;
 using Xunit;
@@ -25,12 +24,12 @@ public class StudioHotkeysTests
     public void Parse_AcceptsFunctionAndModifierKeys()
     {
         Assert.True(StudioHotkeys.TryParse("F9", out var goLive));
-        Assert.Equal(Keys.F9, goLive.Key);
-        Assert.Equal(Keys.None, goLive.Modifiers);
+        Assert.Equal(HotkeyKey.F9, goLive.Key);
+        Assert.Equal(HotkeyKey.None, goLive.Modifiers);
 
         Assert.True(StudioHotkeys.TryParse("Ctrl+M", out var mute));
-        Assert.Equal(Keys.M, mute.Key);
-        Assert.Equal(Keys.Control, mute.Modifiers);
+        Assert.Equal(HotkeyKey.M, mute.Key);
+        Assert.Equal(HotkeyKey.Control, mute.Modifiers);
 
         Assert.False(StudioHotkeys.TryParse("not-a-key", out _));
         Assert.False(StudioHotkeys.TryParse("", out _));
@@ -43,15 +42,15 @@ public class StudioHotkeysTests
     public void Parse_MapsDigitKeysToD0ThroughD9_NotMouseButtons()
     {
         Assert.True(StudioHotkeys.TryParse("Ctrl+1", out var one));
-        Assert.Equal(Keys.D1, one.Key);
-        Assert.NotEqual(Keys.LButton, one.Key);
-        Assert.Equal(Keys.Control, one.Modifiers);
+        Assert.Equal(HotkeyKey.D1, one.Key);
+        Assert.NotEqual(HotkeyKey.LButton, one.Key);
+        Assert.Equal(HotkeyKey.Control, one.Modifiers);
 
         for (var digit = 0; digit <= 9; digit++)
         {
             Assert.True(StudioHotkeys.TryParse("Ctrl+" + digit, out var chord));
-            Assert.Equal(Keys.D0 + digit, chord.Key);
-            Assert.NotEqual((Keys)digit, chord.Key);
+            Assert.Equal(HotkeyKey.D0 + digit, chord.Key);
+            Assert.NotEqual((HotkeyKey)digit, chord.Key);
         }
     }
 
@@ -61,7 +60,7 @@ public class StudioHotkeysTests
         var commands = new RecordingSessionCommands();
         var dispatcher = new HotkeyDispatcher(StudioHotkeys.CreateDefaults(), commands);
         dispatcher.Dispose();
-        Assert.False(dispatcher.TryHandle(Keys.F9, Keys.None));
+        Assert.False(dispatcher.TryHandle(HotkeyKey.F9, HotkeyKey.None));
         Assert.Equal(0, commands.GoLiveCount);
     }
 
@@ -87,19 +86,19 @@ public class StudioHotkeysTests
         };
         var dispatcher = new HotkeyDispatcher(hotkeys, commands);
 
-        Assert.True(dispatcher.TryHandle(Keys.F9, Keys.None));
+        Assert.True(dispatcher.TryHandle(HotkeyKey.F9, HotkeyKey.None));
         Assert.Equal(1, commands.GoLiveCount);
 
-        Assert.True(dispatcher.TryHandle(Keys.F10, Keys.None));
+        Assert.True(dispatcher.TryHandle(HotkeyKey.F10, HotkeyKey.None));
         Assert.Equal(1, commands.StopCount);
 
-        Assert.True(dispatcher.TryHandle(Keys.F8, Keys.None));
+        Assert.True(dispatcher.TryHandle(HotkeyKey.F8, HotkeyKey.None));
         Assert.Equal(1, commands.MuteToggleCount);
 
-        Assert.True(dispatcher.TryHandle(Keys.F7, Keys.None));
+        Assert.True(dispatcher.TryHandle(HotkeyKey.F7, HotkeyKey.None));
         Assert.Equal(1, commands.LayoutSwitchCount);
 
-        Assert.False(dispatcher.TryHandle(Keys.A, Keys.None));
+        Assert.False(dispatcher.TryHandle(HotkeyKey.A, HotkeyKey.None));
         Assert.Equal(1, commands.GoLiveCount);
     }
 

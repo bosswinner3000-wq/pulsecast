@@ -2,6 +2,10 @@
 
 Capture -> Queue -> GPU Compositor -> Hardware Encoder -> Output (RTMP / RTMPS, SRT, WHIP, or local MP4)
 
+`src/PulseCast.Core` holds `Capture`, `Services`, `Models`, and `Validation` with no UI toolkit dependency
+(namespaces stay `PulseCast.App.*`). `src/PulseCast.App` holds the WinForms window and references it.
+Hotkeys use the `HotkeyKey` enum, and the WinForms `UiThreadDispatcher` implements `IUiThreadDispatcher` for remote work.
+
 Milestone 5.1 wires SRT, WHIP, and Save a copy / Record to this PC in the publisher path.
 WHIP uses https:// endpoints, `-authorization` for an optional Bearer token, and `-bf 0`.
 Milestone 5.2 adds Also send to: landscape → primary destination, vertical canvas → second destination,
