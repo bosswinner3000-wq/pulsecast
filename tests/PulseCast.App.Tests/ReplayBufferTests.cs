@@ -183,7 +183,38 @@ public class ReplayBufferTests
     public void FfmpegMuxer_RealH264Mf_WritesMp4ForTinyFrames() => AssertRealMux(16, 16);
 
     [RealH264MfFact]
-    public void FfmpegMuxer_RealH264Mf_WritesMp4ForOddFrames() => AssertRealMux(321, 181);
+    public void FfmpegMuxer_RealH264Mf_WritesMp4ForOddFrames()
+    {
+        AssertRealMux(321, 181);
+
+        // Frames from the background encoder go through the same h264_mf muxer.
+        var dir = Path.Combine(Path.GetTempPath(), "pulsecast-replay-" + Guid.NewGuid().ToString("N"));
+        var now = TimeSpan.Zero;
+        var frame = ReplayJpeg.SolidBgra(321, 181, 32, 64, 96);
+        using var buffer = new ReplayBuffer
+        {
+            SaveDirectoryOverride = dir,
+            MuxerOverride = new FfmpegReplayMp4Muxer(RealH264MfFactAttribute.FfmpegPath),
+            ClockForTests = () => now
+        };
+        buffer.Enable(10);
+        try
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                buffer.QueueFrame(frame, 321, 181, TimeSpan.FromSeconds(1.0 / 30), buffer.Epoch);
+                Assert.True(buffer.WaitForPendingEncodes(TimeSpan.FromSeconds(10)));
+                now += TimeSpan.FromMilliseconds(500);
+            }
+
+            Assert.True(buffer.TrySaveReplay(out var path, out var error), error);
+            Assert.True(FfmpegReplayMp4Muxer.LooksLikeMp4(path!));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
 
     private static void AssertRealMux(int width, int height)
     {

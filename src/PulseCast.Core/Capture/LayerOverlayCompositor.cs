@@ -44,7 +44,8 @@ public static class LayerOverlayCompositor
                 paint.CropLeft,
                 paint.CropTop,
                 paint.CropRight,
-                paint.CropBottom);
+                paint.CropBottom,
+                paint.Layer.LandscapeScale);
         }
     }
 
@@ -96,7 +97,8 @@ public static class LayerOverlayCompositor
                 placement.CropLeft,
                 placement.CropTop,
                 placement.CropRight,
-                placement.CropBottom);
+                placement.CropBottom,
+                paint.Layer.VerticalScale);
         }
     }
 
@@ -113,7 +115,8 @@ public static class LayerOverlayCompositor
         float cropLeft,
         float cropTop,
         float cropRight,
-        float cropBottom)
+        float cropBottom,
+        LayerScaleCache cache)
     {
         var destX = (int)Math.Round(x * canvasWidth);
         var destY = (int)Math.Round(y * canvasHeight);
@@ -168,7 +171,8 @@ public static class LayerOverlayCompositor
                     cropLeft,
                     cropTop,
                     cropRight,
-                    cropBottom);
+                    cropBottom,
+                    cache);
                 break;
             case PreviewLayerKind.Text:
                 BlitText(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity);
@@ -188,31 +192,46 @@ public static class LayerOverlayCompositor
         float cropLeft,
         float cropTop,
         float cropRight,
-        float cropBottom)
+        float cropBottom,
+        LayerScaleCache cache)
     {
-        if (!layer.TryCopySource(out var source, out var srcW, out var srcH))
+        // Acquiring inside the cache lock means a concurrent ClearSource either hides
+        // the frame here or drops this cache after the blit.
+        lock (cache.Gate)
         {
-            BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, 32, 140, 210, opacity);
-            return;
-        }
-
-        ReadOnlySpan<byte> pixels = source;
-        var cropL = (int)Math.Floor(cropLeft * srcW);
-        var cropT = (int)Math.Floor(cropTop * srcH);
-        var cropR = (int)Math.Floor(cropRight * srcW);
-        var cropB = (int)Math.Floor(cropBottom * srcH);
-        var usableW = Math.Max(1, srcW - cropL - cropR);
-        var usableH = Math.Max(1, srcH - cropT - cropB);
-
-        for (var y = 0; y < destH; y++)
-        {
-            var srcY = cropT + Math.Min(usableH - 1, y * usableH / destH);
-            for (var x = 0; x < destW; x++)
+            var frame = layer.AcquireSource();
+            if (frame is null)
             {
-                var srcX = cropL + Math.Min(usableW - 1, x * usableW / destW);
-                var si = (srcY * srcW + srcX) * 4;
-                var di = ((destY + y) * canvasWidth + (destX + x)) * 4;
-                BlendPixel(canvas, di, pixels[si], pixels[si + 1], pixels[si + 2], opacity);
+                BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, 32, 140, 210, opacity);
+                return;
+            }
+
+            ReadOnlySpan<uint> scaled;
+            try
+            {
+                scaled = cache.GetScaled(frame, destW, destH, cropLeft, cropTop, cropRight, cropBottom);
+            }
+            finally
+            {
+                frame.Release();
+            }
+
+            var rowBytes = destW * 4;
+            var bytes = MemoryMarshal.AsBytes(scaled);
+            for (var y = 0; y < destH; y++)
+            {
+                var di = ((destY + y) * canvasWidth + destX) * 4;
+                var row = bytes.Slice(y * rowBytes, rowBytes);
+                if (opacity >= 0.999f)
+                {
+                    row.CopyTo(canvas.AsSpan(di, rowBytes));
+                    continue;
+                }
+
+                for (var si = 0; si < rowBytes; si += 4, di += 4)
+                {
+                    BlendPixel(canvas, di, row[si], row[si + 1], row[si + 2], opacity);
+                }
             }
         }
     }

@@ -28,7 +28,7 @@ internal interface ISessionCommandView
 /// </summary>
 internal sealed class SessionCommandController
 {
-    private const string LayoutLookPrefix = "layout:";
+    private const string LayoutLookPrefix = CameraLayoutController.LayoutLookPrefix;
 
     private readonly StreamService _service;
     private readonly StreamSessionController _session;
