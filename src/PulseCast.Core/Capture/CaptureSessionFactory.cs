@@ -17,30 +17,51 @@ public static class CaptureSessionFactory
     {
         ArgumentNullException.ThrowIfNull(videoItem);
         var (mic, loop) = CreateAudio(microphoneDeviceId, loopbackDeviceId);
-        var video = new WgcCaptureSource(videoItem);
-        return new CaptureSession(video, mic, loop, mixer: mixer) { MonitorPlaybackEnabled = true };
+        return Create(new WgcCaptureSource(videoItem), mic, loop, mixer);
     }
+
+    internal static CaptureSession Create(
+        IVideoCaptureSource? video,
+        IAudioCaptureSource? microphone,
+        IAudioCaptureSource? loopback,
+        AudioMixer? mixer)
+        => new(video, microphone, loopback, mixer: mixer) { MonitorPlaybackEnabled = true, RealAudioDevices = true };
 
     internal static (IAudioCaptureSource? Microphone, IAudioCaptureSource? Loopback) CreateAudio(
         string? microphoneDeviceId,
         string? loopbackDeviceId)
-    {
-        var micInfo = WasapiEndpointEnumerator.ResolveMicrophone(microphoneDeviceId);
-        var loopInfo = WasapiEndpointEnumerator.ResolveLoopback(loopbackDeviceId);
+        => CreateAudio(
+            microphoneDeviceId,
+            loopbackDeviceId,
+            WasapiEndpointEnumerator.EnumerateMicrophones(),
+            WasapiEndpointEnumerator.EnumerateLoopbackRenderDevices());
 
-        // Resolve() may rewrite Id to the default sentinel; map back to a real device id for WASAPI open.
-        var mic = new WasapiCaptureSource(ResolveConcrete(micInfo, WasapiEndpointEnumerator.EnumerateMicrophones()));
-        var loop = new WasapiCaptureSource(ResolveConcrete(loopInfo, WasapiEndpointEnumerator.EnumerateLoopbackRenderDevices()));
-        return (mic, loop);
+    internal static (IAudioCaptureSource? Microphone, IAudioCaptureSource? Loopback) CreateAudio(
+        string? microphoneDeviceId,
+        string? loopbackDeviceId,
+        IReadOnlyList<AudioEndpointInfo> microphones,
+        IReadOnlyList<AudioEndpointInfo> loopbacks)
+        => (CreateSource(microphoneDeviceId, microphones, WasapiEndpointEnumerator.DefaultMicrophoneId, AudioEndpointRole.Microphone),
+            CreateSource(loopbackDeviceId, loopbacks, WasapiEndpointEnumerator.DefaultLoopbackId, AudioEndpointRole.Loopback));
+
+    /// <summary>Null when this PC has no such device, so the session runs without it.</summary>
+    private static IAudioCaptureSource? CreateSource(
+        string? requestedId,
+        IReadOnlyList<AudioEndpointInfo> list,
+        string defaultId,
+        AudioEndpointRole role)
+    {
+        if (list.Count == 0)
+        {
+            return null;
+        }
+
+        var id = string.IsNullOrWhiteSpace(requestedId) ? defaultId : requestedId;
+        return new WasapiCaptureSource(ResolveConcrete(new AudioEndpointInfo(id, id, role, IsDefault: true), list));
     }
 
     private static AudioEndpointInfo ResolveConcrete(AudioEndpointInfo resolved, IReadOnlyList<AudioEndpointInfo> list)
     {
-        if (list.Count == 0)
-        {
-            return resolved;
-        }
-
         if (resolved.Id.StartsWith("@default/", StringComparison.OrdinalIgnoreCase))
         {
             var concrete = list.FirstOrDefault(e => e.IsDefault) ?? list[0];

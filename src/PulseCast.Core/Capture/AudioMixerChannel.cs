@@ -21,8 +21,8 @@ public sealed class AudioMixerChannel
     private int _eq;
     private int _compressor;
     private float _gateEnvelope;
-    private float _eqLowState;
-    private float _eqHighState;
+    private readonly float[] _eqLowState = new float[2];
+    private readonly float[] _eqHighState = new float[2];
     private float _compEnvelope;
     private long _lastPeakTickMs;
     private double _manualSyncOffsetMs;
@@ -224,8 +224,8 @@ public sealed class AudioMixerChannel
             Volatile.Write(ref _peak, 0f);
             Volatile.Write(ref _lastPeakTickMs, 0);
             _gateEnvelope = 0f;
-            _eqLowState = 0f;
-            _eqHighState = 0f;
+            Array.Clear(_eqLowState);
+            Array.Clear(_eqHighState);
             _compEnvelope = 0f;
         }
     }
@@ -283,7 +283,7 @@ public sealed class AudioMixerChannel
 
                 if (eq)
                 {
-                    x = ApplyEq(x);
+                    x = ApplyEq(x, (i / 2) & 1);
                 }
 
                 if (compressor)
@@ -323,18 +323,18 @@ public sealed class AudioMixerChannel
         return x * open;
     }
 
-    /// <summary>Very light presence EQ: gentle low cut + mild high shelf.</summary>
-    private float ApplyEq(float x)
+    /// <summary>Very light presence EQ: gentle low cut + mild high shelf, with state per stereo side.</summary>
+    private float ApplyEq(float x, int side)
     {
         // One-pole low-pass residual for bass; subtract a fraction (high-pass feel).
         const float lowAlpha = 0.08f;
-        _eqLowState += lowAlpha * (x - _eqLowState);
-        var highPassed = x - (0.35f * _eqLowState);
+        _eqLowState[side] += lowAlpha * (x - _eqLowState[side]);
+        var highPassed = x - (0.35f * _eqLowState[side]);
 
         // Mild high shelf via fast follower.
         const float highAlpha = 0.35f;
-        _eqHighState += highAlpha * (highPassed - _eqHighState);
-        var shelved = highPassed + 0.12f * (highPassed - _eqHighState);
+        _eqHighState[side] += highAlpha * (highPassed - _eqHighState[side]);
+        var shelved = highPassed + 0.12f * (highPassed - _eqHighState[side]);
         return shelved;
     }
 
