@@ -49,10 +49,12 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private bool _editing = true;
     private bool _stopping;
     private bool _hidden;
-    private bool _endedByHiding;
     private bool _closed;
     private string _statusCore = string.Empty;
     private string? _notice;
+    private string? _saveNotice;
+    private string? _noticeBeforeSave;
+    private const int PresetQualities = 5;
     private string _activity = string.Empty;
     private string _badge = string.Empty;
     private string _laneStatus = string.Empty;
@@ -375,7 +377,6 @@ public sealed partial class ShellViewModel : IStreamSessionView
         }
 
         _notice = null;
-        _endedByHiding = false;
         var generation = _session.Generation;
         var start = _session.StartAsync(BuildConfig(), _source,
             new StartSaveOptions(IsAdvancedOpen, _rememberKey, _rememberAlsoKey));
@@ -411,27 +412,18 @@ public sealed partial class ShellViewModel : IStreamSessionView
 
     private void Hide()
     {
-        var wasRunning = IsRunning || _session.IsBusy;
+        var wasBusy = _session.IsBusy;
         SetHidden(true);
-        var before = _session.StopInFlight;
+        // The controller covers output and ends any starting or running session.
         _session.TurnPrivacyOff();
-        if (!wasRunning)
+        if (!wasBusy)
         {
             _notice = "Everything is hidden.";
             UpdateStatus();
             return;
         }
 
-        _endedByHiding = true;
-        // Approved default: hiding everything ends the stream, even if the controller did not stop it.
-        if (ReferenceEquals(before, _session.StopInFlight) && !_stopping)
-        {
-            _ = StopAsync();
-        }
-        else
-        {
-            _ = FinishHidingAsync(_session.StopInFlight);
-        }
+        if (!_stopping && StreamSessionController.EndStreamOnPrivacyOff) _ = FinishHidingAsync(_session.StopInFlight);
     }
 
     private async Task FinishHidingAsync(Task stop)
@@ -488,18 +480,29 @@ public sealed partial class ShellViewModel : IStreamSessionView
 
     private void SaveSettings()
     {
-        if (IsRunning)
+        var problem = IsRunning
+            ? PreferencesSession.TrySaveAdvancedVisible(IsAdvancedOpen)
+            : StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } invalid
+                ? $"Settings were not saved. {invalid}"
+                : PreferencesSession.TrySaveSettings(BuildConfig(), IsAdvancedOpen);
+
+        var showingSaveNotice = _saveNotice is not null && _notice == _saveNotice;
+        if (problem is null)
         {
-            ShowNotice(PreferencesSession.TrySaveAdvancedVisible(IsAdvancedOpen));
+            // A later successful save clears only its own warning.
+            if (showingSaveNotice)
+            {
+                _notice = _noticeBeforeSave;
+                UpdateStatus();
+            }
+
+            _saveNotice = _noticeBeforeSave = null;
+            return;
         }
-        else if (StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } problem)
-        {
-            ShowNotice($"Settings were not saved. {problem}");
-        }
-        else
-        {
-            ShowNotice(PreferencesSession.TrySaveSettings(BuildConfig(), IsAdvancedOpen));
-        }
+
+        if (!showingSaveNotice) _noticeBeforeSave = _notice;
+        _saveNotice = problem;
+        ShowNotice(problem);
     }
 
     private StreamConfig BuildConfig() => _settings.BuildConfig(_source, _sourceName);
@@ -533,7 +536,11 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private void EnsureQualityChoice()
     {
         var kbps = _settings.BitrateKbps;
-        if (Qualities.All(q => q.Kbps != kbps)) Qualities.Add(new QualityChoice(kbps, $"Custom ({kbps} kbps)"));
+        if (Qualities.Any(q => q.Kbps == kbps)) return;
+        // Keep one custom entry, so partly typed numbers do not pile up.
+        var custom = new QualityChoice(kbps, $"Custom ({kbps} kbps)");
+        if (Qualities.Count > PresetQualities) Qualities[PresetQualities] = custom;
+        else Qualities.Add(custom);
     }
 
     private void Edited([CallerMemberName] string? name = null) => Edited([name!]);
@@ -625,7 +632,6 @@ public sealed partial class ShellViewModel : IStreamSessionView
         var where = Destination is OutputDestination.Twitch or OutputDestination.YouTube ? Destination : "your server";
         if (text == "Ready")
         {
-            if (_endedByHiding) return IsRecordOnly ? "Recording ended. Everything is hidden." : "Stream ended. Everything is hidden.";
             return IsRecordOnly ? "Ready to record to this PC." : $"Ready to go live on {where}.";
         }
 
@@ -646,7 +652,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             StreamSessionController.PickSourceMessage => "Choose a screen or window to share.",
             "Stream Key is required." => "Enter your stream key to go live.",
             "Also send to: Stream Key is required." => "Enter the second stream key in Settings under Advanced.",
-            "Stopped" => _endedByHiding ? "Everything is hidden." : IsRecordOnly ? "Recording ended." : "Stream ended.",
+            "Stopped" => IsRecordOnly ? "Recording ended." : "Stream ended.",
             // Match the text only: probing capture support on every status update can stall the UI.
             _ when text.StartsWith("WGC unsupported", StringComparison.Ordinal) => "Screen capture is not available on this PC.",
             _ => text

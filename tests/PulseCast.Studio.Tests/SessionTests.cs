@@ -185,6 +185,21 @@ public class SessionTests
     });
 
     [Fact]
+    public void HideEverything_DuringStartup_EndsTheSession() => Run(rig =>
+    {
+        var vm = rig.OpenReady();
+        var start = vm.ToggleSessionAsync();
+        Assert.True(vm.IsRunning);
+        vm.HideEverything.Execute(null);
+        Rig.Wait(start);
+        Rig.Until(() => vm.IsEditing && vm.GoLive.CanExecute(null), () => vm.Status);
+        Rig.Pump();
+        Assert.True(vm.IsHidden);
+        Assert.Equal(StreamStatus.Stopped, rig.Service.Status);
+        Assert.Equal(StreamSessionController.PrivacyEndedMessage, vm.Status);
+    });
+
+    [Fact]
     public void HideEverything_WhileIdle_CoversTheEnginePreview() => Run(rig =>
     {
         var vm = rig.OpenReady();
@@ -361,5 +376,40 @@ public class SessionTests
         vm.CloseSettings.Execute(null);
         Assert.True(ConfigurationService.Load().AdvancedSettingsVisible);
         Assert.True(ConfigurationService.Load().FirstRunCompleted);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SuccessfulSave_ClearsTheEarlierSaveWarning(bool live) => Run(rig =>
+    {
+        var vm = rig.OpenReady();
+        if (live) Rig.Wait(vm.ToggleSessionAsync());
+        else vm.HideEverything.Execute(null);
+        ConfigurationService.Save(new StreamPreferences());
+        var path = ConfigurationService.ConfigFilePath;
+        var good = File.ReadAllText(path);
+
+        File.WriteAllText(path, "{ broken");
+        vm.OpenSettings.Execute(null);
+        vm.CloseSettings.Execute(null);
+        Assert.Contains(PreferencesSession.SettingsSaveFailedNotice, vm.Status);
+
+        File.WriteAllText(path, good);
+        vm.OpenSettings.Execute(null);
+        vm.CloseSettings.Execute(null);
+        Assert.DoesNotContain(PreferencesSession.SettingsSaveFailedNotice, vm.Status);
+        if (!live) Assert.StartsWith("Everything is hidden.", vm.Status);
+    });
+
+    [Fact]
+    public void TypingABitrate_KeepsOneCustomChoice() => Run(rig =>
+    {
+        var vm = rig.Open();
+        var presets = vm.Qualities.Count;
+        vm.BitrateText = "1200";
+        vm.BitrateText = "12000";
+        Assert.Equal(presets + 1, vm.Qualities.Count);
+        Assert.Equal(12000, vm.Quality!.Kbps);
     });
 }

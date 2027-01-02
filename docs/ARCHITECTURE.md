@@ -21,7 +21,7 @@ Milestone 5.3 adds an optional replay buffer, an in-process virtual camera slot,
 preview/program with Take, and Advanced window-focus hotkeys. Replay stores JPEG frames for the
 configured seconds or a 128 MiB cap, then muxes a playable MP4 through FFmpeg on Save Replay.
 Virtual camera Stop/Dispose clears the slot; studio privacy cover hides program frames and Privacy
-flushes the replay buffer. Take currently cuts; timed Fade blend is deferred. OS virtual-cam driver
+flushes the replay buffer. `StreamSessionController.TurnPrivacyOff` then ends the session through the normal stop. Take currently cuts; timed Fade blend is deferred. OS virtual-cam driver
 install, other-app pickup, OS-global hotkey contention, and live encoder soak are not claimed proven green.
 Milestone 5.4 adds an opt-in local PulseCast Remote page and listener. The server stays off until
 PulseCast Remote is started, pairing codes are random and time-limited, and control/state endpoints

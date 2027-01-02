@@ -43,7 +43,6 @@
                             Visibility="{Binding HasBadge, Converter={StaticResource Show}}">
                         <TextBlock x:Name="LiveBadge" Text="{Binding Badge}" FontWeight="Bold" Foreground="{DynamicResource LiveTextBrush}" />
                     </Border>
-                    <TextBlock Text="Early build" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
                 </StackPanel>
             </DockPanel>
 
@@ -318,7 +317,7 @@
                                     <TextBlock Text="Studio mode" Style="{StaticResource SubHeading}" />
                                     <CheckBox Content="Set up the next look before viewers see it" IsChecked="{Binding IsStudioModeOn}" IsEnabled="{Binding AreFeaturesConnected}" HorizontalAlignment="Left" />
                                     <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SubHeading}" />
-                                    <TextBlock Text="Replay, studio mode, and keyboard shortcuts are not connected in this early build." Style="{StaticResource MutedText}" />
+                                    <TextBlock Text="Replay, studio mode, and keyboard shortcuts are not connected yet." Style="{StaticResource MutedText}" />
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
