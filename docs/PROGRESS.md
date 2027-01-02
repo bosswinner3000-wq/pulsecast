@@ -52,7 +52,7 @@ Live replay frames are copied into a one-frame slot and encoded on a background 
 
 Choosing Record to this PC under Also send to records the vertical canvas to its own MP4. `VerticalRecording` in `PulseCast.Core` names a new `vertical-yyyyMMdd-HHmmss.mp4` file for each session in the same folder as the landscape recording. The lane uses the encoder chosen for the session and its own FFmpeg process. A failure stays on that lane. A recorder that blocks the shared capture loop for 15 seconds is ended so landscape output continues. The recorder is never relaunched over its file. On stop, FFmpeg finishes the file and the lane status shows where it was saved, or warns that it may be incomplete. Save a copy still records only the landscape canvas.
 
-This also fixes a startup deadlock in dual output with screen capture: `CapturePipeBridge` held back landscape video until the vertical encoder connected, but that encoder starts only after landscape audio connects, and FFmpeg opens audio only after reading video.
+This also fixes a startup deadlock in dual output with screen capture: `CapturePipeBridge` held back landscape video until the vertical encoder connected, but that encoder starts only after landscape audio connects, and FFmpeg opens audio only after reading video. When the primary stream reconnects while the second output is running, only the landscape pipes are replaced, so the vertical output continues.
 
 Automated tests: `tests/PulseCast.App.Tests/VerticalRecordingTests.cs`. A run with fake capture and real FFmpeg on a cloud VM produced two finished MP4 files. Dell hardware check: **NOT RUN**.
 

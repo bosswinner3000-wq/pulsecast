@@ -939,6 +939,13 @@ public sealed class StreamService : IAsyncDisposable
                 {
                     await RecreateCaptureBridgeAsync(config, generation).ConfigureAwait(false);
                 }
+                else if (_captureBridge is { PublishesVertical: true } shared)
+                {
+                    // The old landscape pipes cannot accept a second client.
+                    shared.ReopenLandscapePipes();
+                    config.CaptureVideoPipePath = shared.VideoPipePath;
+                    config.CaptureAudioPipePath = shared.AudioPipePath;
+                }
             }
 
             relaunch = await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);

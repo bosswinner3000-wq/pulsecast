@@ -16,15 +16,15 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private readonly PreviewLayerGraph? _layers;
     private readonly VerticalCanvas? _verticalCanvas;
     private readonly bool _publishVertical;
-    private readonly string _pipeLeafVideo;
-    private readonly string _pipeLeafAudio;
+    private string _pipeLeafVideo;
+    private string _pipeLeafAudio;
     private readonly string? _pipeLeafVerticalVideo;
     private readonly string? _pipeLeafVerticalAudio;
     private CancellationTokenSource? _cts;
     private Task? _videoTask;
     private Task? _audioTask;
-    private NamedPipeServerStream? _videoPipe;
-    private NamedPipeServerStream? _audioPipe;
+    private volatile NamedPipeServerStream? _videoPipe;
+    private volatile NamedPipeServerStream? _audioPipe;
     private NamedPipeServerStream? _verticalVideoPipe;
     private NamedPipeServerStream? _verticalAudioPipe;
     private byte[]? _latestPortrait;
@@ -126,7 +126,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             var landscapeConnect = _videoPipe.WaitForConnectionAsync(token);
             // FFmpeg opens audio only after reading video, and the vertical encoder starts
             // after the landscape one is connected. Waiting for it here would deadlock.
-            AcceptVertical(_verticalVideoPipe, token);
+            AcceptInBackground(_verticalVideoPipe, token);
             await landscapeConnect.ConfigureAwait(false);
 
             await PumpVideoAsync(token).ConfigureAwait(false);
@@ -137,14 +137,14 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             var landscapeConnect = _audioPipe.WaitForConnectionAsync(token);
             // FFmpeg opens audio only after reading video, and the vertical encoder starts
             // after the landscape one is connected. Waiting for it here would deadlock.
-            AcceptVertical(_verticalAudioPipe, token);
+            AcceptInBackground(_verticalAudioPipe, token);
             await landscapeConnect.ConfigureAwait(false);
 
             await PumpAudioAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
     }
 
-    private static void AcceptVertical(NamedPipeServerStream? pipe, CancellationToken token)
+    private static void AcceptInBackground(NamedPipeServerStream? pipe, CancellationToken token)
     {
         // The pumps check IsConnected, so a late vertical client joins on the next slot.
         _ = pipe?.WaitForConnectionAsync(token).ContinueWith(
@@ -201,8 +201,55 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
     }
 
+    private readonly object _landscapeGate = new();
+    private bool _stopping;
+
+    /// <summary>
+    /// Dual output only: swaps in fresh landscape pipes for a reconnecting primary
+    /// publisher. The pumps and the vertical pipes keep running.
+    /// </summary>
+    internal void ReopenLandscapePipes()
+    {
+        NamedPipeServerStream? oldVideo, oldAudio;
+        string oldVideoLeaf, oldAudioLeaf;
+        lock (_landscapeGate)
+        {
+            if (!_publishVertical || _stopping || _cts is null)
+            {
+                throw new OperationCanceledException("Capture bridge is stopping.");
+            }
+
+            var token = _cts.Token;
+            var suffix = Guid.NewGuid().ToString("N");
+            var videoLeaf = "pulsecast-v-" + suffix;
+            var audioLeaf = "pulsecast-a-" + suffix;
+            var video = new NamedPipeServerStream(
+                videoLeaf, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            var audio = new NamedPipeServerStream(
+                audioLeaf, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            AcceptInBackground(video, token);
+            AcceptInBackground(audio, token);
+
+            (oldVideo, oldAudio, oldVideoLeaf, oldAudioLeaf) = (_videoPipe, _audioPipe, _pipeLeafVideo, _pipeLeafAudio);
+            _pipeLeafVideo = videoLeaf;
+            _pipeLeafAudio = audioLeaf;
+            _videoPipe = video;
+            _audioPipe = audio;
+        }
+
+        UnblockAccept(oldVideo, oldVideoLeaf);
+        UnblockAccept(oldAudio, oldAudioLeaf);
+        DisposePipe(oldVideo);
+        DisposePipe(oldAudio);
+    }
+
     public async Task StopAsync()
     {
+        lock (_landscapeGate)
+        {
+            _stopping = true;
+        }
+
         _verticalWatchdog?.Dispose();
         try { _cts?.Cancel(); } catch { /* ignore */ }
         // Leave any held frame for a replacement bridge. Reading it here would let a
@@ -323,7 +370,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
     private async Task PumpVideoAsync(CancellationToken token)
     {
-        var pipe = _videoPipe ?? throw new InvalidOperationException("Video pipe missing.");
+        Stream pipe = _videoPipe ?? throw new InvalidOperationException("Video pipe missing.");
+        if (_publishVertical) pipe = new ReplaceableLandscapePipe(() => _videoPipe);
         var clock = Stopwatch.StartNew();
         byte[]? latest = null;
         while (!token.IsCancellationRequested)
@@ -434,7 +482,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
     private async Task PumpAudioAsync(CancellationToken token)
     {
-        var pipe = _audioPipe ?? throw new InvalidOperationException("Audio pipe missing.");
+        Stream pipe = _audioPipe ?? throw new InvalidOperationException("Audio pipe missing.");
+        if (_publishVertical) pipe = new ReplaceableLandscapePipe(() => _audioPipe);
         if (!token.IsCancellationRequested)
         {
             _session.AudioPipeline.BeginOutput(this, _session.Clock.Timestamp100Ns());

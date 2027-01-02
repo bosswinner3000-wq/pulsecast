@@ -246,6 +246,58 @@ public sealed class VerticalRecordingTests : IDisposable
         }
     }
 
+    [Fact(Timeout = 25000)]
+    public async Task PrimaryReconnect_GetsNewPipes_AndKeepsTheRecorder()
+    {
+        var pipes = new System.Collections.Concurrent.ConcurrentDictionary<string, Stream>();
+        Process? primary = null;
+        var recorderLaunches = 0;
+        await using var service = Service(args =>
+        {
+            foreach (var arg in args.Where(a => a.StartsWith(@"\\.\pipe\", StringComparison.Ordinal)))
+            {
+                var client = PipeTestIo.Connect(arg, timeoutMs: 2000);
+                lock (_clients) _clients.Add(client);
+                pipes[arg.Split('-')[1]] = client;
+            }
+
+            var process = Stub(IgnoreQuit);
+            if (IsVertical(args)) Interlocked.Increment(ref recorderLaunches);
+            else primary = process;
+            return process;
+        }, TimeSpan.FromMilliseconds(100));
+        service.TransientDisconnectOverride = _ => true;
+        service.RepublishBackoff = TimeSpan.Zero;
+
+        await using var video = new FakeVideoCaptureSource(64, 36, 10, 20, 30);
+        await using var mic = new FakeAudioCaptureSource(AudioEndpointRole.Microphone);
+        await using var session = new CaptureSession(video, mic, null);
+        await service.StartAsync(CaptureConfig(), captureSession: session);
+        Assert.Equal(StreamStatus.Running, service.Status);
+
+        foreach (var key in new[] { "vv", "va", "a" }) Drain(pipes[key]);
+        var landscape = new byte[64 * 36 * 4];
+        var oldVideo = pipes["v"];
+        Assert.Equal(landscape.Length, await PipeTestIo.ReadExactAsync(oldVideo, landscape, PipeTestIo.DefaultReadTimeout));
+
+        primary!.Kill(entireProcessTree: true);
+        PipeTestIo.Close(oldVideo);
+        PipeTestIo.Close(pipes["a"]);
+        await WaitFor(() => !ReferenceEquals(pipes["v"], oldVideo)
+                            && service.Lanes.Primary.Status == StreamStatus.Running);
+
+        Drain(pipes["a"]);
+        Assert.Equal(landscape.Length, await PipeTestIo.ReadExactAsync(pipes["v"], landscape, PipeTestIo.DefaultReadTimeout));
+        Assert.Equal(StreamStatus.Running, service.Lanes.Also!.Status);
+        Assert.Equal(1, recorderLaunches);
+        await service.StopAsync();
+    }
+
+    private static void Drain(Stream stream) => _ = Task.Run(async () =>
+    {
+        try { await stream.CopyToAsync(Stream.Null); } catch (Exception) { /* closed */ }
+    });
+
     [Fact]
     public void UsesRecordingPath_IncludesVerticalOnlyRecording()
     {
