@@ -1,0 +1,357 @@
+using PulseCast.App.Capture;
+using PulseCast.App.Capture.Wgc;
+using PulseCast.App.Models;
+using PulseCast.App.Validation;
+using Windows.Graphics.Capture;
+
+namespace PulseCast.App.Services;
+
+internal sealed record SessionReadiness(bool CanStart, string StatusText);
+
+internal sealed record HealthView(string Text, bool StepDownVisible, bool StepDownEnabled)
+{
+    public static readonly HealthView Clear = new(string.Empty, false, false);
+}
+
+/// <summary>What to show for a status. Null <see cref="Health"/> or <see cref="Activity"/> leaves it unchanged.</summary>
+internal sealed record SessionStatusView(
+    StreamStatus Status,
+    string StatusText,
+    string BadgeText,
+    bool EditingEnabled,
+    bool StopEnabled,
+    HealthView? Health,
+    string? Activity);
+
+internal sealed record StepDownView(int BitrateKbps, string Explanation, string FooterText, HealthView Health);
+
+internal sealed record LaneStatusView(string PrimaryText, string AlsoText, bool AlsoVisible);
+
+internal readonly record struct StartSaveOptions(bool AdvancedVisible, bool SavePrimaryKey, bool SaveAlsoKey);
+
+/// <summary>A picked screen or window, ready to become a capture session at start.</summary>
+internal sealed record CaptureSourceChoice(int Width, int Height, Func<StreamConfig, AudioMixer, CaptureSession> Create)
+{
+    public static CaptureSourceChoice FromItem(GraphicsCaptureItem item) => new(
+        item.Size.Width,
+        item.Size.Height,
+        (config, mixer) => CaptureSessionFactory.Create(item, config.MicrophoneDeviceId, config.LoopbackDeviceId, mixer));
+}
+
+/// <summary>The screen a <see cref="StreamSessionController"/> drives. Called on the UI thread.</summary>
+internal interface IStreamSessionView
+{
+    string ActivityText { get; set; }
+    string CurrentStreamKey { get; }
+    string CurrentAlsoStreamKey { get; }
+    void ShowStatusText(string text);
+    void SetStartEnabled(bool enabled);
+    void SetStopEnabled(bool enabled);
+    void SetEditingEnabled(bool enabled);
+    void ShowStatus(SessionStatusView view);
+    void RefreshReadiness();
+}
+
+/// <summary>
+/// Start, stop, status, and health behavior for one session, independent of any UI toolkit.
+/// Call it on the UI thread; continuations return to that thread.
+/// </summary>
+internal sealed class StreamSessionController
+{
+    internal const string PickSourceMessage = "Pick a display or window before starting Windows Capture.";
+    internal const string AlreadyRunningMessage = "Stream is already starting or running.";
+
+    private readonly StreamService _service;
+    private readonly PreferencesSession _preferences;
+    private readonly IStreamSessionView _view;
+    private readonly Func<bool> _captureSupported;
+
+    public StreamSessionController(
+        StreamService service,
+        PreferencesSession preferences,
+        IStreamSessionView view,
+        Func<bool>? captureSupported = null)
+    {
+        _service = service;
+        _preferences = preferences;
+        _view = view;
+        _captureSupported = captureSupported ?? WgcCapability.IsSupported;
+    }
+
+    public bool StartRequested { get; private set; }
+
+    /// <summary>Changes on every accepted start or stop, so older work can tell it was superseded.</summary>
+    public int Generation { get; private set; }
+
+    public Task StopInFlight { get; private set; } = Task.CompletedTask;
+
+    public LoadWarningHolder LoadWarning { get; } = new();
+
+    public bool IsActive => IsActiveStatus(_service.Status);
+
+    /// <summary>True while a start is pending or any lane is busy.</summary>
+    public bool IsBusy => StartRequested || IsActive || _service.Lanes.AnyBusy;
+
+    public SessionReadiness CheckReadiness(StreamConfig config, bool hasCaptureSource)
+    {
+        if (!StreamConfigValidator.TryValidate(config, out var problem))
+        {
+            return new SessionReadiness(false, problem);
+        }
+
+        if (config.InputKind == CaptureInputKind.WindowsCapture)
+        {
+            if (!_captureSupported())
+            {
+                return new SessionReadiness(false, WgcCapability.Describe());
+            }
+
+            if (!hasCaptureSource)
+            {
+                return new SessionReadiness(false, PickSourceMessage);
+            }
+        }
+
+        return new SessionReadiness(true,
+            _service.Status == StreamStatus.Failed && !string.IsNullOrWhiteSpace(_service.LastFailure)
+                ? DiagnosticRedactor.Redact(_service.LastFailure, config.StreamKey, config.AlsoStreamKey)
+                : "Ready");
+    }
+
+    public async Task StartAsync(StreamConfig config, CaptureSourceChoice? source, StartSaveOptions saveOptions)
+    {
+        if (!StreamConfigValidator.TryValidate(config, out var problem))
+        {
+            _view.ShowStatusText(problem);
+            _view.SetStartEnabled(false);
+            return;
+        }
+
+        if (IsBusy)
+        {
+            _view.ShowStatusText(AlreadyRunningMessage);
+            return;
+        }
+
+        CaptureSession? captureSession = null;
+        if (config.InputKind == CaptureInputKind.WindowsCapture)
+        {
+            if (source is null)
+            {
+                _view.ShowStatusText(PickSourceMessage);
+                return;
+            }
+
+            try
+            {
+                captureSession = source.Create(config, _service.Mixer);
+                config.CaptureWidth = Math.Max(1, source.Width);
+                config.CaptureHeight = Math.Max(1, source.Height);
+            }
+            catch (Exception ex)
+            {
+                _view.ShowStatusText(DiagnosticRedactor.RedactException(ex, config.StreamKey, config.AlsoStreamKey));
+                return;
+            }
+        }
+
+        StartRequested = true;
+        var generation = ++Generation;
+        _view.SetEditingEnabled(false);
+        _view.SetStartEnabled(false);
+        _view.SetStopEnabled(true);
+        _view.ShowStatusText("Starting…");
+        _view.ActivityText = "Launch requested (arguments redacted).";
+        string? keyNotice = null;
+
+        try
+        {
+            var saved = _preferences.SaveForStart(
+                config, saveOptions.AdvancedVisible, saveOptions.SavePrimaryKey, saveOptions.SaveAlsoKey);
+            keyNotice = saved.KeyNotice;
+            if (saved.ActivityNotice is not null)
+            {
+                _view.ActivityText = saved.ActivityNotice;
+            }
+
+            await _service.StartAsync(config, CancellationToken.None, captureSession, ownsCaptureSession: true)
+                .ConfigureAwait(true);
+            // Ownership transfers only while Starting/Running/Reconnecting; otherwise dispose locally.
+            if (IsActive)
+            {
+                captureSession = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (generation != Generation) return;
+            _view.ShowStatusText(DiagnosticRedactor.RedactException(ex, config.StreamKey, config.AlsoStreamKey));
+            _view.ActivityText = "Start failed.";
+            _view.SetEditingEnabled(true);
+            _view.SetStopEnabled(false);
+            _view.RefreshReadiness();
+        }
+        finally
+        {
+            if (captureSession is not null)
+            {
+                try { await captureSession.DisposeAsync().ConfigureAwait(true); } catch { /* ignore */ }
+            }
+
+            StartRequested = false;
+        }
+
+        if (generation != Generation) return;
+
+        if (!string.IsNullOrWhiteSpace(_service.LaunchArgumentsRedacted))
+        {
+            var encoderNote = string.IsNullOrWhiteSpace(_service.LastEncoderSelectionExplanation)
+                ? string.Empty
+                : " · " + _service.LastEncoderSelectionExplanation;
+            _view.ActivityText = "Launch args: " + _service.LaunchArgumentsRedacted + encoderNote;
+        }
+
+        _view.ShowStatus(DescribeStatus(_service.Status, config.StreamKey));
+        _view.ActivityText = PreferencesSession.KeepKeyNoticeVisible(keyNotice, _view.ActivityText);
+    }
+
+    public Task StopAsync() => StopInFlight = StopCoreAsync();
+
+    private async Task StopCoreAsync()
+    {
+        var generation = ++Generation;
+        _view.SetStopEnabled(false);
+        _view.ShowStatusText("Stopping…");
+
+        try
+        {
+            await _service.StopAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            if (generation != Generation) return;
+            _view.ShowStatusText(DiagnosticRedactor.RedactException(
+                ex, _view.CurrentStreamKey, _view.CurrentAlsoStreamKey));
+        }
+
+        if (generation != Generation) return;
+        _view.ShowStatus(DescribeStatus(StreamStatus.Stopped, _view.CurrentStreamKey));
+    }
+
+    public SessionStatusView DescribeStatus(StreamStatus status, string? streamKey)
+    {
+        var failure = DiagnosticRedactor.Redact(_service.LastFailure, streamKey, _view.CurrentAlsoStreamKey);
+        var text = status switch
+        {
+            StreamStatus.Starting => "Starting…",
+            StreamStatus.Running => "Running"
+                + (string.IsNullOrWhiteSpace(_service.LastCaptureBridgeSummary)
+                    ? string.Empty
+                    : " · " + _service.LastCaptureBridgeSummary) + ".",
+            StreamStatus.Failed => string.IsNullOrWhiteSpace(failure) ? "Failed" : $"Failed: {failure}",
+            StreamStatus.Reconnecting => "Reconnecting…",
+            _ => "Stopped"
+        };
+        var badge = status switch
+        {
+            StreamStatus.Starting => "Starting",
+            StreamStatus.Running => "Live",
+            StreamStatus.Failed => "Failed",
+            StreamStatus.Reconnecting => "Reconnecting",
+            _ => "Ready"
+        };
+
+        // Either lane keeps the session busy, so one failed lane never unlocks editing.
+        var lanes = _service.Lanes;
+        var busy = IsActiveStatus(status) || lanes.AnyBusy;
+        var stopEnabled = busy || status == StreamStatus.Failed
+                          || lanes.Primary.Status == StreamStatus.Failed
+                          || lanes.Also?.Status == StreamStatus.Failed;
+
+        HealthView? health = null;
+        string? activity = null;
+        if (status is StreamStatus.Stopped or StreamStatus.Failed or StreamStatus.Starting)
+        {
+            if (status is StreamStatus.Stopped or StreamStatus.Failed)
+            {
+                var summary = _service.LastPostStreamSummary;
+                if (!string.IsNullOrWhiteSpace(summary) &&
+                    !summary.StartsWith("No overload", StringComparison.OrdinalIgnoreCase))
+                {
+                    activity = summary;
+                }
+            }
+
+            // Stopped and Failed must drop the live overload line. Leaving it up made a
+            // finished session look still overloaded. Starting clears the previous session too.
+            health = HealthView.Clear;
+        }
+        else if (status == StreamStatus.Running && _service.LastHealthWarning is { } warning)
+        {
+            health = new HealthView(DescribeWarning(warning), true, true);
+        }
+
+        return new SessionStatusView(status, text, badge, !busy, stopEnabled, health, activity);
+    }
+
+    /// <summary>Shows or clears a warning. This never changes quality.</summary>
+    public HealthView DescribeHealth(StreamHealthWarning? warning) =>
+        warning is null
+            ? HealthView.Clear
+            : new HealthView(DescribeWarning(warning), true, _service.Status == StreamStatus.Running);
+
+    /// <summary>Lowers quality one step. Call only from an explicit user action.</summary>
+    public StepDownView ApplyStepDown(int currentBitrateKbps)
+    {
+        var result = _service.ApplyVideoQualityStepDown(currentBitrateKbps);
+        var bitrate = Math.Clamp(
+            result.NewBitrateKbps,
+            StreamConfigValidator.MinBitrateKbps,
+            StreamConfigValidator.MaxBitrateKbps);
+        return new StepDownView(
+            bitrate,
+            result.Explanation,
+            result.FooterText,
+            new HealthView(result.Explanation, result.Decreased, false));
+    }
+
+    public string? CurrentLoadWarning()
+    {
+        if (!string.IsNullOrWhiteSpace(LoadWarning.PlainText))
+        {
+            return LoadWarning.PlainText;
+        }
+
+        var warning = _service.HealthMonitor.ActiveWarning;
+        return warning is null ? null : DescribeWarning(warning);
+    }
+
+    public LaneStatusView DescribeLanes(string? alsoSendTo)
+    {
+        var primary = _service.Lanes.Primary.StatusLine();
+        if (_service.Lanes.Also is { } also)
+        {
+            return new LaneStatusView(primary, also.StatusLine(), true);
+        }
+
+        return DualOutput.IsEnabled(alsoSendTo)
+            ? new LaneStatusView(primary, $"{alsoSendTo} (Vertical): Stopped", true)
+            : new LaneStatusView(primary, "Also send to (Vertical): Off", false);
+    }
+
+    /// <summary>Covers output and flushes capture and replay. Returns the notice to show.</summary>
+    public string TurnPrivacyOff()
+    {
+        _service.PrivacyOff();
+        return "Privacy off — capture queues flushed; preview cleared."
+            + (string.IsNullOrWhiteSpace(_service.LastCaptureBridgeSummary)
+                ? string.Empty
+                : " " + _service.LastCaptureBridgeSummary);
+    }
+
+    private static string DescribeWarning(StreamHealthWarning warning) =>
+        warning.PlainStatus + " Next: " + warning.SuggestedAction + ".";
+
+    private static bool IsActiveStatus(StreamStatus status) =>
+        status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
+}
