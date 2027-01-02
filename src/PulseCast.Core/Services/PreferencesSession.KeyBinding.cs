@@ -233,7 +233,10 @@ internal sealed partial class PreferencesSession
     {
         var where = owner.Destination is OutputDestination.Twitch or OutputDestination.YouTube
             ? owner.Destination
-            : "another server";
+            // Only the host and port: paths and queries can carry secrets.
+            : owner.Server is not null && Uri.TryCreate(owner.ServerUrl, UriKind.Absolute, out var uri)
+                ? (uri.IsDefaultPort || uri.Port < 0 ? uri.Host : $"{uri.Host}:{uri.Port}")
+                : "another server";
         return $"Your saved {PlainName(slot)} is for {where}. It comes back when you choose that again, and a new key you enter here replaces it.";
     }
 }

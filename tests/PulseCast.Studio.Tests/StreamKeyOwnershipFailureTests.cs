@@ -37,6 +37,23 @@ public class StreamKeyOwnershipFailureTests
         Assert.Equal(OutputDestination.Twitch, ConfigurationService.Load().Destination);
     });
 
+    [Fact]
+    public void SetAsideCustomKey_NamesOnlyTheHost() => Run(rig =>
+    {
+        var vm = rig.Open(developer: false);
+        vm.Destination = OutputDestination.CustomRtmp;
+        vm.ServerUrl = "rtmps://someone:hidden@ingest.example.com:4443/private-path?token=abc";
+        vm.StreamKey = Key;
+        vm.RememberKey = true;
+        vm.Destination = OutputDestination.YouTube;
+        vm.OpenSettings.Execute(null);
+        vm.CloseSettings.Execute(null);
+
+        var status = rig.Open(developer: false).Status;
+        Assert.Contains("ingest.example.com:4443", status);
+        foreach (var hidden in new[] { "someone", "hidden", "private-path", "token", Key }) Assert.DoesNotContain(hidden, status);
+    });
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
