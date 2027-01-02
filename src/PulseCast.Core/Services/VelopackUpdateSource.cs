@@ -205,6 +205,7 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource, IUpdateRollbackSo
         File.Copy(kept, PackagePath(asset), overwrite: true);
         // A newer download must not be waiting when the earlier version starts.
         if (File.Exists(_verifiedPath)) File.Delete(_verifiedPath);
+        _safety.KeepKeyDestinationsForRollback();
         _safety.MarkRequested(record, true);
         try
         {

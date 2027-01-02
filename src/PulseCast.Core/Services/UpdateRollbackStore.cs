@@ -12,7 +12,7 @@ internal sealed record RollbackRecord(string From, string To, string PackageFile
 /// Keeps the previous app package and a copy of the settings files until the new version has
 /// run a clean session. Saved-key ciphertext is never copied, moved, or deleted here.
 /// </summary>
-internal sealed class UpdateRollbackStore(string root, string dataDirectory)
+internal sealed partial class UpdateRollbackStore(string root, string dataDirectory)
 {
     private string RollbackDirectory => Path.Combine(root, "rollback");
     private string SettingsDirectory => Path.Combine(RollbackDirectory, "settings");
@@ -148,14 +148,14 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
             var bytes = File.ReadAllBytes(file);
             // A malformed snapshot is restored as is; the app keeps saved keys when it cannot read settings.
             if (name == AppDataPaths.ConfigFileName && LoadChoices(file) is { } before && ReadObject(file) is { } saved
-                && KeepKeyChoices(saved, before, current, hasPrimary, hasAlso))
+                && (KeepKeyChoices(saved, before, current, hasPrimary, hasAlso) | KeepKeyDestinations(saved, before, current, hasPrimary, hasAlso)))
             {
                 bytes = Serialize(saved);
             }
             else if (name == AppDataPaths.ConfigFileName && IsBlank(file))
             {
                 var fresh = new JsonObject();
-                if (KeepKeyChoices(fresh, new StreamPreferences(), current, hasPrimary, hasAlso)) bytes = Serialize(fresh);
+                if (KeepKeyChoices(fresh, new StreamPreferences(), current, hasPrimary, hasAlso) | KeepKeyDestinations(fresh, new StreamPreferences(), current, hasPrimary, hasAlso)) bytes = Serialize(fresh);
             }
 
             WriteAtomic(Path.Combine(dataDirectory, name), bytes);
@@ -170,7 +170,7 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
         if (!File.Exists(savedConfig))
         {
             var fresh = new JsonObject();
-            if (KeepKeyChoices(fresh, new StreamPreferences(), current, hasPrimary, hasAlso)) WriteAtomic(config, Serialize(fresh));
+            if (KeepKeyChoices(fresh, new StreamPreferences(), current, hasPrimary, hasAlso) | KeepKeyDestinations(fresh, new StreamPreferences(), current, hasPrimary, hasAlso)) WriteAtomic(config, Serialize(fresh));
             else File.Delete(config);
         }
     }

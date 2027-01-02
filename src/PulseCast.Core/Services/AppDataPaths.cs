@@ -16,7 +16,9 @@ internal static class AppDataPaths
         ConfigFileName,
         LayoutsFileName,
         StreamKeyStore.FileName(StreamKeySlot.Primary),
-        StreamKeyStore.FileName(StreamKeySlot.Also)
+        StreamKeyStore.FileName(StreamKeySlot.Also),
+        StreamKeyBinding.FileName(StreamKeySlot.Primary),
+        StreamKeyBinding.FileName(StreamKeySlot.Also)
     ];
 
     private static string _dataDirectory = AppContext.BaseDirectory;

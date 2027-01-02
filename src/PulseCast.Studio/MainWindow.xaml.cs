@@ -92,16 +92,33 @@ public partial class MainWindow : Window
     // PasswordBox has no bindable password, so keys pass through here.
     private void OnKeyChanged(object sender, RoutedEventArgs e)
     {
-        if (ViewModel is null) return;
+        if (ViewModel is null || _syncingKey) return;
         var box = (PasswordBox)sender;
         if (box == KeyBox) ViewModel.StreamKey = box.Password;
         else ViewModel.AlsoStreamKey = box.Password;
+    }
+
+    private bool _syncingKey;
+
+    // A key moved by the view model is not a user edit, so it must not be written back.
+    private void SyncKey(PasswordBox box, string key)
+    {
+        if (box.Password == key) return;
+        _syncingKey = true;
+        try { box.Password = key; }
+        finally { _syncingKey = false; }
     }
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
         switch (e.PropertyName)
         {
+            case nameof(ShellViewModel.StreamKey):
+                SyncKey(KeyBox, ViewModel.StreamKey);
+                break;
+            case nameof(ShellViewModel.AlsoStreamKey):
+                SyncKey(AlsoKeyBox, ViewModel.AlsoStreamKey);
+                break;
             case nameof(ShellViewModel.IsVerticalPreview):
                 Preview.Attach(ViewModel.Preview);
                 break;

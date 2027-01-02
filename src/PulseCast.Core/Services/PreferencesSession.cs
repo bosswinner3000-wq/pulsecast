@@ -8,6 +8,9 @@ internal sealed record LoadedPreferences(StreamPreferences Preferences, bool Unr
 {
     /// <summary>Notice to show before the values are applied.</summary>
     public string? Notice => Unreadable ? PreferencesSession.UnreadableNotice : null;
+
+    /// <summary>True when the second address was filled in because none was saved.</summary>
+    public bool AlsoServerUrlWasBlank { get; init; }
 }
 
 /// <summary>Saved keys read at launch. A null key leaves the field as it is. Never log this.</summary>
@@ -27,7 +30,7 @@ internal sealed record StartSaveResult(string? ActivityNotice, string? KeyNotice
 /// The host owns the input fields and passes their current values in. Hosts must not call
 /// <see cref="KeyEdited"/> or <see cref="TryChangeReuse"/> while applying restored values.
 /// </summary>
-internal sealed class PreferencesSession
+internal sealed partial class PreferencesSession
 {
     internal const string UnreadableNotice = "Could not read preferences; using defaults. Saved stream keys were kept.";
     internal const string ReuseSaveFailedNotice = "Could not save the Save key for reuse setting.";
@@ -54,8 +57,9 @@ internal sealed class PreferencesSession
         }
 
         if (SafeMode.IsActive) SafeMode.Simplify(preferences);
+        var alsoBlank = string.IsNullOrWhiteSpace(preferences.AlsoServerUrl);
         Normalize(preferences);
-        return new LoadedPreferences(preferences, unreadable);
+        return new LoadedPreferences(preferences, unreadable) { AlsoServerUrlWasBlank = alsoBlank };
     }
 
     /// <summary>
@@ -69,7 +73,7 @@ internal sealed class PreferencesSession
             : OutputDestination.NormalizeSaved(preferences.Destination);
         preferences.Destination = FindChoice(OutputDestination.All, destination) ?? OutputDestination.LocalTest;
         preferences.ServerUrl = OrDefault(preferences.ServerUrl,
-            preferences.Destination == OutputDestination.CustomRtmp ? string.Empty : DefaultServerUrl);
+            OutputSettingsRules.NeedsServerUrl(preferences.Destination) ? string.Empty : DefaultServerUrl);
 
         // Blank/unknown saved encoder → Windows, NOT Auto. Explicit Auto is preserved.
         preferences.Encoder = EncoderLabels.NormalizeSaved(preferences.Encoder);
@@ -106,6 +110,11 @@ internal sealed class PreferencesSession
         var preferences = loaded.Preferences;
         var primary = RestoreOrClear(StreamKeySlot.Primary, preferences.SaveKeyForReuse, out var primaryNotice);
         var also = RestoreOrClear(StreamKeySlot.Also, preferences.SaveAlsoKeyForReuse, out var alsoNotice);
+        if (_bindKeys)
+        {
+            primary = PlaceRestored(StreamKeySlot.Primary, loaded, primary, ref primaryNotice);
+            also = PlaceRestored(StreamKeySlot.Also, loaded, also, ref alsoNotice);
+        }
 
         var notice = JoinNotices(primaryNotice, alsoNotice);
         if (notice is not null)
@@ -129,7 +138,14 @@ internal sealed class PreferencesSession
     /// </summary>
     public bool TryChangeReuse(StreamKeySlot slot, bool savePrimary, bool saveAlso, string? key, out string? notice)
     {
-        if (!TrySaveReuseFlags(savePrimary, saveAlso))
+        var enabling = slot == StreamKeySlot.Also ? saveAlso : savePrimary;
+        if (_bindKeys && !BindLegacyKeys())
+        {
+            notice = ReuseSaveFailedNotice;
+            return false;
+        }
+
+        if (!TrySaveReuseFlags(savePrimary, saveAlso, _bindKeys && enabling && !string.IsNullOrEmpty(key) ? slot : null))
         {
             notice = ReuseSaveFailedNotice;
             return false;
@@ -144,6 +160,7 @@ internal sealed class PreferencesSession
     {
         if (SafeMode.IsActive) return enabled ? SafeMode.ReadOnlyNotice : null;
         State(slot).RestoreUnresolved = false;
+        if (_bindKeys) return PersistEdited(slot, enabled, key);
         return Persist(slot, enabled, key);
     }
 
@@ -159,6 +176,7 @@ internal sealed class PreferencesSession
             prefs.FirstRunCompleted = true;
             prefs.SaveKeyForReuse = savePrimary;
             prefs.SaveAlsoKeyForReuse = saveAlso;
+            if (_bindKeys && !PrepareStart(config)) throw new IOException(StartSaveFailedNotice);
             ConfigurationService.Save(prefs);
             var primaryNotice = Persist(StreamKeySlot.Primary, savePrimary, config.StreamKey);
             var keyNotice = JoinNotices(primaryNotice, Persist(StreamKeySlot.Also, saveAlso, config.AlsoStreamKey));
@@ -232,7 +250,7 @@ internal sealed class PreferencesSession
         }
     }
 
-    private static bool TrySaveReuseFlags(bool savePrimary, bool saveAlso)
+    private bool TrySaveReuseFlags(bool savePrimary, bool saveAlso, StreamKeySlot? withTarget)
     {
         try
         {
@@ -243,6 +261,7 @@ internal sealed class PreferencesSession
 
             prefs.SaveKeyForReuse = savePrimary;
             prefs.SaveAlsoKeyForReuse = saveAlso;
+            if (withTarget is { } slot) State(slot).Shown.ApplyTo(slot, prefs);
             ConfigurationService.Save(prefs);
             return true;
         }
@@ -300,7 +319,7 @@ internal sealed class PreferencesSession
 
     private static string? PersistCore(StreamKeySlot slot, SlotState state, bool enabled, string? key)
     {
-        if (enabled && string.IsNullOrEmpty(key) && state.RestoreUnresolved)
+        if (enabled && string.IsNullOrEmpty(key) && (state.RestoreUnresolved || state.HeldElsewhere))
         {
             return null;
         }
@@ -308,11 +327,16 @@ internal sealed class PreferencesSession
         if (!enabled || string.IsNullOrEmpty(key))
         {
             state.RestoreUnresolved = false;
+            state.Saved = null;
+            state.Legacy = false;
             return StreamKeyStore.Delete(slot) ? null : ClearFailedNotice(slot);
         }
 
-        if (StreamKeyStore.TrySave(slot, key, out var error))
+        var target = state.Shelf?.Owner;
+        if (StreamKeyStore.TrySave(slot, key, target, out var error))
         {
+            state.Saved = target;
+            state.Legacy = false;
             return null;
         }
 
@@ -355,5 +379,12 @@ internal sealed class PreferencesSession
     {
         public bool RestoreUnresolved { get; set; }
         public string? SaveNotice { get; set; }
+        public StreamKeyShelf? Shelf { get; set; }
+        public StreamKeyTarget Shown { get; set; } = StreamKeyTarget.Of(string.Empty, string.Empty);
+        public StreamKeyTarget? Saved { get; set; }
+        public bool Legacy { get; set; }
+
+        /// <summary>The saved key belongs to another server, so an empty field must not delete it.</summary>
+        public bool HeldElsewhere => Shelf is not null && Saved is not null && !(Shown.Sends && Saved.SameServer(Shown));
     }
 }

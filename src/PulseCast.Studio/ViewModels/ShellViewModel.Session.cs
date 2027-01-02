@@ -80,7 +80,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         PickScreen = RelayCommand.Async(PickScreenAsync, () => _editing && !_picking && UsesScreen);
         LowerQuality = new RelayCommand(ApplyStepDown, () => _health.StepDownEnabled);
 
-        var loaded = _preferences.Load();
+        var loaded = PreferencesSession.UseBoundTargets(_preferences.Load());
         _settings = new OutputSettings(loaded.Preferences);
         // The bundled FFmpeg ignores a certificate file and no field edits it, so a saved one is dropped.
         _settings.TlsCaFilePath = string.Empty;
@@ -89,6 +89,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _isAdvancedOpen = loaded.Preferences.AdvancedSettingsVisible;
         _rememberKey = loaded.Preferences.SaveKeyForReuse;
         _rememberAlsoKey = loaded.Preferences.SaveAlsoKeyForReuse;
+        BindKeysToServers(loaded);
         var restored = _preferences.RestoreKeys(loaded);
         _settings.StreamKey = restored.PrimaryKey ?? string.Empty;
         _settings.AlsoStreamKey = restored.AlsoKey ?? string.Empty;
@@ -174,16 +175,18 @@ public sealed partial class ShellViewModel : IStreamSessionView
         {
             if (value is null || value == _settings.Destination) return;
             _settings.ChangeDestination(value);
+            var notice = MoveKey(StreamKeySlot.Primary);
             Edited(nameof(Destination), nameof(ServerUrl), nameof(SaveCopy), nameof(IsStreaming),
                 nameof(IsServerUrlVisible), nameof(HasServerUrlHint), nameof(KeyLabel), nameof(ProtocolNote), nameof(HasProtocolNote),
                 nameof(GoLiveLabel), nameof(Summary), nameof(PreviewMessage));
+            ShowNotice(notice);
         }
     }
 
     public string ServerUrl
     {
         get => _settings.ServerUrl;
-        set { if (value != _settings.ServerUrl) { _settings.ServerUrl = value; Edited(); } }
+        set { if (value != _settings.ServerUrl) { _settings.ServerUrl = value; MoveServer(StreamKeySlot.Primary, nameof(ServerUrl)); } }
     }
 
     public string StreamKey
@@ -281,9 +284,11 @@ public sealed partial class ShellViewModel : IStreamSessionView
         {
             if (value is null || value == _settings.AlsoSendTo) return;
             _settings.ChangeAlsoSendTo(value);
+            var notice = MoveKey(StreamKeySlot.Also);
             IsVerticalPreview = HasAlso;
             Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(NeedsAlsoDetails), nameof(AlsoNote),
                 nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary));
+            ShowNotice(notice);
             RefreshLanes();
         }
     }
@@ -291,7 +296,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public string AlsoServerUrl
     {
         get => _settings.AlsoServerUrl;
-        set { if (value != _settings.AlsoServerUrl) { _settings.AlsoServerUrl = value; Edited(); } }
+        set { if (value != _settings.AlsoServerUrl) { _settings.AlsoServerUrl = value; MoveServer(StreamKeySlot.Also, nameof(AlsoServerUrl)); } }
     }
 
     public string AlsoStreamKey
@@ -541,7 +546,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             ? PreferencesSession.TrySaveAdvancedVisible(IsAdvancedOpen)
             : StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } invalid
                 ? $"Settings were not saved. {invalid}"
-                : PreferencesSession.TrySaveSettings(BuildConfig(), IsAdvancedOpen);
+                : _preferences.SaveSettings(BuildConfig(), IsAdvancedOpen);
 
         var showingSaveNotice = _saveNotice is not null && _notice == _saveNotice;
         if (problem is null)

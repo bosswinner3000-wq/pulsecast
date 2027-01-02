@@ -43,6 +43,10 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 
 `CapturePipeBridge` reads back and composes only the newest screen frame in each output slot. `WgcCaptureSource` holds that frame until the slot and reuses its staging texture and frame buffers. `StreamService` skips the per-frame copy when replay, virtual camera, and studio are off. Privacy off discards the held frame. The held-frame test now changes frames from inside the pump's read, so a slow runner cannot miss the output slot (13 of 13 **PASS** in five local runs). Automated tests: **PASS** in Windows CI on `5bff297`; results for the final head are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
 
+## Stream keys stay with their server
+
+Changing the destination or the server (scheme, host, or port) sets the stream key aside in memory and clears both key boxes. Choosing that server again brings the key back. Saved ciphertext is never deleted by a switch. Saving a remembered key also saves its destination, and a small file beside the ciphertext records which server the key belongs to. The ciphertext format is unchanged, and keys from earlier versions load with the saved destination. One key per output is remembered on disk. Rollback keeps the destination that matches each saved key. Custom SRT and WHIP start with an empty address outside developer options. Real UI and installer rollback: **NOT RUN**.
+
 ## Engine timing and overload detection
 
 `CaptureFramePacer` keeps output slots on the wall clock. `CapturePipeBridge` fills missed slots by repeating the latest frame, up to 1 second per catch-up (skipped while the encoder reads too slowly), and repaints overlays on every slot so the camera keeps moving on a static screen. Frames from before privacy off are never repeated. `StreamHealthMonitor` scores the last 3 seconds, excludes repeated frames from the frame rate, and records trigger details in `pipeline-last.json`. Step-down stays click-only with the 500 kbps floor. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
