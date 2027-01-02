@@ -57,6 +57,12 @@ While output keeps real time, repeated frames alone now raise the warning only b
 
 The A/V sync analyzer now finds beeps from their tone level, because the earlier ratio detector fired on background noise, and it pads audio that starts after the video. The cause of the single +60 ms marker on Jan 2 is **NEEDS CONFIRMATION**. The sync status in the app and on the remote page stays hidden until a measured value exists. Measuring it needs a known flash and beep, which ordinary streams lack. CI results are recorded on the PR. Dell retest: **NOT RUN**.
 
+## Reconnect on a static screen and stalled outputs
+
+When a reconnect or encoder fallback replaces the capture bridge, the newest screen frame, without overlays, moves to the new bridge, so a still screen no longer holds up the restart. Overlays are drawn again. A frame from before privacy off is never carried over.
+
+With two outputs, each streaming encoder now has a stall watchdog. If one stops taking video or sound for 15 seconds, it is ended and handled as a dropped connection, which frees the other output. The other output pauses until then. Single output and a main output that only records are not watched, and the vertical recorder keeps its own watchdog. The FFmpeg command line is unchanged. The second output reconnects onto new pipes (#79). Regression tests failed before the fix and **PASS** after it, including with the bundled FFmpeg. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
 ## Thread pool stalls
 
 The WASAPI capture loops and the FFmpeg stdout and stderr reads block for a whole session, so each now runs on its own thread (`DedicatedThread`). On the thread pool they could hold every worker on a machine with few CPUs, which stalled start and stop for several seconds. The RTMP tests no longer raise the minimum thread count. Regression tests failed before the fix and **PASS** after it. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.

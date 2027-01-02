@@ -379,6 +379,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
         }
 
         _verticalWatchdog?.Dispose();
+        _landscapeWatchdog?.Dispose();
         try { _cts?.Cancel(); } catch { /* ignore */ }
         // Leave any held frame for a replacement bridge. Reading it here would let a
         // stalled GPU readback block this bounded teardown.
@@ -404,6 +405,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
         }
 
         await AwaitPumpsAsync(_videoTask, _audioTask).ConfigureAwait(false);
+        if (!_previewOnly && _videoTask is { IsCompleted: true }) HandOverLiveFrame();
         _session.AudioPipeline.ReleaseHold(this);
 
         DisposePipe(videoPipe);
@@ -499,7 +501,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
     private async Task PumpVideoAsync(CancellationToken token)
     {
         Stream? pipe = _previewOnly ? null : _videoPipe ?? throw new InvalidOperationException("Video pipe missing.");
-        if (_publishVertical) pipe = new ReplaceableLandscapePipe(() => _videoPipe);
+        if (_publishVertical) pipe = WatchedLandscapePipe(() => _videoPipe, VerticalWriteWatchdog.Video);
         var clock = Stopwatch.StartNew();
         var telemetry = _compositor.Telemetry;
         byte[]? baseFrame = null; // Composed screen without overlays.
@@ -643,6 +645,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                     else
                     {
                         _session.HeldScreen = null;
+                        _liveHeld = new HeldScreenFrame(baseFrame, VideoWidth, VideoHeight, epoch);
                     }
                 }
                 finally
@@ -872,7 +875,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
     private async Task PumpAudioAsync(CancellationToken token)
     {
         Stream pipe = _audioPipe ?? throw new InvalidOperationException("Audio pipe missing.");
-        if (_publishVertical) pipe = new ReplaceableLandscapePipe(() => _audioPipe);
+        if (_publishVertical) pipe = WatchedLandscapePipe(() => _audioPipe, VerticalWriteWatchdog.Audio);
         if (!token.IsCancellationRequested)
         {
             _session.AudioPipeline.BeginOutput(this, _session.Clock.Timestamp100Ns());

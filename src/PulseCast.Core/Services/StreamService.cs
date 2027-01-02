@@ -1437,7 +1437,7 @@ public sealed partial class StreamService : IAsyncDisposable
 
             var owned = started;
             candidate = null; // ownership transferred to caller
-            return (owned, exitedTcs.Task);
+            return (owned, WatchForStall(config, owned, exitedTcs.Task, vertical: false));
         }
         catch
         {
@@ -1765,7 +1765,7 @@ public sealed partial class StreamService : IAsyncDisposable
 
             var owned = started;
             candidate = null;
-            return (owned, exitedTcs.Task);
+            return (owned, WatchForStall(config, owned, exitedTcs.Task, vertical: true));
         }
         catch
         {
