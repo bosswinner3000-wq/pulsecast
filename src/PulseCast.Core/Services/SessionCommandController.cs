@@ -58,11 +58,24 @@ internal sealed class SessionCommandController
             virtualCameraEnabled: () => service.VirtualCamera.IsEnabled,
             alsoSendToPlain: () => view.AlsoSendTo)
         {
-            BeginCommand = BeginRemoteCommand
+            BeginCommand = BeginRemoteCommand,
+            NextLayout = () => NextLayoutHandler,
+            ChooseLayout = kind => LayoutHandler?.Invoke(kind) == true,
+            UpNext = () => UpNextName?.Invoke()
         };
     }
 
     public ILocalControlSurface Surface { get; }
+
+    /// <summary>Optional host handlers, so remote and hotkey commands take the same path as the host's buttons.</summary>
+    public Action? HideHandler { get; init; }
+    public Func<Task>? StopHandler { get; init; }
+    public Action? NextLayoutHandler { get; init; }
+    public Func<NamedLayoutKind, bool>? LayoutHandler { get; init; }
+    public Func<string?>? UpNextName { get; init; }
+
+    /// <summary>Optional check that something worth showing is staged.</summary>
+    public Func<bool>? CanTake { get; init; }
 
     public bool ReplaySaveInFlight { get; private set; }
 
@@ -175,7 +188,7 @@ internal sealed class SessionCommandController
             return;
         }
 
-        if (!_service.Studio.Take(out var applied))
+        if (CanTake?.Invoke() == false || !_service.Studio.Take(out var applied))
         {
             _view.ShowStatusText("Nothing is staged in Studio Preview to take.");
             _view.RefreshStudio();
@@ -189,7 +202,7 @@ internal sealed class SessionCommandController
                 e => string.Equals(e.DisplayName, look, StringComparison.OrdinalIgnoreCase));
             if (entry is not null)
             {
-                _service.Layouts.Apply(entry.Kind);
+                _service.Studio.ApplyTaken(() => _service.Layouts.Apply(entry.Kind));
             }
         }
 
@@ -215,9 +228,11 @@ internal sealed class SessionCommandController
     {
         if (_session.CanStop)
         {
-            _ = _session.StopAsync();
+            _ = StopSession();
         }
     }
+
+    private Task StopSession() => StopHandler?.Invoke() ?? _session.StopAsync();
 
     private void SetPrivacyOff(bool privacyOff)
     {
@@ -230,7 +245,8 @@ internal sealed class SessionCommandController
         // A cover left from idle must not swallow a request to end a session that is starting.
         if (!_service.Preview.IsPrivacyCoverVisible || _session.IsBusy)
         {
-            _view.ShowActivity(_session.TurnPrivacyOff());
+            if (HideHandler is not null) HideHandler();
+            else _view.ShowActivity(_session.TurnPrivacyOff());
         }
     }
 
@@ -273,7 +289,7 @@ internal sealed class SessionCommandController
             return null;
         }
 
-        await (_session.CanStop ? _session.StopAsync() : _session.StopInFlight).ConfigureAwait(true);
+        await (_session.CanStop ? StopSession() : _session.StopInFlight).ConfigureAwait(true);
         return _session.IsActive ? "PulseCast could not stop the stream. Check the PC." : null;
     }
 

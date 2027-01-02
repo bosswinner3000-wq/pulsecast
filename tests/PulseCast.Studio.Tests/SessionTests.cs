@@ -27,6 +27,8 @@ internal sealed class Rig : IDisposable
     }
 
     public StreamService Service { get; private set; } = null!;
+    public string Dir => _dir;
+    public AdvancedHost Advanced { get; set; } = new() { LoadLicenses = () => null, OpenReports = () => true, RemoteBindAddress = "127.0.0.1" };
     public List<string[]> Launches { get; } = [];
     public PickedSource NextPick { get; set; } = Pick(CaptureSelectionOutcome.Selected);
 
@@ -49,6 +51,7 @@ internal sealed class Rig : IDisposable
             Post = a => dispatcher.BeginInvoke(a),
             PickSource = () => Task.FromResult(NextPick),
             CaptureSupported = () => true,
+            Advanced = Advanced,
             SaveLayouts = app,
             OpenGuideOnFirstRun = app
         });

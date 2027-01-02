@@ -30,10 +30,6 @@ public sealed partial class ShellViewModel : ObservableObject
             SaveSettings();
         });
 
-        var notConnected = new RelayCommand(() => { }, () => false);
-        ShowThisNow = notConnected;
-        SaveReplay = notConnected;
-        OpenRemote = notConnected;
     }
 
     public RelayCommand ToggleTheme { get; private set; } = null!;
@@ -45,9 +41,6 @@ public sealed partial class ShellViewModel : ObservableObject
     public RelayCommand SaveReplay { get; private set; } = null!;
     public RelayCommand OpenSetupGuide { get; private set; } = null!;
     public RelayCommand OpenRemote { get; private set; } = null!;
-
-    /// <summary>Replay and studio mode arrive in a later slice.</summary>
-    public bool AreFeaturesConnected => false;
 
     public string Status
     {
@@ -101,7 +94,7 @@ public sealed partial class ShellViewModel : ObservableObject
         set { if (Set(ref _isSettingsOpen, value)) Raise(nameof(IsShellEnabled)); }
     }
 
-    public bool IsShellEnabled => !IsSettingsOpen && Guide is not { IsOpen: true };
+    public bool IsShellEnabled => !IsSettingsOpen && !IsOverlayOpen && Guide is not { IsOpen: true };
 
     public bool IsAdvancedOpen
     {
@@ -121,12 +114,12 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsStudioModeOn
     {
         get => _isStudioModeOn;
-        set => Set(ref _isStudioModeOn, value);
+        set { if (Set(ref _isStudioModeOn, value)) StudioModeChanged(); }
     }
 
     public bool IsReplayOn
     {
         get => _isReplayOn;
-        set => Set(ref _isReplayOn, value);
+        set { if (Set(ref _isReplayOn, value)) ApplyAdvanced(); }
     }
 }

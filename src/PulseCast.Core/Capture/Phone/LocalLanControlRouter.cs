@@ -389,6 +389,11 @@ public sealed class LocalLanControlRouter
             ["virtualCameraEnabled"] = status.VirtualCameraEnabled,
             ["alsoSendTo"] = status.AlsoSendToPlain
         };
+        if (status.UpNextPlain is not null)
+        {
+            payload["upNext"] = status.UpNextPlain;
+        }
+
         if (commandError is not null)
         {
             payload["commandError"] = commandError;

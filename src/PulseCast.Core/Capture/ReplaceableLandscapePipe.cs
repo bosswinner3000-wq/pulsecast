@@ -22,7 +22,9 @@ internal sealed class ReplaceableLandscapePipe(Func<NamedPipeServerStream?> curr
 
             await pipe.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
         }
+        // Disposing a pipe cancels its pending write. Only the pump's own token may stop the pump.
         catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException
+                                       or OperationCanceledException
                                    && !cancellationToken.IsCancellationRequested)
         {
             throw new IOException("Landscape pipe was replaced.", ex);
