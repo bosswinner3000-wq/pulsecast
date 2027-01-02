@@ -19,7 +19,8 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574de58880cc2c2d5d129f3480738734f837`) |
 | **Engine separation, slice 4: remote and hotkey commands (PR #35)** | **Merged** (`c607c8bf7e426d9d2ba2db1eb37ed6a396aac786`) |
 | **Engine separation, slice 5: cameras and layouts** | **In review on `cursor/core-cameras-layouts-8a28`** |
-| **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
+| **6.1 phase 3: quiet updates (PR #36)** | **Merged** (`3699045`) |
+| **6.1 phase 5: local reports (PR #44)** | **In review on `cursor/local-reports-a6f9`** |
 
 ## Frame processing (PR #30)
 
@@ -63,8 +64,10 @@ Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (ma
 
 Phase 3 adds quiet updates from GitHub Releases. They download in the background and apply when the app closes while idle, or on the next launch if it was closed during a session. `scripts/Test-Installer.ps1 -UpdateFeed` passed on a Windows Server 2022 cloud VM (0.6.1 to 0.6.2 from a local feed; settings and a dummy saved key survived). Updating from a real GitHub release: **NOT RUN** (no release is published). Dell check: **NOT RUN**.
 
+Phase 5 adds local crash and per-session performance reports in `%LOCALAPPDATA%\PulseCast\telemetry\reports`, opened from a link in Advanced. Reports hold allowlisted fields only and never leave the PC. Dell check: **NOT RUN**.
+
 ### Exact next step
-- 6.1 phase 5 (local crash and performance reports). Phase 4 (bundled FFmpeg) is handled separately.
+- Phase 4 (bundled FFmpeg) is handled separately. 6.2 update safety follows.
 
 ## Live camera capture (PR #22)
 
