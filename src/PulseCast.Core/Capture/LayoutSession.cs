@@ -179,7 +179,10 @@ public sealed class LayoutSession
         _graph.Changed -= OnGraphChanged;
     }
 
-    public void Apply(NamedLayoutKind kind)
+    public void Apply(NamedLayoutKind kind) => Apply(kind, keepCameraState: false);
+
+    // keepCameraState leaves a hidden or removed camera layer as the user left it.
+    private void Apply(NamedLayoutKind kind, bool keepCameraState)
     {
         if (kind is not NamedLayoutKind.Screen
             and not NamedLayoutKind.ScreenAndCamera
@@ -207,10 +210,10 @@ public sealed class LayoutSession
                         ApplyScreenHonesty();
                         break;
                     case NamedLayoutKind.ScreenAndCamera:
-                        EnsureCamera(pip: true);
+                        EnsureCamera(pip: true, keepCameraState);
                         break;
                     case NamedLayoutKind.Camera:
-                        EnsureCamera(pip: false);
+                        EnsureCamera(pip: false, keepCameraState);
                         break;
                 }
             }
@@ -233,7 +236,7 @@ public sealed class LayoutSession
 
         if (current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera)
         {
-            Apply(current);
+            Apply(current, keepCameraState: true);
         }
     }
 
@@ -292,10 +295,17 @@ public sealed class LayoutSession
         _autoHiddenByScreen.Clear();
     }
 
-    private void EnsureCamera(bool pip)
+    private void EnsureCamera(bool pip, bool keepCameraState)
     {
         var layout = pip ? NamedLayoutKind.ScreenAndCamera : NamedLayoutKind.Camera;
         var camera = _graph.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub);
+        if (camera is null && keepCameraState)
+        {
+            _honestyNote = pip ? ScreenAndCameraWaitingHonesty : CameraWaitingHonesty;
+            _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
+            return;
+        }
+
         if (camera is null)
         {
             camera = _graph.AddFromCatalog(PreviewLayerKind.CameraStub);
@@ -344,7 +354,11 @@ public sealed class LayoutSession
             _statusLine = pip ? "Layout: Screen and camera" : "Layout: Camera";
         }
 
-        _graph.SetVisible(camera.Id, true);
+        if (!keepCameraState)
+        {
+            _graph.SetVisible(camera.Id, true);
+        }
+
         _graph.Select(camera.Id);
         _graph.NotifyMutated();
     }
@@ -465,15 +479,9 @@ public sealed class LayoutSession
             _autoHiddenByScreen.UnionWith(state.AutoHidden);
         }
 
-        var camera = _graph.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub);
-        var visible = camera?.Visible ?? true;
         if (state.Current != NamedLayoutKind.Screen)
         {
-            Apply(state.Current);
-            if (camera is not null && !visible)
-            {
-                _graph.SetVisible(camera.Id, false);
-            }
+            Apply(state.Current, keepCameraState: true);
         }
         else
         {

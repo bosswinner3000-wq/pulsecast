@@ -98,7 +98,11 @@ internal sealed class SavedLayouts : IDisposable
     private readonly TimeSpan _delay;
     private readonly object _gate = new();
     private readonly object _writeGate = new();
+    // Never call into the engine while holding _gate; engine events take it.
     private readonly Dictionary<string, (string DeviceId, string? Mode)> _missing = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string DeviceId, string Mode)> _pendingModes = new(StringComparer.Ordinal);
+    private readonly object _bindGate = new();
+    private int _deferMissingNotice;
     private readonly Timer _timer;
     private string? _lastWritten;
     private bool _canSave = true;
@@ -184,13 +188,13 @@ internal sealed class SavedLayouts : IDisposable
             notice = UnavailableNotice;
         }
 
+        var deferred = false;
         if (file is not null)
         {
+            var listing = _service.Cameras.IsListing;
             Restore(file);
-            if (_missing.Count > 0 || (file.CameraId is { } id && _service.Cameras.FindById(id) is null))
-            {
-                notice = MissingCameraNotice;
-            }
+            deferred = listing;
+            if (!listing && AnyCameraMissing()) notice = MissingCameraNotice;
         }
 
         _lastWritten = Serialize(Capture());
@@ -200,7 +204,37 @@ internal sealed class SavedLayouts : IDisposable
         _service.Cameras.Changed += OnCamerasChanged;
         _cameras.CameraChosen += OnCameraChosen;
         _cameras.IsAwaitingSavedDevice = IsAwaiting;
+        // Catch a listing that finished before the subscription.
+        OnCamerasChanged();
+        if (deferred)
+        {
+            if (!_service.Cameras.IsListing)
+            {
+                OnCamerasChanged();
+                if (AnyCameraMissing()) notice = MissingCameraNotice;
+            }
+            else
+            {
+                Volatile.Write(ref _deferMissingNotice, 1);
+                OnCamerasChanged();
+            }
+        }
+
         return notice;
+    }
+
+    /// <summary>Raised, possibly off the UI thread, when a notice had to wait for camera listing.</summary>
+    public event Action<string>? NoticeReady;
+
+    /// <summary>Call when the secrets provider's values change, so saved text is checked again.</summary>
+    public void SecretsChanged() => Schedule();
+
+    private bool AnyCameraMissing()
+    {
+        var chosen = _cameras.ChosenCameraId;
+        if (chosen is not null && _service.Cameras.FindById(chosen) is null) return true;
+        var live = _service.Layers.Layers;
+        lock (_gate) return live.Any(l => _missing.ContainsKey(l.Id) && !l.IsBoundToDevice);
     }
 
     /// <summary>Writes now if anything changed. Returns false when the write failed.</summary>
@@ -265,10 +299,13 @@ internal sealed class SavedLayouts : IDisposable
     private void OnCameraChosen()
     {
         var chosen = _cameras.ChosenCameraId is { } id ? _service.Cameras.FindById(id) : null;
+        var layers = _service.Layers.Layers;
+        lock (_bindGate)
         lock (_gate)
         {
-            foreach (var layer in _service.Layers.Layers)
+            foreach (var layer in layers)
             {
+                if (chosen is null || CameraLayerBinder.KindForLayer(layer.Kind) == chosen.Kind) _pendingModes.Remove(layer.Id);
                 if (chosen is null || layer.IsBoundToDevice || CameraLayerBinder.KindForLayer(layer.Kind) == chosen.Kind)
                 {
                     _missing.Remove(layer.Id);
@@ -281,20 +318,47 @@ internal sealed class SavedLayouts : IDisposable
 
     private void OnCamerasChanged()
     {
+        var listed = !_service.Cameras.IsListing;
         var bound = false;
-        lock (_gate)
+        lock (_bindGate)
         {
             foreach (var layer in _service.Layers.Layers)
             {
-                if (_missing.TryGetValue(layer.Id, out var saved) && TryBind(layer, saved.DeviceId, saved.Mode))
+                (string DeviceId, string? Mode) saved;
+                (string DeviceId, string Mode) pending;
+                bool missing, waiting;
+                lock (_gate)
                 {
-                    _missing.Remove(layer.Id);
+                    missing = _missing.TryGetValue(layer.Id, out saved);
+                    waiting = _pendingModes.TryGetValue(layer.Id, out pending);
+                }
+
+                if (missing && TryBind(layer, saved.DeviceId, saved.Mode))
+                {
+                    lock (_gate) _missing.Remove(layer.Id);
                     bound = true;
+                }
+                else if (waiting)
+                {
+                    if (layer.BoundDeviceId != pending.DeviceId || layer.BoundModeKey is not null)
+                    {
+                        lock (_gate) _pendingModes.Remove(layer.Id);
+                    }
+                    else if (_service.Cameras.FindById(pending.DeviceId) is { Modes.Count: > 0 })
+                    {
+                        lock (_gate) _pendingModes.Remove(layer.Id);
+                        bound |= TryBind(layer, pending.DeviceId, pending.Mode);
+                    }
                 }
             }
         }
 
         if (bound) _service.Layers.NotifyMutated();
+
+        if (listed && Interlocked.Exchange(ref _deferMissingNotice, 0) == 1 && AnyCameraMissing())
+        {
+            NoticeReady?.Invoke(MissingCameraNotice);
+        }
     }
 
     private string SetAside()
@@ -415,6 +479,7 @@ internal sealed class SavedLayouts : IDisposable
         {
             // Modes may still be probing; keep the choice for when they arrive.
             _service.Layouts.RememberCameraMode(deviceId, modeKey);
+            lock (_gate) _pendingModes[layer.Id] = (deviceId, modeKey);
         }
 
         var mode = device.Modes.FirstOrDefault(m => m.IdentityKey == modeKey) ?? _service.Layouts.ResolvePreferredMode(device);
@@ -454,6 +519,7 @@ internal sealed class SavedLayouts : IDisposable
             lock (_gate)
             {
                 if (deviceId is null && _missing.TryGetValue(layer.Id, out var missing)) (deviceId, mode) = missing;
+                else if (mode is null && _pendingModes.TryGetValue(layer.Id, out var pending) && pending.DeviceId == deviceId) mode = pending.Mode;
             }
 
             if (deviceId is not null && mode is null) mode = state.Modes.GetValueOrDefault(deviceId);

@@ -172,6 +172,99 @@ public class SavedLayoutsTests : IAsyncLifetime
         Assert.DoesNotContain(Phone, File.ReadAllText(FilePath));
     }
 
+    [Fact]
+    public void HiddenOrRemovedCamera_StaysThatWayAcrossRefresh()
+    {
+        var first = Launch();
+        first.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        first.Service.Layers.SetVisible(first.Service.Layers.Layers[0].Id, false);
+        first.Store.Dispose();
+
+        var second = Launch();
+        second.Hub.Refresh();
+        Assert.False(second.Service.Layers.Layers[0].Visible);
+        second.Service.Layers.Remove(second.Service.Layers.Layers[0].Id);
+        second.Store.Dispose();
+
+        var third = Launch();
+        third.Hub.Refresh();
+        Assert.Empty(third.Service.Layers.Layers);
+        Assert.Equal("Layout: Camera", third.Service.Layouts.StatusLine);
+        third.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        Assert.True(Assert.Single(third.Service.Layers.Layers).Visible);
+    }
+
+    [Fact]
+    public void SavedMode_AppliesWhenModesArriveLater()
+    {
+        var slow = new CameraCaptureMode(640, 480, 15, "YUY2");
+        var full = Device("card", CameraDeviceKind.CaptureCard) with { Modes = [new CameraCaptureMode(1280, 720, 30, "MJPG"), slow] };
+        var first = Launch(Only(full));
+        first.Service.Layers.AddFromSource(SourceKind.CaptureCard);
+        first.Cameras.ApplyCamera("card", slow);
+        first.Store.Dispose();
+
+        var devices = Only(full with { Modes = [] });
+        var second = Launch(devices);
+        var layer = second.Service.Layers.Layers[0];
+        Assert.Null(layer.BoundModeKey);
+        devices.Add(full);
+        second.Hub.Refresh();
+        Assert.Equal(slow.IdentityKey, layer.BoundModeKey);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BackgroundListing_DefersMissingNotice(bool present)
+    {
+        var first = Launch(Only(CameraListingTests.Device(new CameraCaptureMode(1920, 1080, 30, "MJPG"))));
+        first.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        first.Cameras.ApplyCamera("cam", null);
+        first.Store.Dispose();
+
+        using var gate = new ManualResetEventSlim();
+        var enumerator = new CameraListingTests.ScriptedEnumerator(() => gate.Wait(TimeSpan.FromSeconds(10)) && present);
+        var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher(), null, TimeSpan.FromMilliseconds(1));
+        var service = new StreamService(_ => throw new InvalidOperationException(), hub);
+        _services.Add(service);
+        var cameras = new CameraLayoutController(service);
+        using var store = new SavedLayouts(service, cameras, FilePath);
+        string? later = null;
+        store.NoticeReady += n => later = n;
+        Assert.Null(store.Load());
+        var waiting = cameras.ListDevices(null);
+        Assert.True(waiting.Items[0].AwaitingDevices);
+
+        gate.Set();
+        await hub.InitialListing.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(present ? null : SavedLayouts.MissingCameraNotice, later);
+        Assert.Equal(present ? "cam" : null, service.Layers.Layers[0].BoundDeviceId);
+        var list = cameras.ListDevices(waiting.Items[0]);
+        Assert.Equal(present ? "cam" : null, list.Items[list.SelectedIndex].Id);
+    }
+
+    [Fact]
+    public async Task SecretsChanged_RescrubsSavedText()
+    {
+        var secrets = new string[1];
+        var run = Launch(secrets: secrets, delay: TimeSpan.FromMilliseconds(50));
+        run.Service.Layers.SetText(run.Service.Layers.AddFromSource(SourceKind.Text).Id, "later-dummy-key");
+        run.Store.Save();
+        Assert.Contains("later-dummy-key", File.ReadAllText(FilePath));
+        secrets[0] = "later-dummy-key";
+        run.Store.SecretsChanged();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50);
+            try { if (!File.ReadAllText(FilePath).Contains("later-dummy-key")) return; }
+            catch (IOException) { }
+        }
+
+        Assert.Fail("The saved text was not checked again.");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("{not json")]

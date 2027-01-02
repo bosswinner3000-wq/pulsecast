@@ -126,7 +126,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     }
 
     /// <summary>The window the app runs, which keeps layouts and sources between launches.</summary>
-    internal static MainForm CreateWithSavedLayouts() => new(new StreamService(), SavedLayouts.DefaultPath);
+    internal static MainForm CreateWithSavedLayouts(StreamService service) => new(service, SavedLayouts.DefaultPath);
 
     internal MainForm(StreamService streamService, string? savedLayoutsPath)
     {
@@ -137,6 +137,10 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         if (savedLayoutsPath is not null)
         {
             _savedLayouts = new SavedLayouts(_streamService, _cameraLayout, savedLayoutsPath, () => _secretsToKeepOut);
+            _savedLayouts.NoticeReady += notice =>
+            {
+                if (IsHandleCreated && !IsDisposed) BeginInvoke(() => _activityLabel.Text = notice);
+            };
             layoutNotice = _savedLayouts.Load();
         }
 
@@ -441,8 +445,17 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     {
         var boxes = new[] { _keyBox, _alsoKeyBox, _urlBox, _alsoUrlBox };
         void Update() => _secretsToKeepOut = boxes.Select(b => b.Text).ToArray();
-        foreach (var box in boxes) box.TextChanged += (_, _) => Update();
+        foreach (var box in boxes)
+        {
+            box.TextChanged += (_, _) =>
+            {
+                Update();
+                _savedLayouts?.SecretsChanged();
+            };
+        }
+
         Update();
+        _savedLayouts?.SecretsChanged();
     }
 
     internal bool BlocksUpdate => _session.BlocksUpdate || _commands.ReplaySaveInFlight;
