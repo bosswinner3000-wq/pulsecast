@@ -18,5 +18,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PulseCast.App\PulseCast.App.csproj" />
+    <Compile Include="..\..\tools\engine-perf\FrameStats.cs" Link="FrameStats.cs" />
   </ItemGroup>
 </Project>
