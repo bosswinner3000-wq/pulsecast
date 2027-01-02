@@ -53,8 +53,9 @@ public class CameraModeProbeCacheTests
     [Fact]
     public void Acquire_WaitsForAnInFlightProbeOfTheSameCamera()
     {
-        using var entered = new ManualResetEventSlim(false);
-        using var release = new ManualResetEventSlim(false);
+        // Not disposed: if Join times out, the probe thread may still use them.
+        var entered = new ManualResetEventSlim(false);
+        var release = new ManualResetEventSlim(false);
         var cache = new CameraModeProbeCache(_ =>
         {
             entered.Set();
