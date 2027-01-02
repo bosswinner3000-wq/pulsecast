@@ -125,6 +125,15 @@ public sealed class DestinationLaneState
 
     public string? LastFailure { get; private set; }
 
+    /// <summary>Outcome of this lane's recording, such as where the file was saved.</summary>
+    public string? RecordingNote { get; private set; }
+
+    internal void SetRecordingNote(string? note)
+    {
+        RecordingNote = note;
+        Changed?.Invoke();
+    }
+
     public event Action? Changed;
 
     public void SetStatus(StreamStatus status)
@@ -153,6 +162,12 @@ public sealed class DestinationLaneState
     }
 
     public string StatusLine()
+    {
+        var line = BaseStatusLine();
+        return string.IsNullOrWhiteSpace(RecordingNote) ? line : $"{line} — {RecordingNote}";
+    }
+
+    private string BaseStatusLine()
     {
         var canvas = Canvas == OutputCanvas.Landscape ? "Landscape" : "Vertical";
         var label = string.IsNullOrWhiteSpace(DestinationLabel) ? Id.ToString() : DestinationLabel;

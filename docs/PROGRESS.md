@@ -19,12 +19,23 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574de58880cc2c2d5d129f3480738734f837`) |
 | **Engine separation, slice 4: remote and hotkey commands (PR #35)** | **Merged** (`c607c8bf7e426d9d2ba2db1eb37ed6a396aac786`) |
 | **Engine separation, slice 5: cameras and layouts (PR #46)** | **Merged** (`62bc7c63178636d0e3027ca9e02a3b1c0420f586`) |
-| **Saved layouts and sources** | **In review on `cursor/saved-layouts-8a28`** |
+| **Saved layouts and sources** | **Merged (#51, `f6e1acf`)** |
 | **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
 
 | **Engine separation, slice 5: cameras and layouts** | **In review on `cursor/core-cameras-layouts-8a28`** |
 | **6.1 phase 3: quiet updates (PR #36)** | **Merged** (`3699045`) |
 | **6.1 phase 5: local reports (PR #44)** | **In review on `cursor/local-reports-a6f9`** |
+
+## Browser phone camera with local HTTPS
+
+Colin approved local HTTPS on Jan 2, 2027. When no USB or Phone Link camera is listed, Use my phone starts an HTTPS listener on the PC's private network address and shows a QR code that pairs in one scan, with the address and pairing code as a fallback. The QR code is generated with QRCoder (MIT). The certificate is self-signed, created on the PC, reused across runs, and stored as DPAPI CurrentUser ciphertext. The user accepts the phone browser's certificate warning. The browser decides how long to remember that choice.
+
+- The page sends JPEG frames over HTTPS, up to 15 fps at 720p or 1080p, with flip camera. Frames reach the Your phone layer through the normal camera pump. This replaces the WebRTC transport named in the roadmap.
+- The pairing code keeps its 30-minute expiry and per-client lockout. It is exchanged for a random session token that expires after 30 idle minutes or 12 hours in total. One phone at a time. Read timeouts and the 16-connection cap match the remote, with at most 8 connections per device.
+- After 5 seconds without frames both sides show Reconnecting, and the feed resumes without pairing again. Privacy off drops phone frames and turns off the phone camera; the user taps Start camera again after the next Go live. The PC enforces this even if the phone was offline at the time.
+- Not built: phone microphone audio, network announcement, and flipping the camera from the PC. PulseCast Remote stays on HTTP with its own code.
+
+Desktop Edge on a cloud VM with a simulated camera, after clicking through the real certificate warning: **PASS** for decoding the QR code and pairing from its link, manual pairing, frames reaching the layer, flip, quality, reconnect, privacy blanking, reload, and stop. Automated test results are recorded on the PR. Real iPhone Safari and Android Chrome, Dell check, and frames reaching an encoder: **NOT RUN**. Public reports disagree on whether iOS Safari allows the camera after clicking through a self-signed certificate warning: **NEEDS CONFIRMATION**.
 
 ## Frame processing (PR #30)
 
@@ -40,7 +51,7 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 ## Saved layouts and sources
 
-`SavedLayouts` in Core keeps the layout, layers, vertical placement, and camera choice in the versioned `pulsecast-layouts.json`, beside `pulsecast.json` so updates keep it. The file has no fields for stream keys or destinations. A missing camera is remembered until it is plugged in or the user picks another. An unreadable file is set aside and defaults load. The screen or window is picked again after each launch. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+`SavedLayouts` in Core keeps the layout, layers, vertical placement, and camera choice in the versioned `pulsecast-layouts.json`, beside `pulsecast.json` so updates keep it. The file has no fields for stream keys or destinations. A missing camera is remembered until it is plugged in or the user picks another, including when it is unplugged mid-session. The camera picker shows the restored webcam. An unreadable file is set aside and defaults load. The screen or window is picked again after each launch. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## WPF interface
 
@@ -55,6 +66,10 @@ The setup guide, sources, and mixer slice adds a three-step setup guide with the
 Slice 2 connects `PulseCast.Studio` to `PulseCast.Core`: screen picking, preview while live, Go live and stop, Hide everything, status, click-only quality step-down, output settings, and opt-in saved keys. Destination, encoder discovery, sound device, and screen picker rules moved from `MainForm` into `OutputSettings.cs`, and both windows use them. `SessionEvents` delivers engine events to the UI thread and stops the session on close. Hide everything goes through `StreamSessionController.TurnPrivacyOff` (PR #37), which ends a starting or running stream. Settings save when the panel closes, and an unreadable settings file is left alone. Replay, studio mode, virtual camera, and hotkey values carry over unchanged. No licenses view yet, because its data is not on `main`. Local run with a stub encoder and fake capture: **PASS** (34 of 34). Real screen picker, real streaming, and Dell checks: **NOT RUN**.
 
 Next WPF slice: first-run guide. It and later screens use the `BrandLogo` control.
+
+## Other platform destination
+
+"Other platform" replaces "Custom RTMP / RTMPS" in both windows and "Custom" in the first-run guide. Settings saved under the old names still load. Switching to it clears a preset server address and keeps a typed one, for the main and "Also send to" destinations. Loading settings never clears an address. The WinForms window now shows the address field as soon as the destination needs it. A cleared address stays empty after a restart. Local run before the review fixes: **PASS** for all 36 WPF tests; WinForms suite 921 of 922, with the known `ReplayBufferTests` reserved-name failure on Windows Server 2022. Final results are on the PR's CI. Dell check: **NOT RUN**.
 
 ## Engine performance test in CI
 
@@ -73,6 +88,14 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 ## Background replay encoding
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
+## Separate vertical recording
+
+Choosing Record to this PC under Also send to records the vertical canvas to its own MP4. `VerticalRecording` in `PulseCast.Core` names a new `vertical-yyyyMMdd-HHmmss.mp4` file for each session in the same folder as the landscape recording. The lane uses the encoder chosen for the session and its own FFmpeg process. A failure stays on that lane. A recorder that blocks the shared capture loop for 15 seconds is ended so landscape output continues. The recorder is never relaunched over its file. On stop, FFmpeg finishes the file and the lane status shows where it was saved, or warns that it may be incomplete. Save a copy still records only the landscape canvas.
+
+This also fixes a startup deadlock in dual output with screen capture: `CapturePipeBridge` held back landscape video until the vertical encoder connected, but that encoder starts only after landscape audio connects, and FFmpeg opens audio only after reading video. When the primary stream reconnects while the second output is running, only the landscape pipes are replaced, so the vertical output continues.
+
+Automated tests: `tests/PulseCast.App.Tests/VerticalRecordingTests.cs`. A run with fake capture and real FFmpeg on a cloud VM produced two finished MP4 files. Dell hardware check: **NOT RUN**.
 
 ## Milestone 6.3
 

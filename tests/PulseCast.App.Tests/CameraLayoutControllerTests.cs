@@ -158,8 +158,11 @@ public class CameraLayoutControllerTests : IAsyncLifetime
 
         _devices.Remove(Phone);
         _hub.Refresh();
+        _service.PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(
+            new PulseCast.App.Capture.Phone.PhoneCameraFeed(), _hub, findAddress: () => null);
         view = _controller.UseMyPhone(_ => Assert.Fail("No phone is listed."));
-        Assert.Equal(SourceCatalog.PhoneBrowserPairingNotWiredHonesty, view.PairingText);
-        Assert.Equal(view.PairingText, view.Activity);
+        const string expected = "Connect this PC to Wi-Fi or your home network, then click Use my phone again.";
+        Assert.Equal(expected, view.Activity);
+        Assert.Equal(expected + " " + SourceCatalog.PhoneBrowserPairingOffHonesty, view.PairingText);
     }
 }

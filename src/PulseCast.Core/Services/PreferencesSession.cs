@@ -65,9 +65,10 @@ internal sealed class PreferencesSession
     {
         var destination = string.IsNullOrWhiteSpace(preferences.Destination)
             ? OutputDestination.FromPlatform(preferences.Platform, preferences.ServerUrl)
-            : preferences.Destination;
+            : OutputDestination.NormalizeSaved(preferences.Destination);
         preferences.Destination = FindChoice(OutputDestination.All, destination) ?? OutputDestination.LocalTest;
-        preferences.ServerUrl = OrDefault(preferences.ServerUrl, DefaultServerUrl);
+        preferences.ServerUrl = OrDefault(preferences.ServerUrl,
+            preferences.Destination == OutputDestination.CustomRtmp ? string.Empty : DefaultServerUrl);
 
         // Blank/unknown saved encoder → Windows, NOT Auto. Explicit Auto is preserved.
         preferences.Encoder = EncoderLabels.NormalizeSaved(preferences.Encoder);
@@ -79,7 +80,7 @@ internal sealed class PreferencesSession
             preferences.LocalRecordingPath = null;
         }
 
-        preferences.AlsoSendTo = FindChoice(DualOutput.AlsoSendToChoices, preferences.AlsoSendTo) ?? DualOutput.Off;
+        preferences.AlsoSendTo = FindChoice(DualOutput.AlsoSendToChoices, OutputDestination.NormalizeSaved(preferences.AlsoSendTo)) ?? DualOutput.Off;
         preferences.AlsoServerUrl = string.IsNullOrWhiteSpace(preferences.AlsoServerUrl)
             ? OutputDestination.SuggestedServerUrl(preferences.AlsoSendTo) ?? string.Empty
             : preferences.AlsoServerUrl;

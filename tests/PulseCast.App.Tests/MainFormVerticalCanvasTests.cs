@@ -63,7 +63,7 @@ public class MainFormVerticalCanvasTests
             Assert.NotNull(honesty);
             Assert.True(honesty!.Visible);
             Assert.Contains("Also send to", honesty.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("5.2", honesty.Text, StringComparison.Ordinal);
+            Assert.Contains("Record to this PC", honesty.Text, StringComparison.Ordinal);
             Assert.Contains("pending", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("PulseCast Dev", honesty.Text, StringComparison.Ordinal);
             Assert.DoesNotContain("preview only", honesty.Text, StringComparison.OrdinalIgnoreCase);
