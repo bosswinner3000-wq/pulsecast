@@ -189,7 +189,10 @@ public class SavedLayoutsTests : IAsyncLifetime
         second.Cameras.RefreshPhoneBindings();
         Assert.Contains(second.Service.Layers.Layers, l => l.BoundDeviceId == PulseCast.App.Capture.Phone.PhoneCameraFeed.DeviceId);
         second.Store.Dispose();
-        Assert.Contains("cam-gone", File.ReadAllText(FilePath));
+        using var saved = JsonDocument.Parse(File.ReadAllText(FilePath));
+        static JsonElement Prop(JsonElement e, string name) =>
+            e.EnumerateObject().Single(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+        Assert.Equal("cam-gone", Prop(Prop(saved.RootElement, "Layers")[0], "DeviceId").GetString());
 
         var third = Launch(Only(Device("cam-gone")));
         Assert.Equal("cam-gone", third.Service.Layers.Layers[0].BoundDeviceId);

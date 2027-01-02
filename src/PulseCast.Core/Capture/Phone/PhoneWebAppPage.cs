@@ -126,7 +126,7 @@ public static class PhoneWebAppPage
                   const frameGap = 1000 / {{PhoneCameraFeed.MaxFramesPerSecond}};
                   let session = null, stream = null, facing = 'environment', hidden = false;
                   let opening = false, wanted = false, lock = null, timer = null, busy = false;
-                  let epoch = null, startedAt = null, lostSince = null;
+                  let epoch = null, startedAt = null, lastContact = 0, cutOff = false, watchdog = null;
                   const lostLimit = 15000;
                   const micBtn = $('mic'), micStatus = $('micStatus');
                   let audioCtx = null, mic = null, micRun = 0, micMuted = false, micOpening = false;
@@ -225,11 +225,12 @@ public static class PhoneWebAppPage
                     try {
                       unlockAudio();
                       if (!audioCtx || !audioCtx.audioWorklet) throw new Error('unsupported');
-                      next = await navigator.mediaDevices.getUserMedia({ video: false, audio: { channelCount: 1, echoCancellation: false } });
                       if (!audioCtx.pulsecastReady) {
                         await audioCtx.audioWorklet.addModule('{{AudioWorkletPath}}');
                         audioCtx.pulsecastReady = true;
+                        if (run !== micRun) return;
                       }
+                      next = await navigator.mediaDevices.getUserMedia({ video: false, audio: { channelCount: 1, echoCancellation: false } });
                       if (run !== micRun) { next.getTracks().forEach(t => t.stop()); return; }
                       audioCtx.resume().catch(() => {});
                       const m = { stream: next, epoch: started, rate: Math.round(audioCtx.sampleRate), pending: [], count: 0, base: null, total: 0, first: 0, sending: false };
@@ -261,7 +262,7 @@ public static class PhoneWebAppPage
                     if (m.base === null || seen < m.base || seen - m.base > 200) {
                       if (m.base !== null && seen - m.base > 200) { m.pending = []; m.count = 0; }
                       m.base = seen;
-                    } else m.base += 0.002;
+                    } else m.base += Math.min(seen - m.base, block.length * 1000 / m.rate * 0.002);
                     if (!m.count) m.first = m.total;
                     m.total += block.length;
                     const pcm = new Int16Array(block.length);
@@ -283,6 +284,7 @@ public static class PhoneWebAppPage
                       const r = await post('audio', body.buffer, { 'X-PulseCast-Epoch': String(m.epoch), 'X-PulseCast-Time': micros(time), 'X-PulseCast-Rate': String(m.rate) });
                       if (mic === m && (r.code === 401 || (r.data && (r.data.hidden || r.data.epoch !== m.epoch)))) {
                         stopMic();
+                    clearTimeout(watchdog);
                         schedule(0);
                       }
                     } catch (e) {
@@ -295,6 +297,7 @@ public static class PhoneWebAppPage
 
                   function stopCamera() {
                     stopMic();
+                    clearTimeout(watchdog);
                     if (stream) stream.getTracks().forEach(t => t.stop());
                     stream = null;
                     video.srcObject = null;
@@ -316,7 +319,7 @@ public static class PhoneWebAppPage
                     }
                     opening = true;
                     wanted = true;
-                    lostSince = null;
+                    lastContact = Date.now(); cutOff = false;
                     startedAt = epoch;
                     stopCamera();
                     say('Loading camera… Allow camera access if your phone asks.');
@@ -349,6 +352,8 @@ public static class PhoneWebAppPage
                       if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { if (stream) lock = l; else l.release(); }).catch(() => {});
                       say('Sending video to your PC…');
                       schedule(0);
+                      lastContact = Date.now();
+                      watch();
                       startMic();
                     } catch (e) {
                       wanted = false;
@@ -378,14 +383,19 @@ public static class PhoneWebAppPage
                   function schedule(ms) { clearTimeout(timer); timer = setTimeout(tick, ms); }
 
                   // A stopped PC looks like lost Wi-Fi, so give short drops time and then turn capture off.
+                  function watch() {
+                    clearTimeout(watchdog);
+                    if (!stream) return;
+                    const left = lostLimit - (Date.now() - lastContact);
+                    if (left > 0) { watchdog = setTimeout(watch, left); return; }
+                    wanted = false;
+                    cutOff = true;
+                    stopCamera();
+                    lost('');
+                  }
+
                   function lost(text) {
-                    if (lostSince === null) lostSince = Date.now();
-                    if (wanted && !opening && Date.now() - lostSince >= lostLimit) {
-                      wanted = false;
-                      stopCamera();
-                    }
-                    if (!wanted && Date.now() - lostSince >= lostLimit) say('Lost contact with your PC, so your camera and mic are off. Check that Use my phone is on in PulseCast, then tap Start camera.', 'reconnecting');
-                    else say(text, 'reconnecting');
+                    say(cutOff ? 'Lost contact with your PC, so your camera and mic are off. Check that Use my phone is on in PulseCast, then tap Start camera.' : text, 'reconnecting');
                   }
 
                   async function tick() {
@@ -400,10 +410,10 @@ public static class PhoneWebAppPage
                       const blob = current ? await grab() : null;
                       const sending = blob && stream === current;
                       const r = await post(sending ? 'frame' : 'status', sending ? blob : '', sending ? { 'X-PulseCast-Time': micros(taken) } : undefined);
-                      if (r.code === 401) { showPairing('Pairing ended. Enter the code shown on your PC.', 'error'); return; }
+                      if (r.code === 401) { cutOff = false; showPairing('Pairing ended. Enter the code shown on your PC.', 'error'); return; }
                       if (!r.data) { lost(r.code === 429 ? r.text : 'Reconnecting'); return; }
-                      if (lostSince !== null && !wanted) say('Connected again. Tap Start camera to send video.');
-                      lostSince = null;
+                      if (cutOff) { cutOff = false; say('Connected again. Tap Start camera to send video.'); }
+                      lastContact = Date.now();
                       epoch = r.data.epoch;
                       if (!r.data.hidden && wanted && startedAt !== null && startedAt !== epoch) {
                         wanted = false;

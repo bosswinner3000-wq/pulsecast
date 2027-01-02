@@ -17,6 +17,7 @@ internal sealed class AudioMixPipeline
     private bool _restartPending;
     private HeadphoneMonitorSession? _monitor;
     private Phone.PhoneCameraFeed? _phone;
+    private int _phoneTail;
 
     public AudioMixPipeline(CaptureSession session)
     {
@@ -192,11 +193,21 @@ internal sealed class AudioMixPipeline
             phone = new byte[AudioSourceBuffer.QuantumBytes];
             if (_phone.ReadAudio(at, phone))
             {
-                _session.Mixer.ProcessAlignedSolo(AudioMixerChannelId.Phone, phone);
+                // Keep feeding silence through a gap so delayed audio still comes out on time.
+                _phoneTail = (int)(AudioDelayBuffer.MaxDelayMs / 10) + 1;
+            }
+            else if (_phoneTail > 0)
+            {
+                _phoneTail--;
             }
             else
             {
                 phone = null;
+            }
+
+            if (phone is not null)
+            {
+                _session.Mixer.ProcessAlignedSolo(AudioMixerChannelId.Phone, phone);
             }
         }
 
@@ -252,6 +263,7 @@ internal sealed class AudioMixPipeline
         _session.MixedAudioQueue.Flush();
         _monitor?.Clear();
         _phone?.ClearAudio();
+        _phoneTail = 0;
         _session.Mixer.ResetMeters();
     }
 }

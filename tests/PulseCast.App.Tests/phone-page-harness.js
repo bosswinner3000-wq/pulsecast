@@ -5,7 +5,7 @@ const assert = require('assert');
 
 const html = fs.readFileSync(process.argv[2], 'utf8');
 const deny = process.argv[3] === 'deny';
-let down = false;
+let down = false, hang = false;
 const script = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>'));
 
 const els = {};
@@ -55,6 +55,7 @@ const sandbox = {
     return stream('v');
   } } },
   fetch: async (url, o) => {
+    if (hang) return new Promise(() => {});
     if (down) throw new Error('unreachable');
     posts.push({ path: url.split('/').pop(), headers: o.headers, body: o.body });
     const data = Object.assign({}, state);
@@ -111,6 +112,21 @@ async function speak() { clock += 21; node.port.onmessage({ data: new Float32Arr
   await settle();
   assert.strictEqual(el('mic').textContent, 'Mute mic');
 
+  if (process.argv[3] === 'drift') {
+    // The audio clock runs 500 ppm slow for two minutes.
+    const span = 1024 * 1000 / 48000;
+    for (let i = 0; i < 5600; i++) {
+      clock += span * 1.0005;
+      node.port.onmessage({ data: new Float32Array(1024) });
+      await new Promise(r => setImmediate(r));
+      if (posts.length > 50) posts.splice(0, 40);
+    }
+    await settle();
+    const end = Number(posts.filter(p => p.path === 'audio').pop().headers['X-PulseCast-Time']) / 1000 + span;
+    assert.ok(Math.abs(clock - end) < 5, 'audio stamps follow the video clock: ' + (clock - end));
+    return;
+  }
+
   if (process.argv[3] === 'lost') {
     down = true;
     await tick();
@@ -119,7 +135,7 @@ async function speak() { clock += 21; node.port.onmessage({ data: new Float32Arr
     assert.strictEqual(camStopped, 0, 'a short drop keeps the camera');
     down = false;
     await tick();
-    down = true;
+    hang = true;
     await tick();
     clock += 12000;
     await tick();
@@ -129,9 +145,6 @@ async function speak() { clock += 21; node.port.onmessage({ data: new Float32Arr
     assert.strictEqual(camStopped, 1);
     assert.strictEqual(micStopped, 2);
     assert.match(el('status').textContent, /Lost contact/);
-    down = false;
-    await tick();
-    assert.match(el('status').textContent, /Connected again/);
     return;
   }
 

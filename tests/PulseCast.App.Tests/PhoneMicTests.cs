@@ -141,6 +141,15 @@ public sealed class PhoneMicTests : IAsyncLifetime
     }
 
     [Fact]
+    public void DelayedAudio_DrainsAfterInputStops()
+    {
+        _session.Mixer.Phone.ManualSyncOffsetMs = 200;
+        Assert.Equal(0, Speak(8000));
+        Assert.True(Run(300) > 0);
+        Assert.Equal(0, Run(100));
+    }
+
+    [Fact]
     public void OtherSampleRates_AreConverted()
     {
         var peak = 0;
@@ -340,6 +349,7 @@ public sealed class PhoneMicTests : IAsyncLifetime
     [InlineData("allow")]
     [InlineData("deny")]
     [InlineData("lost")]
+    [InlineData("drift")]
     public async Task Page_HandlesMicPermission(string answer)
     {
         var node = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
