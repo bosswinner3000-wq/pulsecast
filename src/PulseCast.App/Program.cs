@@ -16,6 +16,9 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        var reports = new Services.LocalReports(Services.LocalReports.DefaultFolder);
+        reports.InstallProcessHandlers();
+        UI.ReportsLink.InstallUiHandler(reports);
         if (!Services.AppDataPaths.Initialize())
         {
             MessageBox.Show(
@@ -26,10 +29,12 @@ internal static class Program
             return;
         }
 
-        var form = MainForm.CreateWithSavedLayouts();
+        var recorder = new Services.SessionReportRecorder(reports);
+        var form = MainForm.CreateWithSavedLayouts(new Services.StreamService { ReportRecorder = recorder });
         using var updates = updater is null ? null : new UI.QuietUpdateHost(form, updater);
         updates?.Start();
         Application.Run(form);
+        recorder.Flush(TimeSpan.FromSeconds(2));
         updates?.Finish();
     }
 }

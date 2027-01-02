@@ -6,6 +6,9 @@ namespace PulseCast.App.Services;
 
 internal sealed record CameraDeviceItem(string? Id, string Label)
 {
+    /// <summary>Shown while the first listing runs, so it is not a choice of (none).</summary>
+    internal bool AwaitingDevices { get; init; }
+
     public override string ToString() => Label;
 }
 
@@ -87,9 +90,15 @@ internal sealed class CameraLayoutController
     /// <summary>Lists devices after a (none) entry and keeps the previous choice when possible.</summary>
     public PickerChoices<CameraDeviceItem> ListDevices(CameraDeviceItem? previous)
     {
-        var items = new List<CameraDeviceItem> { new(null, "(none — plug in a UVC device)") };
+        // Read the flag first: the hub publishes devices before clearing it.
+        var listing = _service.Cameras.IsListing;
+        var devices = _service.Cameras.Devices;
+        var none = listing && devices.Count == 0
+            ? new CameraDeviceItem(null, "(looking for cameras…)") { AwaitingDevices = true }
+            : new CameraDeviceItem(null, "(none — plug in a UVC device)");
+        var items = new List<CameraDeviceItem> { none };
         var deviceIds = new List<string>();
-        foreach (var device in _service.Cameras.Devices)
+        foreach (var device in devices)
         {
             var suffix = device.Kind switch
             {
@@ -103,8 +112,8 @@ internal sealed class CameraLayoutController
         }
 
         var previousId = previous?.Id;
-        var previousNone = previous is not null && string.IsNullOrEmpty(previousId);
-        if (previous is null || (_awaitingChosenCamera && previousNone))
+        var previousNone = previous is { AwaitingDevices: false } && string.IsNullOrEmpty(previousId);
+        if (previous is null or { AwaitingDevices: true } || (_awaitingChosenCamera && previousNone))
         {
             previousId = _chosenCameraId;
             previousNone = _service.Layouts.CameraExplicitlyUnbound;
@@ -123,8 +132,9 @@ internal sealed class CameraLayoutController
         }
 
         var remembered = _service.Layouts.ResolvePreferredMode(device)?.IdentityKey;
+        var labels = CameraModeLabels.Build(device.Modes);
         return new PickerChoices<CameraModeItem>(
-            device.Modes.Select(mode => new CameraModeItem(mode, mode.DisplayLabel)).ToArray(),
+            device.Modes.Select((mode, i) => new CameraModeItem(mode, labels[i])).ToArray(),
             CameraPickerSelection.ModeIndexAfterRefresh(device.Modes, remembered));
     }
 
