@@ -15,7 +15,8 @@ internal sealed class AdvancedHost
     public Func<LicenseSet?> LoadLicenses { get; init; } = LicenseSource.Load;
     public Func<string, bool> Copy { get; init; } = text => Try(() => System.Windows.Clipboard.SetText(text));
     public Func<Uri, bool> OpenLink { get; init; } = uri => Try(() => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose());
-    public string RemoteBindAddress { get; init; } = "0.0.0.0";
+    /// <summary>Null binds the PC's local network address.</summary>
+    public string? RemoteBindAddress { get; init; }
     public int RemotePort { get; init; } = LocalLanHttpServer.DefaultPort;
 
     private static bool Try(Action action)
@@ -97,6 +98,8 @@ public sealed partial class ShellViewModel : ISessionCommandView
     private void SetOverlay(bool remote, bool licenses)
     {
         _remoteOpen = remote;
+        Remote.HideAgain();
+        Remote.Refresh();
         _licensesOpen = licenses;
         RaiseAll(nameof(IsRemoteOpen), nameof(IsLicensesOpen), nameof(IsOverlayOpen), nameof(IsSettingsEnabled), nameof(IsShellEnabled));
     }
@@ -173,6 +176,8 @@ public sealed partial class ShellViewModel : ISessionCommandView
         }
 
         _wasRunning = IsRunning;
+        Remote.SetLive(IsRunning);
+        SourcePanel.SetLive(IsRunning);
         UpNext.Refresh();
         Maintenance.Refresh();
     }
@@ -222,7 +227,8 @@ public sealed partial class ShellViewModel : ISessionCommandView
     void ISessionCommandView.SyncMute()
     {
         Sound.Refresh();
-        ShowCommandNotice($"Microphone {(_service.Mixer.Microphone.IsMuted ? "muted" : "on")}, computer sound {(_service.Mixer.Desktop.IsMuted ? "muted" : "on")}.");
+        ShowCommandNotice($"Microphone {(_service.Mixer.Microphone.IsMuted ? "muted" : "on")}, computer sound {(_service.Mixer.Desktop.IsMuted ? "muted" : "on")}"
+            + (_service.PhoneCamera.IsRunning ? $", phone microphone {(_service.Mixer.Phone.IsMuted ? "muted" : "on")}." : "."));
     }
     void ISessionCommandView.SyncLayout() => ShowCommandNotice(LayoutNotice());
     void ISessionCommandView.RunOnUiThread(Action action)

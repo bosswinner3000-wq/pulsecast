@@ -36,6 +36,16 @@ public sealed class LocalLanControlRouter
     /// <summary>How long a command request waits for its outcome before answering 202.</summary>
     public TimeSpan CommandWait { get; init; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>Codes this app issued recently. An old tab sending one is refused but not counted as a guess.</summary>
+    internal IReadOnlyList<string> RetiredCodes { get; init; } = [];
+
+    private const int MaxLateResults = 8;
+    private readonly object _lateGate = new();
+    private readonly List<LateResult> _lateResults = new();
+    private long _lastCommandId;
+
+    private sealed record LateResult(long id, string? error);
+
     public LocalLanControlRouter(
         string pairingCode,
         ILocalControlSurface surface,
@@ -127,7 +137,13 @@ public sealed class LocalLanControlRouter
         var code = ReadQueryValue(request.Query, "code");
         if (!_pairing.Matches(code))
         {
-            _limiter.RecordFailure(request.ClientIp);
+            // A missing code or one this app retired cannot be a guess at the current code.
+            if (PairingSecrets.Normalize(code).Length > 0
+                && !RetiredCodes.Any(old => PairingSecrets.CodesEqual(code, old)))
+            {
+                _limiter.RecordFailure(request.ClientIp);
+            }
+
             return Text(403, "Pairing code required or incorrect.");
         }
 
@@ -139,11 +155,12 @@ public sealed class LocalLanControlRouter
         }
 
         _limiter.RecordSuccess(request.ClientIp);
+        _pairing.NoteUse();
 
         // One dispatch runs the command and its status snapshot together.
         var pending = new PendingCommand();
         var response = Dispatch(() => HandleAuthenticated(request, path, pending));
-        return pending.Outcome is { } outcome ? AwaitCommand(outcome, response) : response;
+        return pending.Outcome is { } outcome ? AwaitCommand(outcome, pending.Id, response) : response;
     }
 
     private LocalLanResponse Dispatch(Func<LocalLanResponse> work) =>
@@ -154,13 +171,22 @@ public sealed class LocalLanControlRouter
                 : Text(403, "Pairing expired or stopped. Start PulseCast Remote again."));
 
     /// <summary>Waits off the UI thread, then reports the outcome with a fresh snapshot.</summary>
-    private LocalLanResponse AwaitCommand(Task<string?> outcome, LocalLanResponse accepted)
+    private LocalLanResponse AwaitCommand(Task<string?> outcome, long id, LocalLanResponse accepted)
     {
         try
         {
             if (!outcome.Wait(CommandWait))
             {
-                _ = outcome.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                _ = outcome.ContinueWith(t =>
+                {
+                    _ = t.Exception;
+                    var late = new LateResult(id, OutcomeError(t));
+                    lock (_lateGate)
+                    {
+                        _lateResults.Add(late);
+                        if (_lateResults.Count > MaxLateResults) _lateResults.RemoveAt(0);
+                    }
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 return accepted;
             }
         }
@@ -169,15 +195,18 @@ public sealed class LocalLanControlRouter
             // Reported below without exception text.
         }
 
-        var error = outcome.IsCompletedSuccessfully
-            ? outcome.Result
-            : "PulseCast could not finish that. Check the PC.";
+        var error = OutcomeError(outcome);
         return Dispatch(() => Json(200, SerializeStatus(_surface.SnapshotStatus(), error)));
     }
+
+    private static string? OutcomeError(Task<string?> outcome) => outcome.IsCompletedSuccessfully
+        ? outcome.Result
+        : "PulseCast could not finish that. Check the PC.";
 
     private sealed class PendingCommand
     {
         public Task<string?>? Outcome { get; set; }
+        public long Id { get; set; }
     }
 
     private LocalLanResponse HandleAuthenticated(LocalLanRequest request, string path, PendingCommand pending)
@@ -241,7 +270,8 @@ public sealed class LocalLanControlRouter
                 && _surface.TryBeginCommand(action) is { } outcome)
             {
                 pending.Outcome = outcome;
-                return Json(202, SerializeStatus(_surface.SnapshotStatus(), commandPending: true));
+                pending.Id = Interlocked.Increment(ref _lastCommandId);
+                return Json(202, SerializeStatus(_surface.SnapshotStatus(), commandPending: true, commandId: pending.Id));
             }
 
             switch (action)
@@ -260,6 +290,9 @@ public sealed class LocalLanControlRouter
                     break;
                 case "set-desktop-muted":
                     _surface.SetDesktopAudioMuted(ReadMuted(root));
+                    break;
+                case "set-phone-mic-muted":
+                    _surface.SetPhoneMicrophoneMuted(ReadMuted(root));
                     break;
                 case "apply-layout":
                     if (!root.TryGetProperty("layout", out var layoutEl)
@@ -368,10 +401,11 @@ public sealed class LocalLanControlRouter
         return false;
     }
 
-    private static string SerializeStatus(
+    private string SerializeStatus(
         RemoteSessionStatus status,
         string? commandError = null,
-        bool commandPending = false)
+        bool commandPending = false,
+        long commandId = 0)
     {
         var payload = new Dictionary<string, object?>
         {
@@ -402,6 +436,20 @@ public sealed class LocalLanControlRouter
         if (commandPending)
         {
             payload["commandPending"] = true;
+            payload["commandId"] = commandId;
+        }
+
+        if (status.PhoneMicrophoneMuted is { } phoneMuted)
+        {
+            payload["phoneMicMuted"] = phoneMuted;
+        }
+
+        lock (_lateGate)
+        {
+            if (_lateResults.Count > 0)
+            {
+                payload["lateResults"] = _lateResults.ToArray();
+            }
         }
 
         return JsonSerializer.Serialize(payload);

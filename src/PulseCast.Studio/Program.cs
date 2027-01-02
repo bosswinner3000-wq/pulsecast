@@ -14,6 +14,18 @@ internal static class Program
 
         // Handles installer hooks and exits during install/uninstall, so it must run first.
         Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
+
+        // Released on every return below. Velopack relaunches only after this process exits.
+        using var instance = SingleInstance.TryAcquire(
+            SingleInstance.DataDirectoryFor(AppContext.BaseDirectory,
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
+            SingleInstance.RelaunchWait);
+        if (instance is null)
+        {
+            MessageBox.Show(SingleInstance.AlreadyOpenMessage, "PulseCast", MessageBoxButton.OK, MessageBoxImage.Information);
+            return 0;
+        }
+
         var updater = VelopackUpdateSource.CreateForInstalledApp();
         if (updater is not null && ViewModels.MaintenanceViewModel.BeginLaunch(updater, QuietUpdater.DefaultStateDirectory,
                 VelopackUpdateSource.OtherInstanceRunning(), System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift)))

@@ -10,6 +10,7 @@ public interface ILocalControlSurface : ISessionCommands
 {
     void SetMicrophoneMuted(bool muted);
     void SetDesktopAudioMuted(bool muted);
+    void SetPhoneMicrophoneMuted(bool muted) { }
     void ApplyLayout(NamedLayoutKind kind);
     void SetPrivacyOff(bool privacyOff);
     RemoteSessionStatus SnapshotStatus();
@@ -45,7 +46,8 @@ public sealed record RemoteSessionStatus(
     bool StudioEnabled = false,
     bool VirtualCameraEnabled = false,
     string? AlsoSendToPlain = null,
-    string? UpNextPlain = null);
+    string? UpNextPlain = null,
+    bool? PhoneMicrophoneMuted = null);
 
 /// <summary>Default PC-side control surface backed by mixer, layouts, and session start/stop.</summary>
 public sealed class LocalControlSurface : ILocalControlSurface
@@ -108,11 +110,58 @@ public sealed class LocalControlSurface : ILocalControlSurface
 
     public Task<string?>? TryBeginCommand(string action) => BeginCommand?.Invoke(action);
 
+    /// <summary>Whether the browser phone camera is on, so its microphone can be controlled.</summary>
+    public Func<bool>? PhoneMicrophoneInUse { get; init; }
+
+    private bool PhoneInUse => PhoneMicrophoneInUse?.Invoke() == true;
+
+    public void SetPhoneMicrophoneMuted(bool muted)
+    {
+        _mixer.Phone.IsMuted = muted;
+        _afterMuteChanged?.Invoke();
+    }
+
     public void GoLive() => _goLive();
 
     public void Stop() => _stop();
 
-    public void ToggleMute() => SetMicrophoneMuted(!_mixer.Microphone.IsMuted);
+    // Microphones the hotkey muted, and the change counts right after, so any manual change voids it.
+    private (bool Mic, bool Phone, int MicChanges, int PhoneChanges)? _hotkeyMuted;
+
+    public void ToggleMute()
+    {
+        var (mic, phone) = (_mixer.Microphone, _mixer.Phone);
+        var remembered = _hotkeyMuted is { } m && m.MicChanges == mic.MuteChanges && m.PhoneChanges == phone.MuteChanges
+            ? _hotkeyMuted
+            : null;
+        _hotkeyMuted = null;
+
+        if (!PhoneInUse && remembered is null)
+        {
+            SetMicrophoneMuted(!mic.IsMuted);
+            return;
+        }
+
+        if (remembered is { } restore)
+        {
+            // Restore only what the hotkey muted, so a microphone muted by hand stays muted.
+            if (restore.Phone) phone.IsMuted = false;
+            SetMicrophoneMuted(restore.Mic ? false : mic.IsMuted);
+        }
+        else if (mic.IsMuted && phone.IsMuted)
+        {
+            phone.IsMuted = false;
+            SetMicrophoneMuted(false);
+        }
+        else
+        {
+            var (muteMic, mutePhone) = (!mic.IsMuted, !phone.IsMuted);
+            phone.IsMuted = true;
+            mic.IsMuted = true;
+            _hotkeyMuted = (muteMic, mutePhone, mic.MuteChanges, phone.MuteChanges);
+            _afterMuteChanged?.Invoke();
+        }
+    }
 
     public void SaveReplay() => _saveReplay?.Invoke();
 
@@ -181,6 +230,7 @@ public sealed class LocalControlSurface : ILocalControlSurface
             StudioEnabled: _studioEnabled?.Invoke() ?? false,
             VirtualCameraEnabled: _virtualCameraEnabled?.Invoke() ?? false,
             AlsoSendToPlain: _alsoSendToPlain?.Invoke(),
-            UpNextPlain: UpNext?.Invoke());
+            UpNextPlain: UpNext?.Invoke(),
+            PhoneMicrophoneMuted: PhoneInUse ? _mixer.Phone.IsMuted : null);
     }
 }

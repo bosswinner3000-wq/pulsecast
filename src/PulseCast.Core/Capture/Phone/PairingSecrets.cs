@@ -13,6 +13,8 @@ public static class PairingSecrets
     public const int CodeLength = 6;
     public const int MaxFailedAttempts = 5;
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromMinutes(30);
+    /// <summary>Longest a remote session can last, however often it is used.</summary>
+    public static readonly TimeSpan MaxRemoteLifetime = TimeSpan.FromHours(12);
     public static readonly TimeSpan FailureWindow = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan LockoutDuration = TimeSpan.FromSeconds(30);
 

@@ -17,6 +17,10 @@ public sealed class PhonePairingSession
 
     private readonly Func<DateTimeOffset> _utcNow;
     private bool _revoked;
+    private readonly object _expiryGate = new();
+    private DateTimeOffset _expiresAtUtc;
+    private DateTimeOffset? _maxExpiresAtUtc;
+    private TimeSpan _idleLimit;
 
     private PhonePairingSession(
         string pairingCode,
@@ -28,7 +32,7 @@ public sealed class PhonePairingSession
         PairingCode = pairingCode;
         PairingUrl = pairingUrl;
         RemoteUrl = remoteUrl;
-        ExpiresAtUtc = expiresAtUtc;
+        _expiresAtUtc = expiresAtUtc;
         _utcNow = utcNow;
         State = PhonePairingState.ShowingQr;
         StatusLine = "Scan the QR code on your phone — nothing to install.";
@@ -41,7 +45,13 @@ public sealed class PhonePairingSession
     public string RemoteUrl { get; }
     public string QrPayload => PairingUrl;
     public string RemoteQrPayload => RemoteUrl;
-    public DateTimeOffset ExpiresAtUtc { get; }
+    public DateTimeOffset ExpiresAtUtc
+    {
+        get { lock (_expiryGate) return _expiresAtUtc; }
+    }
+
+    /// <summary>Hard end of a session that use extends, or null for a fixed lifetime.</summary>
+    internal DateTimeOffset? MaxExpiresAtUtc => _maxExpiresAtUtc;
     public bool IsRevoked => _revoked;
     public bool IsExpired => _utcNow() >= ExpiresAtUtc;
     public bool IsActive => !_revoked && !IsExpired;
@@ -85,6 +95,29 @@ public sealed class PhonePairingSession
         var remoteUrl = $"{scheme}://{host}:{port}/remote?code={escaped}";
         var ttl = lifetime ?? PairingSecrets.DefaultLifetime;
         return new PhonePairingSession(code, phoneUrl, remoteUrl, clock() + ttl, clock);
+    }
+
+    /// <summary>Lets authenticated use push expiry out by <paramref name="idle"/>, never past <paramref name="max"/> from now.</summary>
+    internal void ExtendWhileUsed(TimeSpan idle, TimeSpan max)
+    {
+        lock (_expiryGate)
+        {
+            _idleLimit = idle;
+            _maxExpiresAtUtc = _utcNow() + max;
+        }
+    }
+
+    /// <summary>Call only after a valid code. Never revives an ended session.</summary>
+    internal void NoteUse()
+    {
+        lock (_expiryGate)
+        {
+            var now = _utcNow();
+            if (_maxExpiresAtUtc is not { } max || _revoked || now >= _expiresAtUtc) return;
+            var next = now + _idleLimit;
+            if (next > max) next = max;
+            if (next > _expiresAtUtc) _expiresAtUtc = next;
+        }
     }
 
     public void Revoke()
