@@ -13,6 +13,12 @@ public interface ILocalControlSurface : ISessionCommands
     void ApplyLayout(NamedLayoutKind kind);
     void SetPrivacyOff(bool privacyOff);
     RemoteSessionStatus SnapshotStatus();
+
+    /// <summary>
+    /// Starts a long-running command ("go-live", "stop", "save-replay"). The task yields null on
+    /// success or a plain message on failure. Returns null when the surface runs it synchronously.
+    /// </summary>
+    Task<string?>? TryBeginCommand(string action) => null;
 }
 
 /// <summary>Raised when a remote call cannot reach the WinForms UI thread.</summary>
@@ -95,6 +101,11 @@ public sealed class LocalControlSurface : ILocalControlSurface
         _virtualCameraEnabled = virtualCameraEnabled;
         _alsoSendToPlain = alsoSendToPlain;
     }
+
+    /// <summary>Optional awaitable handlers for long-running remote commands.</summary>
+    public Func<string, Task<string?>?>? BeginCommand { get; init; }
+
+    public Task<string?>? TryBeginCommand(string action) => BeginCommand?.Invoke(action);
 
     public void GoLive() => _goLive();
 

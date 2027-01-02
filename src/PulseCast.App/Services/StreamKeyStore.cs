@@ -126,10 +126,30 @@ internal static class StreamKeyStore
         }
     }
 
+    /// <summary>
+    /// True when a blob exists or its presence cannot be determined. Unlike
+    /// <see cref="File.Exists"/>, an access or I/O error does not read as "missing".
+    /// </summary>
+    public static bool MayExist(StreamKeySlot slot)
+    {
+        try
+        {
+            return (File.GetAttributes(FilePath(slot)) & FileAttributes.Directory) == 0;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception)
+        {
+            return true;
+        }
+    }
+
     public static StreamKeyLoadResult TryLoad(StreamKeySlot slot)
     {
         var path = FilePath(slot);
-        if (!File.Exists(path))
+        if (!MayExist(slot))
         {
             return StreamKeyLoadResult.Missing;
         }

@@ -15,6 +15,7 @@ public sealed class LocalLanHttpServer : IDisposable
     public const int MaxHeaderBytes = 8 * 1024;
     public const int DefaultMaxConnections = 16;
     public static readonly TimeSpan DefaultReadTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan ShutdownWriteGrace = TimeSpan.FromSeconds(1);
 
     private readonly object _gate = new();
     private TcpListener? _listener;
@@ -192,8 +193,14 @@ public sealed class LocalLanHttpServer : IDisposable
                         : router.Handle(request);
                 }
 
-                // Independent of shutdown so a request released by Stop can still get its 503.
+                // Not cancelled outright on shutdown, so a request released by Stop can still
+                // get its 503. Shutdown only shortens the remaining write time.
                 using var writeCts = new CancellationTokenSource(DefaultReadTimeout);
+                using var shutdownGrace = cancellationToken.Register(() =>
+                {
+                    try { writeCts.CancelAfter(ShutdownWriteGrace); }
+                    catch (ObjectDisposedException) { /* write already finished */ }
+                });
                 await WriteResponseAsync(stream, response, writeCts.Token).ConfigureAwait(false);
             }
         }
@@ -359,6 +366,7 @@ public sealed class LocalLanHttpServer : IDisposable
     private static string Reason(int status) => status switch
     {
         200 => "OK",
+        202 => "Accepted",
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
