@@ -35,7 +35,17 @@ internal sealed record CaptureSourceChoice(int Width, int Height, Func<StreamCon
     public static CaptureSourceChoice FromItem(GraphicsCaptureItem item) => new(
         item.Size.Width,
         item.Size.Height,
-        (config, mixer) => CaptureSessionFactory.Create(item, config.MicrophoneDeviceId, config.LoopbackDeviceId, mixer));
+        (config, mixer) => CaptureSessionFactory.Create(item, config.MicrophoneDeviceId, config.LoopbackDeviceId, mixer))
+    {
+        Identity = item,
+        CreateAudio = config => CaptureSessionFactory.CreateAudio(config.MicrophoneDeviceId, config.LoopbackDeviceId)
+    };
+
+    /// <summary>Choices with the same identity show the same screen.</summary>
+    public object? Identity { get; init; }
+
+    /// <summary>Sound devices for Go live when continuing a previewed session.</summary>
+    public Func<StreamConfig, (IAudioCaptureSource? Microphone, IAudioCaptureSource? Loopback)>? CreateAudio { get; init; }
 }
 
 /// <summary>The screen a <see cref="StreamSessionController"/> drives. Called on the UI thread.</summary>
@@ -56,7 +66,7 @@ internal interface IStreamSessionView
 /// Start, stop, status, and health behavior for one session, independent of any UI toolkit.
 /// Call it on the UI thread; continuations return to that thread.
 /// </summary>
-internal sealed class StreamSessionController
+internal sealed partial class StreamSessionController
 {
     internal const string PickSourceMessage = "Pick a display or window before starting Windows Capture.";
     internal const string AlreadyRunningMessage = "Stream is already starting or running.";
@@ -113,6 +123,40 @@ internal sealed class StreamSessionController
     /// <summary>True while live, recording, starting, stopping, or saving a replay.</summary>
     public bool BlocksUpdate => IsBusy || !StopInFlight.IsCompleted || _service.Replay.IsSaving;
 
+    /// <summary>Raised when the user stops a session that ran without failing or reconnecting.</summary>
+    public event Action? CleanSessionCompleted;
+
+    private volatile bool _sessionTroubled;
+    private volatile bool _lanesStale;
+
+    private void WatchForCleanSession()
+    {
+        _sessionTroubled = false;
+        _lanesStale = _service.Lanes.Primary.Status == StreamStatus.Failed;
+        _service.StatusChanged -= NoteTrouble;
+        _service.StatusChanged += NoteTrouble;
+        _service.Lanes.Changed -= NoteLaneTrouble;
+        _service.Lanes.Changed += NoteLaneTrouble;
+    }
+
+    private void NoteTrouble(StreamStatus status)
+    {
+        if (status is StreamStatus.Failed or StreamStatus.Reconnecting) _sessionTroubled = true;
+    }
+
+    private void NoteLaneTrouble()
+    {
+        if (_lanesStale)
+        {
+            // A failure left from the previous session does not count against this one.
+            if (_service.Lanes.Primary.Status == StreamStatus.Failed) return;
+            _lanesStale = false;
+        }
+
+        NoteTrouble(_service.Lanes.Primary.Status);
+        if (_service.Lanes.Also is { } also) NoteTrouble(also.Status);
+    }
+
     public SessionReadiness CheckReadiness(StreamConfig config, bool hasCaptureSource)
     {
         var readiness = EvaluateReadiness(config, hasCaptureSource);
@@ -162,6 +206,7 @@ internal sealed class StreamSessionController
         }
 
         CaptureSession? captureSession = null;
+        CaptureSession? previewed = null;
         if (config.InputKind == CaptureInputKind.WindowsCapture)
         {
             if (source is null)
@@ -172,7 +217,8 @@ internal sealed class StreamSessionController
 
             try
             {
-                captureSession = source.Create(config, _service.Mixer);
+                previewed = PreviewFor(source);
+                captureSession = previewed ?? source.Create(config, _service.Mixer);
                 config.CaptureWidth = Math.Max(1, source.Width);
                 config.CaptureHeight = Math.Max(1, source.Height);
             }
@@ -189,6 +235,7 @@ internal sealed class StreamSessionController
         _service.ReleasePrivacyCover();
 
         _recordOnly = config.IsRecordOnly;
+        if (CleanSessionCompleted is not null) WatchForCleanSession();
         StartRequested = true;
         var generation = ++Generation;
         _view.SetEditingEnabled(false);
@@ -208,8 +255,18 @@ internal sealed class StreamSessionController
                 _view.ActivityText = saved.ActivityNotice;
             }
 
-            await _service.StartAsync(config, CancellationToken.None, captureSession, ownsCaptureSession: true)
-                .ConfigureAwait(true);
+            if (previewed is not null)
+            {
+                // The service keeps owning a previewed session, also when this start is refused.
+                captureSession = null;
+                await ContinuePreviewAsync(config, source!, previewed).ConfigureAwait(true);
+            }
+            else
+            {
+                await _service.StartAsync(config, CancellationToken.None, captureSession, ownsCaptureSession: true)
+                    .ConfigureAwait(true);
+            }
+
             // Ownership transfers only while Starting/Running/Reconnecting; otherwise dispose locally.
             if (IsActive)
             {
@@ -233,6 +290,7 @@ internal sealed class StreamSessionController
             }
 
             StartRequested = false;
+            if (!IsBusy) QueuePreviewSync();
         }
 
         if (generation != Generation)
@@ -265,12 +323,15 @@ internal sealed class StreamSessionController
     private async Task StopCoreAsync()
     {
         var generation = ++Generation;
+        var clean = CleanSessionCompleted is not null && !_privacyEnded && !_sessionTroubled && _service.Status == StreamStatus.Running && !_service.EncoderExited
+                    && (_service.Lanes.Also is null || _service.Lanes.Also.Status == StreamStatus.Running);
         SetCanStop(false);
         _view.ShowStatusText(_privacyEnded ? "Everything is hidden. Ending…" : "Stopping…");
 
         try
         {
             await _service.StopAsync().ConfigureAwait(true);
+            if (clean && !_sessionTroubled && _service.Status == StreamStatus.Stopped) CleanSessionCompleted?.Invoke();
         }
         catch (Exception ex)
         {
@@ -285,6 +346,7 @@ internal sealed class StreamSessionController
         _stopping = false;
         if (generation != Generation) return;
         _view.ShowStatus(DescribeStatus(StreamStatus.Stopped, _view.CurrentStreamKey));
+        if (!IsBusy) QueuePreviewSync();
     }
 
     /// <summary>Describes a status and records whether Stop is offered.</summary>

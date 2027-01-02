@@ -302,16 +302,14 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
                         _platformBox.SelectedIndex = index;
                     }
 
-                    if (!string.IsNullOrWhiteSpace(guide.SuggestedServerUrl))
-                    {
-                        _urlBox.Text = guide.SuggestedServerUrl;
-                    }
+                    _urlBox.Text = OutputSettingsRules.ServerUrlAfterChange(destination, _urlBox.Text);
                 }
                 finally
                 {
                     _suppressPlatformUrlWrite = false;
                 }
 
+                ApplyAdvancedVisibility();
                 // First-run implies Windows Capture for a real screen.
                 _inputKindBox.SelectedIndex = 1;
             }
@@ -430,6 +428,11 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
 
     internal bool BlocksUpdate => _session.BlocksUpdate || _commands.ReplaySaveInFlight;
 
+    /// <summary>Busy state from before closing stopped the session.</summary>
+    internal bool WasBusyAtClose { get; private set; }
+
+    internal StreamSessionController Session => _session;
+
     private bool _closeAfterStop;
     private bool _stopInProgress;
 
@@ -448,6 +451,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
 
         _stopInProgress = true;
+        WasBusyAtClose = BlocksUpdate;
         try
         {
             _savedLayouts?.Dispose();
@@ -1944,6 +1948,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             }
         }
 
+        ApplyServerUrlVisibility();
         ApplyDestinationUiState();
         RefreshValidation();
     }
@@ -1954,9 +1959,9 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         var recordOnly = OutputDestination.IsRecordOnly(destination);
         var protocolLabel = OutputDestination.ProtocolLabel(destination);
         var editing = _platformBox.Enabled;
-        _urlLabel.Text = recordOnly
+        SetServerUrlLabel(_urlLabel, recordOnly
             ? "Server URL (not used)"
-            : $"Server URL · {protocolLabel}";
+            : $"Server URL · {protocolLabel}", destination);
         _urlBox.Enabled = editing && !recordOnly;
         _keyBox.Enabled = editing && !recordOnly;
         _destinationHonestyLabel.Visible = OutputSettingsRules.ShowsProtocolNote(destination);
@@ -1970,6 +1975,17 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
 
         ApplyAlsoSendToUiState();
+    }
+
+    private static void SetServerUrlLabel(Label label, string text, string destination)
+    {
+        if (OutputSettingsRules.ShowsServerUrlHint(destination))
+        {
+            text += Environment.NewLine + OutputDestination.OtherPlatformHint;
+        }
+
+        label.Text = text;
+        label.AccessibleName = text;
     }
 
     private void OnAlsoSendToChanged()
@@ -2025,7 +2041,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         if (enabled)
         {
             var protocol = OutputDestination.ProtocolLabel(also);
-            _alsoUrlLabel.Text = $"Also server URL · {protocol}";
+            SetServerUrlLabel(_alsoUrlLabel, $"Also server URL · {protocol}", also);
         }
 
         UpdateStreamKeyLabels();
@@ -2043,8 +2059,6 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     private void ApplyAdvancedVisibility()
     {
         var advanced = _advancedToggle.Checked;
-        var destination = _platformBox.SelectedItem?.ToString() ?? OutputDestination.LocalTest;
-        var needsUrl = OutputSettingsRules.NeedsServerUrl(destination);
         foreach (var control in new Control[]
                  {
                      _encoderLabel, _encoderBox, _inputLabel, _inputKindBox,
@@ -2055,13 +2069,20 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             control.Visible = advanced;
         }
 
-        // Custom / SRT / WHIP need the URL even in Basic; named platforms keep URL behind Advanced.
-        _urlLabel.Visible = advanced || needsUrl;
-        _urlBox.Visible = advanced || needsUrl;
+        ApplyServerUrlVisibility();
 
         ApplyDestinationUiState();
         // Destination already sets URL; Basic still needs the key + video quality + screen/mic.
         EnsurePickButtonVisibleInSettingsCard();
+    }
+
+    // Other platform / SRT / WHIP need the URL even in Basic; named platforms keep URL behind Advanced.
+    private void ApplyServerUrlVisibility()
+    {
+        var destination = _platformBox.SelectedItem?.ToString() ?? OutputDestination.LocalTest;
+        var visible = _advancedToggle.Checked || OutputSettingsRules.NeedsServerUrl(destination);
+        _urlLabel.Visible = visible;
+        _urlBox.Visible = visible;
     }
 
     private void PopulateAudioEndpoints()
@@ -2748,7 +2769,9 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             return;
         }
 
-        var readiness = _session.CheckReadiness(ReadConfigFromUi(), _selectedCaptureItem is not null);
+        var readiness = _session.CheckReadiness(
+            ReadConfigFromUi(),
+            _selectedCaptureItem is null ? null : CaptureSourceChoice.FromItem(_selectedCaptureItem));
         _startButton.Enabled = readiness.CanStart;
         _sessionStatus.Text = readiness.StatusText;
     }

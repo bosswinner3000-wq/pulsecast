@@ -12,12 +12,19 @@ internal static class OutputSettingsRules
     public static string ServerUrlAfterChange(string? destination, string current)
     {
         var suggested = OutputDestination.SuggestedServerUrl(destination);
-        return string.IsNullOrWhiteSpace(suggested) ? current : suggested;
+        if (!string.IsNullOrWhiteSpace(suggested)) return suggested;
+        // Other platform starts empty unless the user typed the address.
+        return ShowsServerUrlHint(destination) && OutputDestination.IsPresetServerUrl(current)
+            ? string.Empty
+            : current;
     }
 
     /// <summary>Second server address after the user picks an Also send to destination.</summary>
     public static string AlsoServerUrlAfterChange(string? also, string current) =>
-        OutputDestination.SuggestedServerUrl(also) ?? current;
+        ServerUrlAfterChange(also, current);
+
+    public static bool ShowsServerUrlHint(string? destination) =>
+        destination == OutputDestination.CustomRtmp;
 
     /// <summary>Custom destinations need the address even when Advanced is off.</summary>
     public static bool NeedsServerUrl(string? destination) =>

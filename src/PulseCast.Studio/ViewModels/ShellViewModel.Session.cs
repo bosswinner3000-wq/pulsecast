@@ -18,6 +18,8 @@ internal sealed class SessionHost
     public required Action<Action> Post { get; init; }
     public required Func<Task<PickedSource>> PickSource { get; init; }
     public Func<bool> CaptureSupported { get; init; } = WgcCapability.IsSupported;
+    public bool SaveLayouts { get; init; }
+    public bool OpenGuideOnFirstRun { get; init; }
 }
 
 public sealed record QualityChoice(int Kbps, string Label)
@@ -83,13 +85,13 @@ public sealed partial class ShellViewModel : IStreamSessionView
         var restoredNotice = restored.Notice?.StartsWith("Loaded preferences", StringComparison.Ordinal) == true ? null : restored.Notice;
         _notice = restoredNotice ?? loaded.Notice;
 
-        Layouts = [_service.Layouts.CurrentDisplayName];
-        Sources = _service.Layers.Layers.Select(l => l.DisplayName).Reverse().ToList();
+        ConnectSourcesAndSound(loaded);
         EnsureQualityChoice();
 
         _session = new StreamSessionController(_service, _preferences, this, host.CaptureSupported);
         _events = new SessionEvents(_service, host.Post,
             status => ApplyStatus(_session.DescribeStatus(status, StreamKey)), ApplyHealth, RefreshLanes);
+        _service.PreviewEnded += OnPreviewEnded;
         RefreshReadiness();
         RefreshLanes();
     }
@@ -102,8 +104,6 @@ public sealed partial class ShellViewModel : IStreamSessionView
     internal PreviewFrameSlot Preview => _service.Preview;
     internal Task StopInFlight => _session.StopInFlight;
 
-    public IReadOnlyList<string> Layouts { get; }
-    public IReadOnlyList<string> Sources { get; }
     public IReadOnlyList<string> Destinations => OutputDestination.All;
     public IReadOnlyList<string> AlsoDestinations => DualOutput.AlsoSendToChoices;
     public IReadOnlyList<string> Inputs { get; } = [ScreenInput, TestInput];
@@ -130,7 +130,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             if (value is null || value == _settings.Destination) return;
             _settings.ChangeDestination(value);
             Edited(nameof(Destination), nameof(ServerUrl), nameof(SaveCopy), nameof(IsStreaming),
-                nameof(IsServerUrlVisible), nameof(KeyLabel), nameof(ProtocolNote), nameof(HasProtocolNote),
+                nameof(IsServerUrlVisible), nameof(HasServerUrlHint), nameof(KeyLabel), nameof(ProtocolNote), nameof(HasProtocolNote),
                 nameof(GoLiveLabel), nameof(Summary), nameof(PreviewMessage));
         }
     }
@@ -241,7 +241,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         {
             if (value is null || value == _settings.AlsoSendTo) return;
             _settings.ChangeAlsoSendTo(value);
-            Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(AlsoKeyLabel), nameof(Summary));
+            Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary));
             RefreshLanes();
         }
     }
@@ -278,6 +278,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public string AlsoKeyLabel => OutputSettingsRules.IsWhip(AlsoSendTo) ? "Second WHIP token (optional)" : "Second stream key";
     public bool HasAlso => DualOutput.IsEnabled(AlsoSendTo);
     public bool UsesScreen => _settings.InputKind == CaptureInputKind.WindowsCapture;
+    public string ServerUrlHint => OutputDestination.OtherPlatformHint;
+    public bool HasServerUrlHint => OutputSettingsRules.ShowsServerUrlHint(Destination);
+    public bool HasAlsoServerUrlHint => OutputSettingsRules.ShowsServerUrlHint(AlsoSendTo);
     public bool HasProtocolNote => OutputSettingsRules.ShowsProtocolNote(Destination);
     public string ProtocolNote => OutputDestination.NonRtmpReceiverHonesty;
     public string AlsoNote => DualOutput.ReceiverProofHonesty;
@@ -316,8 +319,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _hidden ? "Everything is hidden"
         : !UsesScreen ? "The test pattern has no preview"
         : IsRunning ? "Waiting for video…"
-        : IsRecordOnly ? "Preview starts when you record"
-        : "Preview starts when you go live";
+        : _source is null ? "Choose a screen or window to see a preview"
+        : _session.PreviewUnavailable ? "Preview stopped. Choose a screen or window again."
+        : "Waiting for video…";
 
     /// <summary>Looks up sound devices and encoders. Call once the window is shown.</summary>
     internal async Task DiscoverDevicesAsync()
@@ -355,7 +359,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
                 _source = result.Keep ? picked.Source : null;
                 _sourceName = result.Keep ? picked.Selection.DisplayName : null;
                 _sourceLabel = _source is null ? result.Label : _sourceName ?? "Your screen";
-                Raise(nameof(SourceLabel));
+                RaiseAll(nameof(SourceLabel), nameof(PreviewMessage));
             }
 
             _notice = _source is not null || picked.Selection.Outcome == CaptureSelectionOutcome.Canceled ? null : result.Notice;
@@ -474,7 +478,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
     {
         if (_shutdown is not null) return _shutdown;
         _closed = true;
+        _service.PreviewEnded -= OnPreviewEnded;
         _events.Dispose();
+        CloseSourcesAndSound();
         return _shutdown = SessionEvents.ShutdownAsync(_service, _session.StopInFlight);
     }
 
@@ -569,11 +575,25 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private void RefreshReadiness()
     {
         if (_closed || _session.IsBusy || _stopping) return;
-        var readiness = _session.CheckReadiness(BuildConfig(), _source is not null);
+        var readiness = _session.CheckReadiness(BuildConfig(), _source);
+        _ = ShowPreviewStateAsync();
         _canStart = readiness.CanStart;
         _statusCore = readiness.StatusText;
         GoLive.RaiseCanExecuteChanged();
         UpdateStatus();
+    }
+
+    private void OnPreviewEnded() => _host.Post(() =>
+    {
+        if (_closed) return;
+        _session.NotePreviewEnded();
+        Raise(nameof(PreviewMessage));
+    });
+
+    private async Task ShowPreviewStateAsync()
+    {
+        await _session.PreviewSettled;
+        if (!_closed) Raise(nameof(PreviewMessage));
     }
 
     private void RefreshLanes()
@@ -650,6 +670,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
         return text switch
         {
             StreamSessionController.PickSourceMessage => "Choose a screen or window to share.",
+            "RTMP / RTMPS URL is required." => "Enter your server address to go live.",
+            "Also send to: RTMP / RTMPS URL is required." => "Enter the second server address in Settings under Advanced.",
             "Stream Key is required." => "Enter your stream key to go live.",
             "Also send to: Stream Key is required." => "Enter the second stream key in Settings under Advanced.",
             "Stopped" => IsRecordOnly ? "Recording ended." : "Stream ended.",

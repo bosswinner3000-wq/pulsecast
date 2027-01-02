@@ -434,7 +434,7 @@ public static class PhoneWebAppPage
                         say('Tap Start camera to send video again.');
                       }
                       if (sending && stream === current) {
-                        say(r.data.inUse ? 'Sending video to PulseCast. Keep this page open.' : 'Connected. Your video shows in PulseCast when you go live.');
+                        say(r.data.inUse ? 'Sending video to PulseCast. Keep this page open.' : 'Connected. Your video shows in PulseCast once a screen is chosen on the PC.');
                       }
                       if (stream) next = Math.max(0, frameGap - (Date.now() - began));
                     } catch (e) {

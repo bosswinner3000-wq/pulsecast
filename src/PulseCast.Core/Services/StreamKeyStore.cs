@@ -62,6 +62,12 @@ internal static class StreamKeyStore
     public static bool TrySave(StreamKeySlot slot, string? key, out string error)
     {
         error = string.Empty;
+        if (SafeMode.IsActive)
+        {
+            error = SafeMode.ReadOnlyNotice;
+            return false;
+        }
+
         var trimmed = key ?? string.Empty;
         if (trimmed.Length == 0)
         {
@@ -210,6 +216,11 @@ internal static class StreamKeyStore
     /// </summary>
     public static bool Delete(StreamKeySlot slot)
     {
+        if (SafeMode.IsActive)
+        {
+            return !MayExist(slot);
+        }
+
         var cleared = TryDeleteFile(FilePath(slot));
         var tempCleared = TryDeleteFile(FilePath(slot) + ".tmp");
         return cleared && tempCleared;

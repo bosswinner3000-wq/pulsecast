@@ -51,7 +51,7 @@ internal sealed class CameraLayoutController
     internal void RestoreCameraChoice(string? deviceId, bool phoneUnbound)
     {
         _chosenCameraId = deviceId;
-        _awaitingChosenCamera = deviceId is not null && Find(deviceId) is null;
+        _awaitingChosenCamera = deviceId is not null;
         _phoneLayersExplicitlyUnbound = phoneUnbound;
     }
 
@@ -153,7 +153,11 @@ internal sealed class CameraLayoutController
     {
         var device = Find(deviceId);
         _chosenCameraId = device?.Id;
-        _awaitingChosenCamera = false;
+        // Changing the mode of a restored webcam is not a new camera choice.
+        var sameRestored = device is { Kind: CameraDeviceKind.Webcam }
+            && _service.Layouts.HoldsRestoredWebcam
+            && device.Id == _service.Layouts.PreferredWebcamId;
+        _awaitingChosenCamera = sameRestored;
         _service.Layouts.CameraExplicitlyUnbound = device is null;
         if (device is null)
         {
@@ -164,8 +168,13 @@ internal sealed class CameraLayoutController
             _phoneLayersExplicitlyUnbound = false;
         }
 
-        _service.Layouts.PreferredWebcamId =
-            device?.Kind == CameraDeviceKind.Webcam ? device.Id : null;
+        // Picking a phone or card leaves a restored webcam as it is.
+        if (!sameRestored
+            && (device is null or { Kind: CameraDeviceKind.Webcam } || !_service.Layouts.HoldsRestoredWebcam))
+        {
+            _service.Layouts.PreferredWebcamId =
+                device?.Kind == CameraDeviceKind.Webcam ? device.Id : null;
+        }
 
         if (device is not null && mode is not null)
         {

@@ -6,7 +6,8 @@ namespace PulseCast.App.Services;
 /// </summary>
 public static class StreamingPlatform
 {
-    public const string Custom = "Custom";
+    public const string Custom = "Other platform";
+    private const string LegacyCustom = "Custom";
     public const string Twitch = "Twitch";
     public const string YouTube = "YouTube";
     public const string LocalTest = "Local test (MediaMTX)";
@@ -18,6 +19,10 @@ public static class StreamingPlatform
         LocalTest,
         Custom
     ];
+
+    /// <summary>Maps the name older versions saved to the current one.</summary>
+    public static string NormalizeSaved(string platform) =>
+        string.Equals(platform?.Trim(), LegacyCustom, StringComparison.OrdinalIgnoreCase) ? Custom : platform!;
 
     /// <summary>
     /// Suggested ingest URL for a named platform (never includes a stream key).
