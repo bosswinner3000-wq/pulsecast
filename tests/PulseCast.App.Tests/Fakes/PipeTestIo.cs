@@ -7,6 +7,28 @@ internal static class PipeTestIo
     /// <summary>Windows CI can delay the first pipe frame under parallel load.</summary>
     public static readonly TimeSpan DefaultReadTimeout = TimeSpan.FromSeconds(8);
 
+    /// <summary>
+    /// Deadline for reading until content changes. After a stall the bridge first sends
+    /// up to one second of repeated frames, so a minimum number of reads is always allowed.
+    /// </summary>
+    internal sealed class ReadBudget(TimeSpan timeout)
+    {
+        private const int MinReads = 64;
+        private readonly DateTime _deadline = DateTime.UtcNow + timeout;
+        private int _reads;
+
+        public TimeSpan Next()
+        {
+            var remaining = _deadline - DateTime.UtcNow;
+            if (_reads++ < MinReads && remaining < TimeSpan.FromSeconds(2))
+            {
+                return TimeSpan.FromSeconds(2);
+            }
+
+            return remaining;
+        }
+    }
+
     public static Stream Connect(string pipePath, int timeoutMs = 5_000)
     {
         var leaf = pipePath;

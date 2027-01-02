@@ -41,5 +41,8 @@ asynchronous source reader. Device listing uses only MF symbolic links; mode pro
 cached on a background worker and skips cameras that are already capturing. Privacy off releases the
 camera. CI keeps `PULSECAST_CAMERA_BACKEND=sim`.
 Screen capture holds the newest frame (`DeferredFrameReadback`); the pipe bridge reads back and composes
-at most one frame per output slot. The pipeline bridge to FFmpeg remains CPU named
+at most one frame per output slot. Overlays are repainted on every slot, and missed slots are filled
+by repeating the latest frame (at most 1 second per catch-up). `StreamHealthMonitor` scores a rolling
+3-second window and does not count those repeats as real frames.
+The pipeline bridge to FFmpeg remains CPU named
 pipes.

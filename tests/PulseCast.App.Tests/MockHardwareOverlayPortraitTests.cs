@@ -123,7 +123,7 @@ public class MockHardwareOverlayPortraitTests
         byte[]? portraitAfter = null;
         var pipeScratch = new byte[16 * 8 * 4];
         var timestamp = 2L;
-        while (DateTime.UtcNow < deadline)
+        for (var attempt = 0; DateTime.UtcNow < deadline || attempt < 30; attempt++)
         {
             session.VideoQueue.TryEnqueue(new VideoFrameSample(16, 8, timestamp++, 1, (byte[])source.Clone()));
             var read = await PipeTestIo.ReadExactAsync(client, pipeScratch, TimeSpan.FromMilliseconds(200));

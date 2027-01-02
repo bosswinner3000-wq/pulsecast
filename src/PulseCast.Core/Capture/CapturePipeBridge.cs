@@ -28,7 +28,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private NamedPipeServerStream? _verticalVideoPipe;
     private NamedPipeServerStream? _verticalAudioPipe;
     private byte[]? _latestPortrait;
-    private readonly CaptureFramePacer _pacer;
+    private CaptureFramePacer _pacer;
+    private byte[]? _overlayCanvas;
+    private long _videoWritesStarted;
 
     public CapturePipeBridge(
         CaptureSession session,
@@ -77,6 +79,12 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     public int VideoWidth { get; }
     public int VideoHeight { get; }
     public D3D11FrameCompositor Compositor => _compositor;
+
+    /// <summary>Landscape writes begun. Read under the privacy transition lock for an exact cut.</summary>
+    internal long VideoWritesStarted => Interlocked.Read(ref _videoWritesStarted);
+
+    /// <summary>For the unpaced performance harness. Call before <see cref="BeginAccept"/>.</summary>
+    internal void DisableCatchUp(double frameRate) => _pacer = new CaptureFramePacer(frameRate, TimeSpan.Zero);
 
     /// <summary>Creates pipe servers and begins waiting for FFmpeg clients (non-blocking).</summary>
     public void BeginAccept()
@@ -330,17 +338,36 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     {
         var pipe = _videoPipe ?? throw new InvalidOperationException("Video pipe missing.");
         var clock = Stopwatch.StartNew();
+        var telemetry = _compositor.Telemetry;
+        byte[]? baseFrame = null; // Composed screen without overlays.
         byte[]? latest = null;
+        var heldEpoch = _session.Privacy.Epoch;
+
+        void DropHeldFrames()
+        {
+            baseFrame = null;
+            latest = null;
+            _latestPortrait = null;
+            _pacer.Reset();
+        }
+
         while (!token.IsCancellationRequested)
         {
             if (!_session.Privacy.TryAdmit())
             {
                 _session.VideoQueue.Flush();
-                latest = null;
+                DropHeldFrames();
                 CoverPreview();
-                _pacer.Reset();
                 await Task.Delay(10, token).ConfigureAwait(false);
                 continue;
+            }
+
+            var currentEpoch = _session.Privacy.Epoch;
+            if (currentEpoch != heldEpoch)
+            {
+                // Privacy went off and back on between two checks.
+                DropHeldFrames();
+                heldEpoch = currentEpoch;
             }
 
             // Claim the output slot first, so processing time counts toward its period,
@@ -354,31 +381,52 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 continue;
             }
 
-            var epoch = _session.Privacy.Epoch;
+            var epoch = heldEpoch;
+            if (latest is null)
+            {
+                // Nothing is held, so a frame queued after a just-ended privacy off is valid.
+                epoch = heldEpoch = _session.Privacy.Epoch;
+            }
+
+            if (latest is not null && _pacer.CatchUpFrames > 0)
+            {
+                // Fill missed slots with what was on screen then, so the frame
+                // composed below lands at its real time and stays in sync with audio.
+                var burstStart = clock.Elapsed;
+                for (var i = 0; IsCurrent(epoch); i++)
+                {
+                    var now = clock.Elapsed;
+                    if (!_pacer.ContinueCatchUp(i, now - burstStart, now))
+                    {
+                        break;
+                    }
+
+                    if (!await WriteVideoAsync(pipe, latest, epoch, repeated: true, token).ConfigureAwait(false))
+                    {
+                        return;
+                    }
+                }
+
+                if (!IsCurrent(epoch))
+                {
+                    DropHeldFrames();
+                    continue;
+                }
+            }
+
+            telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
+            var fresh = false;
             _session.VideoQueue.PullDeferred();
             if (_session.VideoQueue.TryDequeueNewest(out var frame) && frame is not null)
             {
                 try
                 {
-                    latest = _compositor.Compose(
+                    baseFrame = _compositor.Compose(
                         frame.Bgra,
                         frame.Width,
                         frame.Height,
                         _session.Copies);
-
-                    // Milestone 2.3: portrait canvas from the same base before overlays mutate it.
-                    PublishVerticalIfEnabled(latest);
-
-                    // Milestone 2.2: overlays (stub camera / image / text) on the same
-                    // canvas the pipe and preview publish — receiver matches preview.
-                    if (_layers is not null)
-                    {
-                        LayerOverlayCompositor.Apply(latest, VideoWidth, VideoHeight, _layers);
-                    }
-
-                    // Copy into the preview slot before the next Compose reuses this canvas.
-                    // Preview faults are isolated so they cannot kill the encode pipe.
-                    PublishPreview(latest);
+                    fresh = true;
                 }
                 finally
                 {
@@ -386,7 +434,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 }
             }
 
-            if (latest is null)
+            if (baseFrame is null)
             {
                 // Nothing to send yet; give the slot back so the first frame is not delayed.
                 _pacer.Reset();
@@ -394,47 +442,126 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 continue;
             }
 
-            if (!_session.Privacy.TryAdmit() || _session.Privacy.Epoch != epoch)
+            // Overlays such as the camera change even when the screen is static, so
+            // repaint them on every slot. With nothing to repaint, the base is the output.
+            var hasLayers = _layers is { HasVisibleLayers: true };
+            var hasVertical = _layers is not null && _verticalCanvas is { Enabled: true };
+            var hadLayers = latest is not null && !ReferenceEquals(latest, baseFrame);
+            if (fresh || hasLayers || hasVertical || hadLayers)
+            {
+                if (!IsCurrent(epoch))
+                {
+                    DropHeldFrames();
+                    continue;
+                }
+
+                // Milestone 2.3: portrait canvas from the same base, which stays free of overlays.
+                PublishVerticalIfEnabled(baseFrame);
+
+                // Milestone 2.2: overlays (stub camera / image / text) on the same
+                // canvas the pipe and preview publish — receiver matches preview.
+                latest = baseFrame;
+                if (hasLayers)
+                {
+                    _overlayCanvas ??= new byte[baseFrame.Length];
+                    baseFrame.CopyTo(_overlayCanvas, 0);
+                    LayerOverlayCompositor.Apply(_overlayCanvas, VideoWidth, VideoHeight, _layers!);
+                    latest = _overlayCanvas;
+                }
+
+                // Copy into the preview slot before the next slot reuses this canvas.
+                // Preview faults are isolated so they cannot kill the encode pipe.
+                if (IsCurrent(epoch))
+                {
+                    PublishPreview(latest);
+                }
+            }
+
+            if (!IsCurrent(epoch))
             {
                 // Privacy off arrived while this frame was being composed.
-                latest = null;
-                _pacer.Reset();
+                DropHeldFrames();
                 continue;
             }
 
-            try
-            {
-                await pipe.WriteAsync(latest, token).ConfigureAwait(false);
-                _session.Copies.AddPipeWrite(latest.Length);
-                _session.Copies.AddPublishedVideo();
-                // Publish clock (monotonic), not capture timestamp — static/sparse sources
-                // still advance the FPS window. Pipeline latency is once per compose.
-                var publish100Ns = (long)(Stopwatch.GetTimestamp() * (10_000_000.0 / Stopwatch.Frequency));
-                _compositor.Telemetry.RecordPublishedVideo(publish100Ns);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch (IOException)
-            {
-                // Landscape FFmpeg disconnected — keep pumping vertical if dual-publish is on.
-                if (!_publishVertical)
-                {
-                    break;
-                }
-            }
-            catch (ObjectDisposedException)
-            {
-                break;
-            }
-            catch (InvalidOperationException)
+            var writeStart = clock.Elapsed;
+            if (!await WriteVideoAsync(pipe, latest!, epoch, repeated: false, token).ConfigureAwait(false))
             {
                 break;
             }
 
-            await TryWriteVerticalVideoAsync(token).ConfigureAwait(false);
+            _pacer.RecordFreshWrite(clock.Elapsed - writeStart);
+
+
         }
+    }
+
+    private bool IsCurrent(long epoch) => _session.Privacy.TryAdmit() && _session.Privacy.Epoch == epoch;
+
+    /// <summary>Writes one output slot to each lane. False means the pump should stop.</summary>
+    private async Task<bool> WriteVideoAsync(
+        NamedPipeServerStream pipe,
+        byte[] frame,
+        long epoch,
+        bool repeated,
+        CancellationToken token)
+    {
+        var delivered = false;
+        try
+        {
+            ValueTask write;
+            lock (_session.Privacy.TransitionLock)
+            {
+                if (!IsCurrent(epoch))
+                {
+                    return true;
+                }
+
+                write = pipe.WriteAsync(frame.AsMemory(), token);
+                Interlocked.Increment(ref _videoWritesStarted);
+            }
+
+            await write.ConfigureAwait(false);
+            delivered = true;
+            _session.Copies.AddPipeWrite(frame.Length);
+            _session.Copies.AddPublishedVideo();
+            // Publish clock (monotonic), not capture timestamp — static/sparse sources
+            // still advance the FPS window. Pipeline latency is once per compose.
+            var publish100Ns = (long)(Stopwatch.GetTimestamp() * (10_000_000.0 / Stopwatch.Frequency));
+            _compositor.Telemetry.RecordPublishedVideo(publish100Ns);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (IOException)
+        {
+            // Landscape FFmpeg disconnected — keep pumping vertical if dual-publish is on.
+            if (!_publishVertical)
+            {
+                return false;
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        delivered |= await TryWriteVerticalVideoAsync(epoch, token).ConfigureAwait(false);
+        if (delivered && repeated)
+        {
+            _compositor.Telemetry.RecordRepeatedFrame();
+        }
+        else if (delivered)
+        {
+            _compositor.Telemetry.RecordFreshFrame();
+        }
+
+        return true;
     }
 
     private async Task PumpAudioAsync(CancellationToken token)
@@ -511,19 +638,31 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
     }
 
-    private async Task TryWriteVerticalVideoAsync(CancellationToken token)
+    private async Task<bool> TryWriteVerticalVideoAsync(long epoch, CancellationToken token)
     {
         var verticalPipe = _verticalVideoPipe;
         var portrait = _latestPortrait;
         if (!_publishVertical || verticalPipe is not { IsConnected: true } || portrait is null)
         {
-            return;
+            return false;
         }
 
         try
         {
-            await verticalPipe.WriteAsync(portrait, token).ConfigureAwait(false);
+            ValueTask write;
+            lock (_session.Privacy.TransitionLock)
+            {
+                if (!IsCurrent(epoch))
+                {
+                    return false;
+                }
+
+                write = verticalPipe.WriteAsync(portrait.AsMemory(), token);
+            }
+
+            await write.ConfigureAwait(false);
             _session.Copies.AddPipeWrite(portrait.Length);
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -532,6 +671,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         catch (IOException)
         {
             // Vertical FFmpeg disconnected — landscape may still be publishing.
+            return false;
         }
     }
 
@@ -564,10 +704,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
         try
         {
-            // Copy base before landscape overlays mutate the shared compose buffer.
-            var baseCopy = (byte[])landscapeBase.Clone();
             var portrait = VerticalCanvasCompositor.Compose(
-                baseCopy,
+                landscapeBase,
                 VideoWidth,
                 VideoHeight,
                 layers,

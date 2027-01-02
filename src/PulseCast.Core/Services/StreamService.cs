@@ -347,6 +347,9 @@ public sealed class StreamService : IAsyncDisposable
             LastPostStreamSummary = string.Empty;
             var targetFps = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30.0;
             _healthMonitor = new StreamHealthMonitor(targetFps);
+            _healthMonitor.UsePacedFrames(() => _captureBridge?.Compositor.Telemetry is { } t
+                ? new PacedFrameCounts(t.FreshFrames, t.RepeatedFrames, t.SkippedFrames)
+                : null);
             lock (_stderrGate)
             {
                 _stderrCapture.Clear();
@@ -740,6 +743,15 @@ public sealed class StreamService : IAsyncDisposable
             LastCaptureBridgeSummary = session.Copies.SummarizeWith(bridge?.Compositor.Telemetry);
             try
             {
+                // The monitor outlives bridge replacements, so its history covers the whole session.
+                foreach (var e in _healthMonitor.Events)
+                {
+                    if (e.Kind != StreamHealthKind.StepDownApplied)
+                    {
+                        bridge?.Compositor.Telemetry.RecordHealthEvent($"{e.AtUtc:O} {e.Kind} {e.Detail}");
+                    }
+                }
+
                 LastTelemetryReportPath = bridge?.Compositor.Telemetry.WriteSessionReport(session.Copies);
                 if (!string.IsNullOrWhiteSpace(LastTelemetryReportPath))
                 {

@@ -42,10 +42,15 @@ public sealed record StepDownResult(
 /// </summary>
 public readonly record struct StreamHealthObservation(StreamHealthWarning? Warning, bool Changed);
 
+/// <summary>Cumulative output-slot counts from the capture bridge.</summary>
+public readonly record struct PacedFrameCounts(long Fresh, long Repeated, long Skipped);
+
 /// <summary>
 /// Detects encoder overload / dropped frames from FFmpeg <c>-progress</c> snapshots
 /// while live. Thresholds are predeclared:
 /// <list type="bullet">
+/// <item>FPS and speed are measured over the last <see cref="WindowLength"/> from <c>frame</c> and <c>out_time</c> deltas. FFmpeg's cumulative values are used until the window spans one second or when those counters are absent.</item>
+/// <item>Slots the bridge filled by repeating a frame, or skipped, do not count toward FPS.</item>
 /// <item>FPS below 85% of target for <see cref="ConsecutiveNeeded"/> samples → overload</item>
 /// <item>Parsed speed below 0.90 for the same streak → overload</item>
 /// <item>Rising <c>drop_frames</c> by ≥30 between samples → dropped frames</item>
@@ -69,7 +74,12 @@ public sealed class StreamHealthMonitor
     /// </summary>
     public const int DefaultWarmupSamples = 10;
 
+    public static readonly TimeSpan WindowLength = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan MinimumWindow = TimeSpan.FromSeconds(1);
+
     private readonly object _sync = new();
+    private readonly List<WindowSample> _window = new();
+    private Func<PacedFrameCounts?>? _pacedFrames;
     private readonly double _targetFps;
     private readonly int _warmupSamples;
     private readonly List<StreamHealthEvent> _events = new();
@@ -120,11 +130,28 @@ public sealed class StreamHealthMonitor
         }
     }
 
+    /// <summary>Supplies bridge counts so repeated frames are scored separately.</summary>
+    internal void UsePacedFrames(Func<PacedFrameCounts?> source)
+    {
+        lock (_sync)
+        {
+            _pacedFrames = source;
+        }
+    }
+
+
     public StreamHealthObservation Observe(FfmpegProgressSnapshot snapshot)
+        => Observe(snapshot, System.Diagnostics.Stopwatch.GetElapsedTime(0));
+
+    /// <param name="now">Monotonic time at which the snapshot arrived.</param>
+    internal StreamHealthObservation Observe(FfmpegProgressSnapshot snapshot, TimeSpan now)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         lock (_sync)
         {
+            // Warm-up samples fill the window so the first scored sample has history.
+            RecordWindowSample(snapshot, now);
+
             // Healthy encodes report a low cumulative fps and a low speed for the
             // first few progress blocks. Ignore that window entirely. Still record
             // drop_frames so the first scored sample deltas against the latest count.
@@ -168,7 +195,7 @@ public sealed class StreamHealthMonitor
                 }
             }
 
-            var kind = Classify(snapshot);
+            var kind = Classify(snapshot, out var detail);
             if (kind == SampleKind.Startup)
             {
                 kind = SampleKind.Overload;
@@ -183,7 +210,7 @@ public sealed class StreamHealthMonitor
                         StreamHealthKind.EncoderOverload,
                         "Encoder looks overloaded — output is falling behind.",
                         "Lower video quality",
-                        $"fps={Format(snapshot.Fps)} target={_targetFps:0.#} speed={snapshot.Speed ?? "n/a"} streak={_lowStreak}",
+                        $"{detail} streak={_lowStreak}",
                         out var overloadWarning))
                 {
                     changed = true;
@@ -297,6 +324,7 @@ public sealed class StreamHealthMonitor
 
     private void ClearTransientUnlocked()
     {
+        _window.Clear();
         _lowStreak = 0;
         _healthyStreak = 0;
         _lastDropFrames = null;
@@ -336,22 +364,100 @@ public sealed class StreamHealthMonitor
         Healthy
     }
 
-    private SampleKind Classify(FfmpegProgressSnapshot snapshot)
+    private readonly record struct WindowSample(TimeSpan At, long? Frame, long? OutTimeUs, PacedFrameCounts? Paced);
+
+    private void RecordWindowSample(FfmpegProgressSnapshot snapshot, TimeSpan now)
+    {
+        var sample = new WindowSample(now, snapshot.Frame, snapshot.OutTimeUs, _pacedFrames?.Invoke());
+        if (_window.Count > 0)
+        {
+            var last = _window[^1];
+            // Counters going backwards mean a new encoder process or bridge.
+            if (now < last.At ||
+                sample.Frame < last.Frame ||
+                sample.OutTimeUs < last.OutTimeUs ||
+                sample.Paced?.Fresh < last.Paced?.Fresh)
+            {
+                _window.Clear();
+            }
+        }
+
+        _window.Add(sample);
+        // Keep one sample at or before the window start as the baseline.
+        while (_window.Count > 2 && now - _window[1].At >= WindowLength)
+        {
+            _window.RemoveAt(0);
+        }
+    }
+
+    private SampleKind Classify(FfmpegProgressSnapshot snapshot, out string detail)
     {
         var speedKnown = TryParseSpeed(snapshot.Speed, out var speed);
         var fpsKnown = snapshot.Fps is double;
         var fps = fpsKnown ? snapshot.Fps!.Value : 0;
+        var stuck = (!fpsKnown || fps <= 0.0001) && !speedKnown;
 
-        // After the sample-count warm-up, fps=0 with speed=N/A is a stuck encode.
-        if ((!fpsKnown || fps <= 0.0001) && !speedKnown)
+        var first = _window[0];
+        var last = _window[^1];
+        var span = last.At - first.At;
+        var rolling = false;
+        long fresh = 0, repeated = 0, skipped = 0;
+        if (!stuck && span >= MinimumWindow)
         {
-            return SampleKind.Startup;
+            var seconds = span.TotalSeconds;
+            if (first.Frame is long f0 && last.Frame is long f1)
+            {
+                fps = (f1 - f0) / seconds;
+                fpsKnown = true;
+                rolling = true;
+            }
+
+            if (first.OutTimeUs is long t0 && last.OutTimeUs is long t1)
+            {
+                speed = (t1 - t0) / 1_000_000.0 / seconds;
+                speedKnown = true;
+                rolling = true;
+            }
+
+            if (first.Paced is { } p0 && last.Paced is { } p1)
+            {
+                fresh = p1.Fresh - p0.Fresh;
+                repeated = p1.Repeated - p0.Repeated;
+                skipped = p1.Skipped - p0.Skipped;
+                var slots = fresh + repeated + skipped;
+                if (slots > 0)
+                {
+                    // Skipped slots already lower FFmpeg's rate; only repeats hide in it.
+                    var written = fresh + repeated;
+                    fps = fpsKnown && written > 0
+                        ? fps * fresh / written
+                        : fresh / seconds;
+                    fpsKnown = true;
+                    rolling = true;
+                }
+            }
         }
 
         var fpsLow = fpsKnown && fps < _targetFps * FpsFloorRatio;
         var speedLow = speedKnown && speed < SpeedFloor;
-        return fpsLow || speedLow ? SampleKind.Overload : SampleKind.Healthy;
+        detail = string.Empty;
+        if (!stuck && !fpsLow && !speedLow)
+        {
+            return SampleKind.Healthy;
+        }
+
+        var trigger = stuck ? "no_output" : fpsLow && speedLow ? "fps+speed" : fpsLow ? "fps" : "speed";
+        var cumulativeSpeed = TryParseSpeed(snapshot.Speed, out var parsed) ? FormatSpeed(parsed) : "n/a";
+        detail = $"trigger={trigger} fps={Format(fpsKnown ? fps : null)} target={Format(_targetFps)} " +
+            $"speed={(speedKnown ? FormatSpeed(speed) : "n/a")} " +
+            $"window={(rolling ? Format(span.TotalSeconds) + "s" : "cumulative")} " +
+            $"cumulative_fps={Format(snapshot.Fps)} cumulative_speed={cumulativeSpeed} " +
+            $"fresh={fresh} repeated={repeated} skipped={skipped}";
+        return stuck ? SampleKind.Startup : SampleKind.Overload;
     }
+
+    private static string FormatSpeed(double speed)
+        => speed.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "x";
 
     private static bool TryReadDropFrames(FfmpegProgressSnapshot snapshot, out long drops)
     {
