@@ -16,7 +16,7 @@ public sealed class ReconnectStallTests : IDisposable
     private readonly string _dir;
     private readonly ConcurrentQueue<Launch> _launches = new();
 
-    private sealed record Launch(Process Process, Stream? Video, Stream? Audio, bool Vertical);
+    private sealed record Launch(Process Process, Stream? Video, Stream? Audio, bool Vertical, string Output);
 
     public ReconnectStallTests() => _stub = MockHardwareHarness.CreateStubFfmpeg(out _dir);
 
@@ -109,13 +109,13 @@ public sealed class ReconnectStallTests : IDisposable
         }
     }
 
-    [Theory(Timeout = 25000)]
+    [Theory(Timeout = 28000)]
     [InlineData(false)]
     [InlineData(true)]
     public async Task StalledOutput_IsEndedAndReconnected_WhileTheOtherContinues(bool stallVertical)
     {
         await using var service = Service(realRetry: true);
-        service.OutputStallLimit = TimeSpan.FromSeconds(2);
+        service.OutputStallLimit = TimeSpan.FromSeconds(4);
         await using var session = StaticSession();
         var config = MockHardwareHarness.CaptureConfig(W, H);
         config.AlsoSendTo = OutputDestination.CustomRtmp;
@@ -130,13 +130,19 @@ public sealed class ReconnectStallTests : IDisposable
         Drain(healthy.Video!, n => Interlocked.Add(ref received, n));
         Drain(healthy.Audio!, _ => { });
 
-        await WaitFor(() => _launches.Count(l => l.Vertical == stallVertical) == 2, () => $"{service.Lanes.Primary.Status} {service.Lanes.Primary.LastFailure} / {service.Lanes.Also!.Status} {service.Lanes.Also.LastFailure} / {string.Join(",", _launches.Select(l => l.Vertical))} / {Interlocked.Read(ref received)}");
-        var again = _launches.Last();
-        if (again.Video is not null) Drain(again.Video, _ => { });
-        if (again.Audio is not null) Drain(again.Audio, _ => { });
+        string Why() => $"{service.Lanes.Primary.Status} {service.Lanes.Primary.LastFailure} / {service.Lanes.Also!.Status} {service.Lanes.Also.LastFailure} / {string.Join(",", _launches.Select(l => l.Vertical))} / {Interlocked.Read(ref received)}";
+        await WaitFor(() => _launches.Count(l => l.Vertical == stallVertical) >= 2, Why);
+        var again = _launches.Where(l => l.Vertical == stallVertical).ElementAt(1);
+        Assert.NotNull(again.Video);
+        Assert.NotNull(again.Audio);
+        long recovered = 0;
+        Drain(again.Video, n => Interlocked.Add(ref recovered, n));
+        Drain(again.Audio, _ => { });
+        var frameBytes = (stallVertical ? service.Vertical.Width * service.Vertical.Height : W * H) * 4;
+        await WaitFor(() => Interlocked.Read(ref recovered) >= frameBytes, () => "The replacement output got no video frame.");
 
         var seen = Interlocked.Read(ref received);
-        await WaitFor(() => Interlocked.Read(ref received) > seen);
+        await WaitFor(() => Interlocked.Read(ref received) > seen, Why);
         Assert.False(healthy.Process.HasExited);
         Assert.Single(_launches, l => l.Vertical != stallVertical);
     }
@@ -152,30 +158,49 @@ public sealed class ReconnectStallTests : IDisposable
         Assert.False(_launches.Single().Process.HasExited);
     }
 
+    [Theory(Timeout = 20000)]
+    [InlineData(null, "movflags=+faststart:")]
+    [InlineData(OutputDestination.CustomRtmp, "movflags=+frag_keyframe+delay_moov+default_base_moof:flush_packets=1:")]
+    [InlineData(OutputDestination.RecordToThisPc, "movflags=+frag_keyframe+delay_moov+default_base_moof:flush_packets=1:")]
+    public async Task LocalCopy_IsFragmentedOnlyWhenWatched(string? also, string expected)
+    {
+        await using var service = Service();
+        await using var session = StaticSession();
+        var config = MockHardwareHarness.CaptureConfig(W, H);
+        config.RecordLocally = true;
+        config.LocalRecordingPath = Path.Combine(_dir, "copy.mp4");
+        if (also is not null)
+        {
+            config.AlsoSendTo = also;
+            if (also == OutputDestination.CustomRtmp)
+            {
+                config.AlsoServerUrl = "rtmp://localhost/live";
+                config.AlsoStreamKey = "second-dummy";
+            }
+        }
+
+        await service.StartAsync(config, captureSession: session);
+        Assert.True(service.Status == StreamStatus.Running, service.LastFailure);
+        Assert.Contains(expected, _launches.First().Output);
+    }
+
     private StreamService Service(bool fallback = false, bool realRetry = false) => new(info =>
     {
         var args = info.ArgumentList.ToList();
         var pipes = args.Where(a => a.StartsWith(@"\\.\pipe\", StringComparison.Ordinal)).ToArray();
         var vertical = pipes[0].Contains("pulsecast-vv-");
-        Stream? video = null, audio = null;
-        try
-        {
-            video = PipeTestIo.Connect(pipes[0], 1000);
-            if (!(fallback && _launches.IsEmpty)) audio = PipeTestIo.Connect(pipes[1], 1000);
-        }
-        catch (TimeoutException) when (vertical && !_launches.IsEmpty)
-        {
-            // Reconnecting the second output on new pipes arrives with #79.
-        }
+        var video = PipeTestIo.Connect(pipes[0], 2000);
+        // Only the simulated encoder failure leaves audio unopened.
+        var audio = fallback && _launches.IsEmpty ? null : PipeTestIo.Connect(pipes[1], 2000);
 
         info.ArgumentList.Clear();
         info.FileName = "ping.exe";
         info.Arguments = "127.0.0.1 -n 60";
         var process = new Process { StartInfo = info, EnableRaisingEvents = true };
-        var launch = new Launch(process, video, audio, vertical);
+        var launch = new Launch(process, video, audio, vertical, args[^1]);
         process.Exited += (_, _) =>
         {
-            if (video is not null) PipeTestIo.Close(video);
+            PipeTestIo.Close(video);
             if (audio is not null) PipeTestIo.Close(audio);
         };
         _launches.Enqueue(launch);
