@@ -565,9 +565,11 @@ public class CameraLayerCapturePumpTests
 
         graph.SetVisible(camera.Id, false);
 
-        Assert.True(await WaitUntilAsync(() => !camera.HasLiveCapture));
+        var source = factory.Opened.Single();
+
+        // The pump clears the frame before its background teardown stops the source.
+        Assert.True(await WaitUntilAsync(() => !camera.HasLiveCapture && source.IsClosed));
         Assert.DoesNotContain("disconnected", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
-        Assert.True(factory.Opened.Single().IsClosed);
     }
 
     [Fact(Timeout = 15000)]
