@@ -78,8 +78,11 @@ public static class ThirdPartyLicenses
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         return (manifest.Build, manifest.Components
             .Select(c => new ThirdPartyNotice(c.Name, c.Version, c.License, c.Homepage, Read(c.Notice)))
-            // Keep in step with the QRCoder package in PulseCast.Core.csproj.
+            // Keep in step with the packages in PulseCast.Core.csproj.
             .Append(new ThirdPartyNotice("QRCoder", "1.10.0", "MIT", "https://github.com/Shane32/QRCoder", Read("qrcoder.txt")))
+            .Append(new ThirdPartyNotice("Velopack", "1.2.161", "MIT", "https://github.com/velopack/velopack", Read("velopack.txt")))
+            .Append(new ThirdPartyNotice(".NET runtime", Environment.Version.ToString(3), "MIT", "https://github.com/dotnet/runtime", Read("dotnet-runtime.txt")))
+            .Append(new ThirdPartyNotice(".NET desktop runtime", Environment.Version.ToString(3), "MIT", "https://github.com/dotnet/wpf", Read("dotnet-desktop.txt")))
             .ToArray());
     }
 

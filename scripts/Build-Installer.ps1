@@ -11,14 +11,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# Keep in step with the Velopack package in PulseCast.App.csproj and PulseCast.Core.csproj.
+# Keep in step with the Velopack package in PulseCast.Core.csproj.
 $velopackVersion = '1.2.161'
 # Velopack installs to %LOCALAPPDATA%\<packId>. User data lives in %LOCALAPPDATA%\PulseCast,
 # so this ID must differ or an uninstall would delete it.
 $packId = 'PulseCastApp'
 
 $root = Split-Path -Parent $PSScriptRoot
-$project = Join-Path $root 'src\PulseCast.App\PulseCast.App.csproj'
+$project = Join-Path $root 'src\PulseCast.Studio\PulseCast.Studio.csproj'
 if (-not $Version) { $Version = ([xml](Get-Content -Raw $project)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
 if ($Version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Version '$Version' must look like 1.2.3 or 1.2.3-beta.1." }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'artifacts\installer' }
@@ -54,7 +54,7 @@ try {
     # Tells AppDataPaths to keep settings outside the install folder.
     Set-Content -Path (Join-Path $publish 'pulsecast.installed') -Value $Version -Encoding ascii
 
-    & $vpk pack --packId $packId --packVersion $Version --packDir $publish --mainExe PulseCast.App.exe `
+    & $vpk pack --packId $packId --packVersion $Version --packDir $publish --mainExe PulseCast.Studio.exe `
         --packTitle PulseCast --packAuthors PulseCast --runtime win-x64 --shortcuts StartMenuRoot `
         --icon (Join-Path $root 'assets\brand\pulsecast.ico') --noPortable --outputDir $releases
     if ($LASTEXITCODE -ne 0) { throw 'vpk pack failed.' }
