@@ -9,7 +9,7 @@ Hotkeys use the `HotkeyKey` enum, and the WinForms `UiThreadDispatcher` implemen
 `StreamSessionController` owns start/stop, status, and health behavior and drives the window through `IStreamSessionView`.
 `SessionCommandController` owns hotkey and remote commands, replay saving, and studio Take through `ISessionCommandView`.
 `RemoteHost` starts and stops the opt-in local remote listener and sends its calls through an `IUiThreadDispatcher`.
-Update safety lives in Core (`StagedUpdateCheck`, `UpdateRollbackStore`, `SafeMode`, `CompatibilityPolicy`); see `docs/MILESTONE-6.2.md`.
+`CameraLayoutController` owns camera and mode choices, Use my phone, phone rebinding, layout choice, and studio staging.
 
 Milestone 5.1 wires SRT, WHIP, and Save a copy / Record to this PC in the publisher path.
 WHIP uses https:// endpoints, `-authorization` for an optional Bearer token, and `-bf 0`.
@@ -43,3 +43,5 @@ camera. CI keeps `PULSECAST_CAMERA_BACKEND=sim`.
 Screen capture holds the newest frame (`DeferredFrameReadback`); the pipe bridge reads back and composes
 at most one frame per output slot. The pipeline bridge to FFmpeg remains CPU named
 pipes.
+
+Update safety lives in Core (`StagedUpdateCheck`, `UpdateRollbackStore`, `SafeMode`, `CompatibilityPolicy`); see `docs/MILESTONE-6.2.md`.

@@ -119,9 +119,10 @@ public class FakeCaptureVerticalPipelineTests
         Assert.False(preview.TryGetLatest(out _, out _, out _));
         Assert.False(verticalPreview.TryGetLatest(out _, out _, out _));
 
+        // Resume first: while privacy is off, the pump may cover the preview again.
+        session.Privacy.EnableCapture();
         preview.ClearPrivacyCover();
         verticalPreview.ClearPrivacyCover();
-        session.Privacy.EnableCapture();
         var second = new byte[8 * 4 * 4];
         Assert.Equal(second.Length, await PipeTestIo.ReadExactAsync(client, second, TimeSpan.FromSeconds(8)));
         Assert.Equal(4, second[0]);
