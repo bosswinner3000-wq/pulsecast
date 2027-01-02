@@ -28,6 +28,16 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free `src/PulseCast.Core` library. `HotkeyKey` replaces WinForms `Keys` with the same names and values, and `UiThreadDispatcher` implements `IUiThreadDispatcher`. Slice 2 moves preferences loading, saved-key restore and persistence, saving at start, and first-run completion from `MainForm` into `PreferencesSession`. The saved-key rules and their tests are unchanged. Slice 3 moves readiness, start/stop, status, lane status, health warnings, click-only step-down, and privacy off into `StreamSessionController`. Slice 4 moves hotkey and remote commands, replay saving, and studio Take into `SessionCommandController`, and the remote listener lifecycle into `RemoteHost`. UI-thread dispatch, timeouts, and lockouts are unchanged. Cameras and layouts move next. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
+## WPF interface
+
+Slice 1 (theme and shell) adds `src/PulseCast.Studio`, a .NET 10 WPF app with plain MVVM and no UI kit. It carries over the dark teal and light palettes from `AppTheme.cs` and follows the approved mockup: sources on the left, preview in the center, destination and Go live on the right, sound below, and one status line. Both side panels collapse. Replay, studio mode, and keyboard shortcuts sit under Settings > Advanced. The buttons read "Hide everything" and "Show this now".
+
+Theme switching, panel collapse, and the Settings panel work. Every engine control is disabled until later slices connect it. The installer still ships the WinForms app. `tests/PulseCast.Studio.Tests` covers palette parity, AA contrast, layout at 880×640, focus rings, and screen-reader names, and runs in the `studio` CI job. Local run: **PASS** (12 of 12). CI results are recorded on the PR. Dell theme, DPI, and screen-reader checks: **NOT RUN**.
+
+Approved default: after "Hide everything", the stream ends cleanly. This default was chosen on Jan 1, 2027 when Colin skipped the question, and he can change it. The go live slice will connect it here. The setup guide will open automatically on first launch once that slice is built.
+
+Next WPF slice: preview.
+
 ## Engine performance test in CI
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
