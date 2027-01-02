@@ -85,6 +85,13 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 - CI results are recorded on PRs #43 and #54.
 - Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
 
+## RTMP streaming tests in CI
+
+The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press Go live in the WPF window and stream through the capture pipes and the bundled FFmpeg to receivers on 127.0.0.1 with dummy keys. The screen and microphone are simulated. They cover decoded video and audio, reconnect after a dropped connection, rejection of an untrusted RTMPS certificate, and two destinations at once. How to run them: `docs/FFMPEG.md`.
+
+- Local run on a Windows Server 2022 VM: 4 of 4 **PASS**. CI results are recorded on the PR.
+- Live stream to a real platform and the 30-minute RTMP soak on the Dell: **NOT RUN**.
+
 ## Background replay encoding
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
