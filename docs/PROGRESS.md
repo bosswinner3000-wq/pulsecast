@@ -106,7 +106,7 @@ Choosing Record to this PC under Also send to records the vertical canvas to its
 
 This also fixes a startup deadlock in dual output with screen capture: `CapturePipeBridge` held back landscape video until the vertical encoder connected, but that encoder starts only after landscape audio connects, and FFmpeg opens audio only after reading video. When the primary stream reconnects while the second output is running, only the landscape pipes are replaced, so the vertical output continues.
 
-Automated tests: `tests/PulseCast.App.Tests/VerticalRecordingTests.cs`. A run with fake capture and real FFmpeg on a cloud VM produced two finished MP4 files. Dell hardware check: **NOT RUN**.
+Automated tests: `tests/PulseCast.App.Tests/VerticalRecordingTests.cs`. Replacing a landscape pipe while a frame was still being written to it used to stop the shared capture loop for both outputs; the loop now continues on the new pipe. The primary reconnect test also keeps hold of the old audio pipe, so it can no longer close the replacement pipe by mistake and time out. A run with fake capture and real FFmpeg on a cloud VM produced two finished MP4 files. Dell hardware check: **NOT RUN**.
 
 ## Milestone 6.3
 

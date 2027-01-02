@@ -278,14 +278,21 @@ public sealed class VerticalRecordingTests : IDisposable
 
         foreach (var key in new[] { "vv", "va", "a" }) Drain(pipes[key]);
         var landscape = new byte[64 * 36 * 4];
+        // Capture both old clients before the kill. The reconnect can replace them in
+        // the dictionary at once, and closing a new client would stall its connect.
         var oldVideo = pipes["v"];
+        var oldAudio = pipes["a"];
         Assert.Equal(landscape.Length, await PipeTestIo.ReadExactAsync(oldVideo, landscape, PipeTestIo.DefaultReadTimeout));
 
         primary!.Kill(entireProcessTree: true);
         PipeTestIo.Close(oldVideo);
-        PipeTestIo.Close(pipes["a"]);
-        await WaitFor(() => !ReferenceEquals(pipes["v"], oldVideo)
-                            && service.Lanes.Primary.Status == StreamStatus.Running);
+        PipeTestIo.Close(oldAudio);
+        await WaitFor(
+            () => !ReferenceEquals(pipes["v"], oldVideo)
+                  && service.Lanes.Primary.Status == StreamStatus.Running,
+            () => $"Pipe replaced: {!ReferenceEquals(pipes["v"], oldVideo)}. "
+                  + $"Primary: {service.Lanes.Primary.Status}. Vertical: {service.Lanes.Also?.Status}. "
+                  + service.LastFailure);
 
         Drain(pipes["a"]);
         Assert.Equal(landscape.Length, await PipeTestIo.ReadExactAsync(pipes["v"], landscape, PipeTestIo.DefaultReadTimeout));
@@ -369,6 +376,31 @@ public sealed class VerticalRecordingTests : IDisposable
         Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(client, frame, PipeTestIo.DefaultReadTimeout));
     }
 
+    [Fact(Timeout = 20000)]
+    public async Task Bridge_ReplacingPipesDuringABlockedWrite_KeepsThePumpRunning()
+    {
+        await using var video = new FakeVideoCaptureSource(640, 360, 1, 2, 3);
+        await using var session = new CaptureSession(video, null, null);
+        await session.StartAsync(CancellationToken.None);
+        await using var bridge = new CapturePipeBridge(
+            session, 640, 360, layers: new PreviewLayerGraph(),
+            verticalCanvas: new VerticalCanvas(8, 16), publishVertical: true);
+        bridge.BeginAccept();
+
+        var old = PipeTestIo.Connect(bridge.VideoPipePath);
+        _clients.Add(old);
+        var frame = new byte[640 * 360 * 4];
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(old, frame, PipeTestIo.DefaultReadTimeout));
+
+        // Read one byte of the next frame, so its write is in progress and stays blocked.
+        Assert.Equal(1, await PipeTestIo.ReadExactAsync(old, new byte[1], PipeTestIo.DefaultReadTimeout));
+        bridge.ReopenLandscapePipes();
+
+        var next = PipeTestIo.Connect(bridge.VideoPipePath);
+        _clients.Add(next);
+        Assert.Equal(frame.Length, await PipeTestIo.ReadExactAsync(next, frame, PipeTestIo.DefaultReadTimeout));
+    }
+
     [RealH264MfFact(Timeout = 60000)]
     public async Task RealFfmpeg_Capture_FinishesBothFilesOnStop()
     {
@@ -444,11 +476,11 @@ public sealed class VerticalRecordingTests : IDisposable
         EnableRaisingEvents = true
     };
 
-    private static async Task WaitFor(Func<bool> condition)
+    private static async Task WaitFor(Func<bool> condition, Func<string>? describe = null)
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(20);
-        Assert.True(condition());
+        Assert.True(condition(), describe?.Invoke());
     }
 }
 
