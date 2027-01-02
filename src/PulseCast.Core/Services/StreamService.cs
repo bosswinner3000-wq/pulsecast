@@ -1996,6 +1996,7 @@ public sealed class StreamService : IAsyncDisposable
     };
 
     private bool _previewOutputsAttached;
+    private byte[]? _previewOutputsBuffer;
 
     private void ApplyReplayStudioOutputs(StreamConfig config)
     {
@@ -2050,21 +2051,50 @@ public sealed class StreamService : IAsyncDisposable
 
         Preview.Changed -= OnPreviewFrameForOutputs;
         _previewOutputsAttached = false;
+        Interlocked.Exchange(ref _previewOutputsBuffer, null);
     }
 
     private void OnPreviewFrameForOutputs()
     {
-        if (!Preview.TryGetLatest(out var bgra, out var width, out var height) || bgra.Length == 0)
+        if (!Replay.IsEnabled && VirtualCamera.Status != VirtualCameraOutputStatus.Running && !Studio.IsEnabled)
         {
             return;
         }
 
-        var fps = _activeConfig?.CaptureFrameRate > 0 ? _activeConfig.CaptureFrameRate : 30.0;
-        Replay.AdmitFrame(bgra, width, height, TimeSpan.FromSeconds(1.0 / fps));
-        VirtualCamera.PushFrame(bgra);
-        if (Studio.IsEnabled)
+        // Each call owns the buffer it takes, so overlapping calls never share one.
+        // All three consumers copy or encode it before returning.
+        var buffer = Interlocked.Exchange(ref _previewOutputsBuffer, null) ?? Array.Empty<byte>();
+        try
         {
-            Studio.StagePreviewFrame(bgra, width, height);
+            if (!Preview.TryCopyLatest(buffer, out var width, out var height))
+            {
+                if (width <= 0 || height <= 0)
+                {
+                    return;
+                }
+
+                buffer = new byte[width * height * 4];
+                if (!Preview.TryCopyLatest(buffer, out width, out height))
+                {
+                    return;
+                }
+            }
+
+            var bgra = buffer.AsSpan(0, width * height * 4);
+            var fps = _activeConfig?.CaptureFrameRate > 0 ? _activeConfig.CaptureFrameRate : 30.0;
+            Replay.AdmitFrame(bgra, width, height, TimeSpan.FromSeconds(1.0 / fps));
+            VirtualCamera.PushFrame(bgra);
+            if (Studio.IsEnabled)
+            {
+                Studio.StagePreviewFrame(bgra, width, height);
+            }
+        }
+        finally
+        {
+            if (buffer.Length > 0 && _previewOutputsAttached)
+            {
+                Interlocked.Exchange(ref _previewOutputsBuffer, buffer);
+            }
         }
     }
 

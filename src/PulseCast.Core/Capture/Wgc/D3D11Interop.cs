@@ -64,138 +64,207 @@ internal static unsafe class D3D11Interop
         }
     }
 
-    public static byte[] ReadBgra(
-        IntPtr d3dDevice,
-        IntPtr d3dContext,
-        IDirect3DSurface surface,
-        int width,
-        int height,
-        CopyAccounting copies)
+    /// <summary>
+    /// Reads frames back through one staging texture, recreated only when the surface size changes,
+    /// into pooled CPU buffers. Callers must serialize access.
+    /// </summary>
+    internal sealed class Readback : IDisposable
     {
-        var unknown = MarshalInspectable<IDirect3DSurface>.FromManaged(surface);
-        try
-        {
-            var accessIid = IidDxgiAccess;
-            var hr = Marshal.QueryInterface(unknown, in accessIid, out var access);
-            if (hr < 0)
-            {
-                throw new InvalidOperationException($"QI IDirect3DDxgiInterfaceAccess failed: 0x{hr:X8}");
-            }
+        private readonly IntPtr _device;
+        private readonly IntPtr _context;
+        private readonly FrameBufferPool _buffers = new();
+        private IntPtr _staging;
+        private uint _stagingWidth;
+        private uint _stagingHeight;
 
+        public Readback(IntPtr d3dDevice, IntPtr d3dContext)
+        {
+            _device = d3dDevice;
+            _context = d3dContext;
+        }
+
+        internal int StagingTexturesCreated { get; private set; }
+
+        public VideoFrameSample Read(
+            IDirect3DSurface surface,
+            int width,
+            int height,
+            long timestamp100Ns,
+            int generation,
+            CopyAccounting copies)
+        {
+            var unknown = MarshalInspectable<IDirect3DSurface>.FromManaged(surface);
             try
             {
-                var getInterface = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(*(void***)access + 3));
-                var textureIid = IidId3d11Texture2D;
-                IntPtr texture;
-                hr = getInterface(access, &textureIid, &texture);
-                if (hr < 0 || texture == IntPtr.Zero)
+                var accessIid = IidDxgiAccess;
+                var hr = Marshal.QueryInterface(unknown, in accessIid, out var access);
+                if (hr < 0)
                 {
-                    throw new InvalidOperationException($"GetInterface(ID3D11Texture2D) failed: 0x{hr:X8}");
+                    throw new InvalidOperationException($"QI IDirect3DDxgiInterfaceAccess failed: 0x{hr:X8}");
                 }
 
                 try
                 {
-                    return CopyTextureToBgra(d3dDevice, d3dContext, texture, width, height, copies);
+                    var getInterface = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, IntPtr*, int>)(*(*(void***)access + 3));
+                    var textureIid = IidId3d11Texture2D;
+                    IntPtr texture;
+                    hr = getInterface(access, &textureIid, &texture);
+                    if (hr < 0 || texture == IntPtr.Zero)
+                    {
+                        throw new InvalidOperationException($"GetInterface(ID3D11Texture2D) failed: 0x{hr:X8}");
+                    }
+
+                    try
+                    {
+                        return ReadTexture(texture, width, height, timestamp100Ns, generation, copies);
+                    }
+                    finally
+                    {
+                        Marshal.Release(texture);
+                    }
                 }
                 finally
                 {
-                    Marshal.Release(texture);
+                    Marshal.Release(access);
                 }
             }
             finally
             {
-                Marshal.Release(access);
+                Marshal.Release(unknown);
             }
         }
-        finally
-        {
-            Marshal.Release(unknown);
-        }
-    }
 
-    private static byte[] CopyTextureToBgra(
-        IntPtr d3dDevice,
-        IntPtr d3dContext,
-        IntPtr sourceTexture,
-        int contentWidth,
-        int contentHeight,
-        CopyAccounting copies)
-    {
-        // Staging must match the source surface (frame-pool size), not ContentSize alone.
-        // ID3D11Texture2D vtable: IUnknown 0-2, DeviceChild 3-6, Resource GetType/Set/GetEviction 7-9, GetDesc 10.
-        var getDesc = (delegate* unmanaged[Stdcall]<IntPtr, D3D11_TEXTURE2D_DESC*, void>)(
-            *(*(void***)sourceTexture + 10)); // ID3D11Texture2D::GetDesc
-        D3D11_TEXTURE2D_DESC sourceDesc;
-        getDesc(sourceTexture, &sourceDesc);
-        var surfaceWidth = (int)sourceDesc.Width;
-        var surfaceHeight = (int)sourceDesc.Height;
-        if (surfaceWidth <= 0 || surfaceHeight <= 0)
+        internal VideoFrameSample ReadTexture(
+            IntPtr sourceTexture,
+            int contentWidth,
+            int contentHeight,
+            long timestamp100Ns,
+            int generation,
+            CopyAccounting copies)
         {
-            throw new InvalidOperationException("Source texture has invalid dimensions.");
-        }
+            // Staging must match the source surface (frame-pool size), not ContentSize alone.
+            // ID3D11Texture2D vtable: IUnknown 0-2, DeviceChild 3-6, Resource GetType/Set/GetEviction 7-9, GetDesc 10.
+            var getDesc = (delegate* unmanaged[Stdcall]<IntPtr, D3D11_TEXTURE2D_DESC*, void>)(
+                *(*(void***)sourceTexture + 10)); // ID3D11Texture2D::GetDesc
+            D3D11_TEXTURE2D_DESC sourceDesc;
+            getDesc(sourceTexture, &sourceDesc);
+            var surfaceWidth = (int)sourceDesc.Width;
+            var surfaceHeight = (int)sourceDesc.Height;
+            if (surfaceWidth <= 0 || surfaceHeight <= 0)
+            {
+                throw new InvalidOperationException("Source texture has invalid dimensions.");
+            }
 
-        var desc = new D3D11_TEXTURE2D_DESC
-        {
-            Width = sourceDesc.Width,
-            Height = sourceDesc.Height,
-            MipLevels = 1,
-            ArraySize = 1,
-            Format = 87, // B8G8R8A8_UNORM
-            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
-            Usage = 3, // STAGING
-            CPUAccessFlags = 0x20000 // READ
-        };
+            if (contentWidth <= 0 || contentHeight <= 0 || contentWidth > surfaceWidth || contentHeight > surfaceHeight)
+            {
+                // The surface predates a resize; a later frame carries the new size.
+                throw new InvalidOperationException("Source texture is smaller than the content size.");
+            }
 
-        var createTexture2D = (delegate* unmanaged[Stdcall]<IntPtr, D3D11_TEXTURE2D_DESC*, IntPtr, IntPtr*, int>)(
-            *(*(void***)d3dDevice + 5));
-        IntPtr staging;
-        var hr = createTexture2D(d3dDevice, &desc, IntPtr.Zero, &staging);
-        if (hr < 0 || staging == IntPtr.Zero)
-        {
-            throw new InvalidOperationException($"CreateTexture2D(staging) failed: 0x{hr:X8}");
-        }
-
-        try
-        {
+            EnsureStaging(sourceDesc.Width, sourceDesc.Height);
             var copyResource = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)(
-                *(*(void***)d3dContext + 47));
-            copyResource(d3dContext, staging, sourceTexture);
+                *(*(void***)_context + 47));
+            copyResource(_context, _staging, sourceTexture);
 
             var map = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, uint, D3D11_MAPPED_SUBRESOURCE*, int>)(
-                *(*(void***)d3dContext + 14));
+                *(*(void***)_context + 14));
             D3D11_MAPPED_SUBRESOURCE mapped;
-            hr = map(d3dContext, staging, 0, 1, 0, &mapped);
+            var hr = map(_context, _staging, 0, 1, 0, &mapped);
             if (hr < 0)
             {
                 throw new InvalidOperationException($"Map(staging) failed: 0x{hr:X8}");
             }
 
+            byte[] dst;
             try
             {
                 // Crop to ContentSize within the surface when they differ after a resize.
-                var copyWidth = Math.Clamp(contentWidth, 1, surfaceWidth);
-                var copyHeight = Math.Clamp(contentHeight, 1, surfaceHeight);
-                var dst = new byte[checked(copyWidth * copyHeight * 4)];
-                var rowBytes = copyWidth * 4;
-                for (var y = 0; y < copyHeight; y++)
+                dst = _buffers.Rent(checked(contentWidth * contentHeight * 4));
+                var rowBytes = contentWidth * 4;
+                for (var y = 0; y < contentHeight; y++)
                 {
                     Marshal.Copy(IntPtr.Add(mapped.pData, y * (int)mapped.RowPitch), dst, y * rowBytes, rowBytes);
                 }
-
-                copies.AddGpuToCpu(dst.Length);
-                return dst;
             }
             finally
             {
                 var unmap = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)(
-                    *(*(void***)d3dContext + 15));
-                unmap(d3dContext, staging, 0);
+                    *(*(void***)_context + 15));
+                unmap(_context, _staging, 0);
+            }
+
+            copies.AddGpuToCpu(dst.Length);
+            var sample = new VideoFrameSample(contentWidth, contentHeight, timestamp100Ns, generation, dst);
+            sample.ReleaseOnDispose(_buffers.Return);
+            return sample;
+        }
+
+        public void Dispose()
+        {
+            ReleaseStaging();
+            _buffers.Close();
+        }
+
+        private void EnsureStaging(uint width, uint height)
+        {
+            if (_staging != IntPtr.Zero && _stagingWidth == width && _stagingHeight == height)
+            {
+                return;
+            }
+
+            ReleaseStaging();
+            _staging = CreateTexture(_device, width, height, usage: 3, cpuAccess: 0x20000, IntPtr.Zero); // STAGING, READ
+            _stagingWidth = width;
+            _stagingHeight = height;
+            StagingTexturesCreated++;
+        }
+
+        private void ReleaseStaging()
+        {
+            if (_staging != IntPtr.Zero)
+            {
+                Marshal.Release(_staging);
+                _staging = IntPtr.Zero;
             }
         }
-        finally
+    }
+
+    /// <summary>Solid-filled texture so readback can be tested without capturing a display.</summary>
+    internal static IntPtr CreateTestTexture(IntPtr d3dDevice, int width, int height, byte fill)
+    {
+        var pixels = new byte[width * height * 4];
+        Array.Fill(pixels, fill);
+        fixed (byte* data = pixels)
         {
-            Marshal.Release(staging);
+            var init = new D3D11_SUBRESOURCE_DATA { pSysMem = (IntPtr)data, SysMemPitch = (uint)(width * 4) };
+            return CreateTexture(d3dDevice, (uint)width, (uint)height, usage: 0, cpuAccess: 0, (IntPtr)(&init));
         }
+    }
+
+    private static IntPtr CreateTexture(IntPtr d3dDevice, uint width, uint height, int usage, uint cpuAccess, IntPtr initialData)
+    {
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = width,
+            Height = height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = 87, // B8G8R8A8_UNORM
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
+            Usage = usage,
+            CPUAccessFlags = cpuAccess
+        };
+
+        var createTexture2D = (delegate* unmanaged[Stdcall]<IntPtr, D3D11_TEXTURE2D_DESC*, IntPtr, IntPtr*, int>)(
+            *(*(void***)d3dDevice + 5));
+        IntPtr texture;
+        var hr = createTexture2D(d3dDevice, &desc, initialData, &texture);
+        if (hr < 0 || texture == IntPtr.Zero)
+        {
+            throw new InvalidOperationException($"CreateTexture2D failed: 0x{hr:X8}");
+        }
+
+        return texture;
     }
 
     [DllImport("d3d11.dll")]
@@ -234,6 +303,14 @@ internal static unsafe class D3D11Interop
         public uint BindFlags;
         public uint CPUAccessFlags;
         public uint MiscFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct D3D11_SUBRESOURCE_DATA
+    {
+        public IntPtr pSysMem;
+        public uint SysMemPitch;
+        public uint SysMemSlicePitch;
     }
 
     [StructLayout(LayoutKind.Sequential)]
