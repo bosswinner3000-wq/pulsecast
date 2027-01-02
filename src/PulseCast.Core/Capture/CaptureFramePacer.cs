@@ -134,6 +134,24 @@ public sealed class CaptureFramePacer
         }
     }
 
+    public TimeSpan Period => _period;
+
+    /// <summary>How late the slot just claimed was, counting any missed slots before it.</summary>
+    internal TimeSpan Lateness(TimeSpan now) =>
+        now - (_next - TimeSpan.FromTicks((CatchUpFrames + SkippedFrames + 1) * _period.Ticks));
+
+    /// <summary>
+    /// Drops the slots missed so far and claims a new slot at <paramref name="now"/>.
+    /// Only <paramref name="behind"/> of lateness is kept, to be filled as catch-up.
+    /// </summary>
+    internal void Reanchor(TimeSpan now, TimeSpan behind)
+    {
+        Reset();
+        DelayUntilEmit(now - behind);
+        _next -= _period;
+        DelayUntilEmit(now);
+    }
+
     public void Reset()
     {
         _started = false;

@@ -286,6 +286,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
             _settings.ChangeAlsoSendTo(value);
             var notice = MoveKey(StreamKeySlot.Also);
             IsVerticalPreview = HasAlso;
+            // Going live with a second output turns the canvas on even when its preview is off.
+            if (!HasAlso) _service.Vertical.Enabled = false;
             Edited(nameof(AlsoSendTo), nameof(AlsoServerUrl), nameof(HasAlso), nameof(NeedsAlsoDetails), nameof(AlsoNote),
                 nameof(HasAlsoServerUrlHint), nameof(AlsoKeyLabel), nameof(Summary));
             ShowNotice(notice);

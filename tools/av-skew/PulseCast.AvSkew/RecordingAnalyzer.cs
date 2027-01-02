@@ -64,6 +64,30 @@ public static class RecordingAnalyzer
 
         var flashSec = flashIdx.Select(i => i / videoFps).ToList();
         var beepSec = beepIdx.Select(i => i * audioWindowSec).ToList();
+        return Score(flashSec, beepSec, videoFps, audioWindowSec, targets, mode);
+    }
+
+    /// <summary>Scores a decoded recording from frame luma and raw 1 kHz tone magnitudes.</summary>
+    public static SkewReport AnalyzeRecording(
+        IReadOnlyList<double> frameLumaMeans,
+        double videoFps,
+        IReadOnlyList<double> toneMagnitudes,
+        double audioWindowSec,
+        SkewTargets? targets = null,
+        string mode = "av-sync")
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(videoFps);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(audioWindowSec);
+        var flashSec = PeakDetector.DetectRelativeJumps(frameLumaMeans, DefaultLumaJump, 30, 8)
+            .Select(i => i / videoFps).ToList();
+        var beepSec = PeakDetector.DetectToneOnsets(toneMagnitudes).Select(i => i * audioWindowSec).ToList();
+        return Score(flashSec, beepSec, videoFps, audioWindowSec, targets, mode);
+    }
+
+    private static SkewReport Score(
+        List<double> flashSec, List<double> beepSec, double videoFps, double audioWindowSec,
+        SkewTargets? targets, string mode)
+    {
         var pairs = SkewMatcher.PairNearest(flashSec, beepSec);
         var report = SkewMatcher.Evaluate(pairs, targets, mode);
         // Honest measurement grain: whole-frame luma (~33 ms @ 30 fps) and 10 ms audio windows.

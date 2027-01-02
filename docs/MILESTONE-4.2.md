@@ -26,7 +26,7 @@ Filter-latency compensation so a filtered mic is not late, plain sync status fro
 ## Explicit honesty / deferrals
 - **Deep VST / plugin rack** — not promised; built-in Reduce noise / EQ / Compressor only
 - **Declared filter delay** — built-in filter latencies are declared budgets (Reduce noise 8 ms, EQ 1 ms, Compressor 2 ms), not measured latency, look-ahead, or a hardware probe. Pair compensation delays only the earlier source by the budget difference
-- **Sync status** — UI shows `Not measured yet` until a measured skew value is supplied. Live probe wiring into the mixer strip is **not in this build**
+- **Sync status** — The app and the remote page hide the status until a measured skew value is supplied (Jan 2, 2027). Live probe wiring into the mixer strip is **not in this build**
 - **Manual offset** — delay line only. A negative offset can pull a source earlier only against existing compensation delay; it is not hardware clock sync
 - **Video-path delay for filter max** — mic↔desktop compensation is wired; full glass-to-glass A/V proof is AvSkew + Dev soak
 - Live Dell soak, real microphone, real WASAPI desktop loopback, real A/V lip-sync soak, and real headphone monitoring — **NOT RUN** (deferred to the post-UI lump-sum hardware pass)

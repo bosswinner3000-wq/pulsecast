@@ -18,6 +18,16 @@ internal sealed class AudioMixPipeline
     private HeadphoneMonitorSession? _monitor;
     private Phone.PhoneCameraFeed? _phone;
     private int _phoneTail;
+    private object? _outputOwner;
+    private const int SettlingBacklog = 10;
+    private bool _settling;
+    private volatile bool _discarded;
+
+    /// <summary>Audio was discarded while settling and the timelines need realigning.</summary>
+    public bool NeedsAlignment => _discarded;
+    private long _taken;
+    private long _pendingOrigin;
+    private bool _hasPendingOrigin;
 
     public AudioMixPipeline(CaptureSession session)
     {
@@ -56,6 +66,8 @@ internal sealed class AudioMixPipeline
         lock (_gate)
         {
             _running = false;
+            _outputOwner = null;
+            _settling = false;
             DetachPhone();
             _monitor?.Stop();
             _monitor = null;
@@ -78,6 +90,10 @@ internal sealed class AudioMixPipeline
         lock (_gate)
         {
             _holdOwner = owner;
+            _outputOwner = null;
+            _settling = false;
+            _discarded = false;
+            _hasPendingOrigin = false;
             _session.MixedAudioQueue.Flush();
         }
     }
@@ -98,7 +114,104 @@ internal sealed class AudioMixPipeline
             _session.MicrophoneQueue.Flush();
             _session.LoopbackQueue.Flush();
             _session.MixedAudioQueue.Flush();
-            _clock.Restart(now);
+            _outputOwner = owner;
+            _taken = 0;
+            _clock.Restart(_hasPendingOrigin ? _pendingOrigin : now);
+            _hasPendingOrigin = false;
+        }
+    }
+
+    /// <summary>
+    /// While the encoder is still opening its output, audio it has not read yet is
+    /// discarded without being counted as dropped. <see cref="Align"/> then places it.
+    /// </summary>
+    public void SetSettling(object owner, bool settling)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_holdOwner, owner) || ReferenceEquals(_outputOwner, owner))
+            {
+                _settling = settling;
+                _discarded = false;
+            }
+        }
+    }
+
+    /// <summary>Takes the next chunk for <paramref name="owner"/> and counts it on the output timeline.</summary>
+    public bool TryTake(object owner, out AudioChunkSample? chunk)
+    {
+        lock (_gate)
+        {
+            if (!_session.MixedAudioQueue.TryDequeue(out chunk) || chunk is null)
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(_outputOwner, owner))
+            {
+                _taken++;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Places audio on the video timeline: media time <paramref name="media"/> falls at
+    /// <paramref name="now"/>. Queued audio is discarded and a gap is filled with silence.
+    /// Returns how far audio already sent is ahead of <paramref name="media"/>; the
+    /// caller then moves video forward by that much.
+    /// </summary>
+    public long Align(object owner, long now, long media)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_holdOwner, owner))
+            {
+                _pendingOrigin = now - media;
+                _hasPendingOrigin = true;
+                return 0;
+            }
+
+            if (!ReferenceEquals(_outputOwner, owner) || !_running)
+            {
+                return 0;
+            }
+
+            var output = _session.MixedAudioQueue;
+            var sent = _taken * AudioMixClock.QuantumTicks;
+            var ahead = Math.Max(0, sent - media);
+            var target = media + ahead;
+            var gap = (target - sent) / AudioMixClock.QuantumTicks;
+            if (gap > output.Capacity)
+            {
+                return -1; // Too far behind to fill here.
+            }
+
+            output.Flush();
+            _discarded = false;
+            _microphone.Clear();
+            _desktop.Clear();
+            _session.MicrophoneQueue.Flush();
+            _session.LoopbackQueue.Flush();
+            _restartPending = false;
+
+            for (var i = 0; i < gap; i++)
+            {
+                var silence = new byte[AudioSourceBuffer.QuantumBytes];
+                output.TryEnqueue(new AudioChunkSample(
+                    AudioFormatConverter.TargetSampleRate,
+                    AudioFormatConverter.TargetChannels,
+                    16,
+                    now,
+                    _generation,
+                    silence,
+                    silence.Length));
+            }
+
+            // The next quantum covers the 10 ms after the end of what is queued.
+            _clock.Restart(now - (target - (sent + gap * AudioMixClock.QuantumTicks)));
+            return ahead;
         }
     }
 
@@ -146,7 +259,12 @@ internal sealed class AudioMixPipeline
                 return;
             }
 
-            if (skipped > 0 && _holdOwner is null)
+            if (skipped > 0 && _holdOwner is null && _settling)
+            {
+                _discarded = true;
+            }
+
+            if (skipped > 0 && _holdOwner is null && !_settling)
             {
                 _session.Copies.AddDroppedAudio(skipped);
             }
@@ -159,6 +277,13 @@ internal sealed class AudioMixPipeline
                     continue;
                 }
 
+                // Keep the backlog short so little stale audio reaches the encoder once it reads.
+                while (_settling && output.Count >= SettlingBacklog && output.TryDequeue(out var stale))
+                {
+                    stale?.Dispose();
+                    _discarded = true;
+                }
+
                 var before = output.DroppedCount;
                 output.TryEnqueue(new AudioChunkSample(
                     AudioFormatConverter.TargetSampleRate,
@@ -168,7 +293,11 @@ internal sealed class AudioMixPipeline
                     generation,
                     quantum,
                     quantum.Length));
-                if (output.DroppedCount > before)
+                if (output.DroppedCount > before && _settling)
+                {
+                    _discarded = true;
+                }
+                else if (output.DroppedCount > before)
                 {
                     _session.Copies.AddDroppedAudio();
                 }
@@ -250,7 +379,7 @@ internal sealed class AudioMixPipeline
 
     private void CountDropped(int bytes)
     {
-        if (bytes > 0 && _holdOwner is null)
+        if (bytes > 0 && _holdOwner is null && !_settling)
         {
             _session.Copies.AddDroppedAudio((bytes + AudioSourceBuffer.QuantumBytes - 1) / AudioSourceBuffer.QuantumBytes);
         }
