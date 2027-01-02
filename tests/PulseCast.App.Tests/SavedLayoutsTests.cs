@@ -381,6 +381,31 @@ public class SavedLayoutsTests : IAsyncLifetime
         Assert.True(File.Exists(FilePath));
     }
 
+    [Theory]
+    [InlineData("""{"Version":1,"Layout":"Screen","Layers":[{"Kind":"Text","Text":"kept"}]}""")]
+    [InlineData("not json")]
+    public void SafeMode_SkipsSavedLayoutsAndLeavesTheFileAlone(string content)
+    {
+        File.WriteAllText(FilePath, content);
+        SafeMode.IsActive = true;
+        try
+        {
+            var run = Launch();
+            Assert.Null(run.Notice);
+            Assert.Empty(run.Service.Layers.Layers);
+            run.Service.Layers.AddFromSource(SourceKind.Text);
+            Assert.True(run.Store.Save());
+            run.Store.Dispose();
+        }
+        finally
+        {
+            SafeMode.IsActive = false;
+        }
+
+        Assert.Equal(content, File.ReadAllText(FilePath));
+        Assert.False(File.Exists(FilePath + ".corrupt"));
+    }
+
     [Fact]
     public void NewerOrLockedFile_IsNeverOverwritten()
     {

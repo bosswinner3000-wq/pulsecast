@@ -113,6 +113,40 @@ internal sealed class StreamSessionController
     /// <summary>True while live, recording, starting, stopping, or saving a replay.</summary>
     public bool BlocksUpdate => IsBusy || !StopInFlight.IsCompleted || _service.Replay.IsSaving;
 
+    /// <summary>Raised when the user stops a session that ran without failing or reconnecting.</summary>
+    public event Action? CleanSessionCompleted;
+
+    private volatile bool _sessionTroubled;
+    private volatile bool _lanesStale;
+
+    private void WatchForCleanSession()
+    {
+        _sessionTroubled = false;
+        _lanesStale = _service.Lanes.Primary.Status == StreamStatus.Failed;
+        _service.StatusChanged -= NoteTrouble;
+        _service.StatusChanged += NoteTrouble;
+        _service.Lanes.Changed -= NoteLaneTrouble;
+        _service.Lanes.Changed += NoteLaneTrouble;
+    }
+
+    private void NoteTrouble(StreamStatus status)
+    {
+        if (status is StreamStatus.Failed or StreamStatus.Reconnecting) _sessionTroubled = true;
+    }
+
+    private void NoteLaneTrouble()
+    {
+        if (_lanesStale)
+        {
+            // A failure left from the previous session does not count against this one.
+            if (_service.Lanes.Primary.Status == StreamStatus.Failed) return;
+            _lanesStale = false;
+        }
+
+        NoteTrouble(_service.Lanes.Primary.Status);
+        if (_service.Lanes.Also is { } also) NoteTrouble(also.Status);
+    }
+
     public SessionReadiness CheckReadiness(StreamConfig config, bool hasCaptureSource)
     {
         var readiness = EvaluateReadiness(config, hasCaptureSource);
@@ -189,6 +223,7 @@ internal sealed class StreamSessionController
         _service.ReleasePrivacyCover();
 
         _recordOnly = config.IsRecordOnly;
+        if (CleanSessionCompleted is not null) WatchForCleanSession();
         StartRequested = true;
         var generation = ++Generation;
         _view.SetEditingEnabled(false);
@@ -265,12 +300,15 @@ internal sealed class StreamSessionController
     private async Task StopCoreAsync()
     {
         var generation = ++Generation;
+        var clean = CleanSessionCompleted is not null && !_privacyEnded && !_sessionTroubled && _service.Status == StreamStatus.Running && !_service.EncoderExited
+                    && (_service.Lanes.Also is null || _service.Lanes.Also.Status == StreamStatus.Running);
         SetCanStop(false);
         _view.ShowStatusText(_privacyEnded ? "Everything is hidden. Ending…" : "Stopping…");
 
         try
         {
             await _service.StopAsync().ConfigureAwait(true);
+            if (clean && !_sessionTroubled && _service.Status == StreamStatus.Stopped) CleanSessionCompleted?.Invoke();
         }
         catch (Exception ex)
         {

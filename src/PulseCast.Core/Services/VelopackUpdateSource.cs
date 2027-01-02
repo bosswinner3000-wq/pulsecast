@@ -7,7 +7,7 @@ using Velopack.Sources;
 namespace PulseCast.App.Services;
 
 /// <summary>Velopack updates from this project's public GitHub Releases.</summary>
-internal sealed class VelopackUpdateSource : IAppUpdateSource
+internal sealed class VelopackUpdateSource : IAppUpdateSource, IUpdateRollbackSource
 {
     internal const string FeedUrl = "https://github.com/bosswinner3000-wq/pulsecast";
     internal const string VerifiedFileName = "update-verified.txt";
@@ -18,9 +18,14 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource
     private readonly UpdateManager _manager;
     private readonly IVelopackLocator _locator;
     private readonly string _verifiedPath;
+    private readonly UpdateRollbackStore? _safety;
+    private readonly Func<string, string, CancellationToken, Task<int>>? _launchCheck;
 
-    internal VelopackUpdateSource(IUpdateSource source, IVelopackLocator locator, string stateDirectory)
+    internal VelopackUpdateSource(IUpdateSource source, IVelopackLocator locator, string stateDirectory,
+        UpdateRollbackStore? safety = null, Func<string, string, CancellationToken, Task<int>>? launchCheck = null)
     {
+        _safety = safety;
+        _launchCheck = launchCheck;
         _locator = locator;
         _verifiedPath = Path.Combine(stateDirectory, VerifiedFileName);
         // Full packages only, so every applied file matches the SHA-256 published in the feed.
@@ -39,14 +44,20 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource
             }
 
             var state = QuietUpdater.DefaultStateDirectory;
-            var source = new VelopackUpdateSource(CreateFeed(), VelopackLocator.Current, state);
-            return source.IsSupported ? new QuietUpdater(source, state, OtherInstanceRunning) : null;
+            var data = AppDataPaths.InstalledDataDirectory(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+            var safety = new UpdateRollbackStore(SafetyDirectory, data);
+            var source = new VelopackUpdateSource(CreateFeed(), VelopackLocator.Current, state, safety);
+            return source.IsSupported ? new QuietUpdater(source, state, OtherInstanceRunning, source) : null;
         }
         catch
         {
             return null;
         }
     }
+
+    private static string SafetyDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PulseCast", "updates");
 
     private static IUpdateSource CreateFeed()
     {
@@ -62,17 +73,30 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource
     }
 
     // Velopack stops every process in the install folder, which could be another live copy.
-    private static bool OtherInstanceRunning()
+    internal static bool OtherInstanceRunning()
     {
         using var self = Process.GetCurrentProcess();
         var others = Process.GetProcessesByName(self.ProcessName);
         try
         {
-            return others.Any(p => p.Id != self.Id);
+            return others.Any(p => p.Id != self.Id && !IsStagedCheck(p));
         }
         finally
         {
             foreach (var p in others) p.Dispose();
+        }
+    }
+
+    private static bool IsStagedCheck(Process process)
+    {
+        try
+        {
+            return process.MainModule?.FileName.StartsWith(Path.Combine(SafetyDirectory, "staging") + "\\",
+                StringComparison.OrdinalIgnoreCase) == true;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return false;
         }
     }
 
@@ -95,12 +119,32 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource
             throw new InvalidDataException("Update feed entry has no valid SHA-256 or file name.");
         }
 
+        var version = target.Version.ToString();
+        if (_safety is not null)
+        {
+            if (_safety.SkippedVersion == version) return null;
+            if (InstalledPackage() is { } installed) _safety.KeepInstalledPackage(installed);
+        }
+
         await _manager.DownloadUpdatesAsync(info, null, cancellationToken).ConfigureAwait(false);
         var path = PackagePath(target);
         if (!Matches(path, target.SHA256))
         {
             File.Delete(path);
             throw new InvalidDataException("Update package failed its SHA-256 check.");
+        }
+
+        if (_safety is not null && VerifiedPending()?.FileName != target.FileName)
+        {
+            var outcome = await StagedUpdateCheck.RunAsync(
+                path, version, _safety.StagingDirectory, _safety.DataDirectory, cancellationToken, _launchCheck)
+                .ConfigureAwait(false);
+            if (outcome != StagedCheckOutcome.Passed)
+            {
+                _safety.Skip(version);
+                File.Delete(path);
+                throw new InvalidDataException("The staged update failed its check.");
+            }
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(_verifiedPath)!);
@@ -111,8 +155,75 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource
     public void ApplyAfterExit(bool restart)
     {
         var pending = VerifiedPending() ?? throw new InvalidOperationException("No verified update is pending.");
+        if (_safety is not null)
+        {
+            var kept = _safety.KeptPackage;
+            if (kept is not null && VelopackAsset.FromNupkgNoChecksum(kept).Version != _manager.CurrentVersion) kept = null;
+            _safety.Prepare(CurrentVersion, pending.Version.ToString(), kept ?? InstalledPackage());
+        }
+
         _manager.WaitExitThenApplyUpdates(pending, silent: true, restart: restart);
     }
+
+    private string CurrentVersion => _manager.CurrentVersion!.ToString();
+
+    public string? ReconcileRollback()
+    {
+        var record = _safety?.Reconcile(CurrentVersion);
+        if (record is not null) _safety!.DiscardKeptPackage();
+        return record?.From;
+    }
+
+    public bool RestorePending => _safety?.RestorePending(CurrentVersion) == true;
+
+    public void ValidateRollback() => ValidatedRollback();
+
+    private (RollbackRecord Record, VelopackAsset Asset) ValidatedRollback()
+    {
+        var record = _safety?.Read();
+        if (record is null || record.To != CurrentVersion)
+        {
+            throw new InvalidOperationException("No earlier version is kept.");
+        }
+
+        var kept = _safety!.PackagePath(record);
+        if (!Matches(kept, record.Sha256)) throw new InvalidDataException("The earlier version failed its SHA-256 check.");
+        var asset = VelopackAsset.FromNupkgNoChecksum(kept);
+        if (asset.Version.ToString() != record.From || asset.PackageId != _manager.AppId)
+        {
+            throw new InvalidDataException("The kept package is not the earlier version.");
+        }
+
+        return (record, asset);
+    }
+
+    public void RollbackAfterExit()
+    {
+        var (record, asset) = ValidatedRollback();
+        var kept = _safety!.PackagePath(record);
+        Directory.CreateDirectory(_locator.PackagesDir!);
+        File.Copy(kept, PackagePath(asset), overwrite: true);
+        // A newer download must not be waiting when the earlier version starts.
+        if (File.Exists(_verifiedPath)) File.Delete(_verifiedPath);
+        _safety.MarkRequested(record, true);
+        try
+        {
+            _manager.WaitExitThenApplyUpdates(asset, silent: true, restart: true);
+        }
+        catch
+        {
+            _safety.MarkRequested(record, false);
+            throw;
+        }
+    }
+
+    public void DiscardRollback() => _safety?.Discard();
+
+    private string? InstalledPackage() =>
+        _locator.GetLocalPackages().FirstOrDefault(p => p.Type == VelopackAssetType.Full && p.Version == _manager.CurrentVersion
+                                                        && File.Exists(PackagePath(p))) is { } asset
+            ? PackagePath(asset)
+            : null;
 
     private VelopackAsset? VerifiedPending()
     {
@@ -123,6 +234,7 @@ internal sealed class VelopackUpdateSource : IAppUpdateSource
 
         var lines = File.ReadAllLines(_verifiedPath);
         return lines.Length == 2 && lines[0] == pending.FileName && IsSha256(lines[1])
+               && (_safety is null || _safety.SkippedVersion != pending.Version.ToString())
                && Matches(PackagePath(pending), lines[1])
             ? pending
             : null;
