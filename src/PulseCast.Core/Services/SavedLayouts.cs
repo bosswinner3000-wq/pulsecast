@@ -484,6 +484,15 @@ internal sealed class SavedLayouts : IDisposable
             if (string.IsNullOrWhiteSpace(preferred)) preferred = null;
         }
 
+        // Earlier builds saved a chosen phone or card without giving it a place.
+        var otherInSlot = file.OtherDeviceAsCamera == true;
+        if (preferred is null && !file.CameraOff && !string.IsNullOrWhiteSpace(file.CameraId)
+            && !file.Layers.Any(l => l.DeviceId == file.CameraId && CameraLayerBinder.KindForLayer(l.Kind) is not null))
+        {
+            preferred = file.CameraId;
+            otherInSlot = _service.Cameras.FindById(preferred)?.Kind != CameraDeviceKind.Webcam;
+        }
+
         // Keep the layer's mode so it survives an unplug and replug.
         if (preferred is not null && !modes.ContainsKey(preferred)
             && file.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub && l.DeviceId == preferred)?.Mode is { } layerMode
@@ -492,7 +501,7 @@ internal sealed class SavedLayouts : IDisposable
             modes[preferred] = layerMode;
         }
 
-        _service.Layouts.ImportState(new LayoutSession.State(file.Layout, preferred, file.CameraOff, modes, placements, hidden, file.OtherDeviceAsCamera == true));
+        _service.Layouts.ImportState(new LayoutSession.State(file.Layout, preferred, file.CameraOff, modes, placements, hidden, otherInSlot));
         foreach (var layer in graph.Layers.Where(l => l.IsBoundToDevice)) _missing.Remove(layer.Id);
         var chosen = !string.IsNullOrWhiteSpace(file.CameraId) ? file.CameraId : file.CameraOff ? null : preferred;
         _cameras.RestoreCameraChoice(chosen, file.PhoneOff);

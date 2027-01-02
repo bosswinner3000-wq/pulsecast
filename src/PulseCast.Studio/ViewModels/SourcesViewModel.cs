@@ -508,6 +508,7 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
 
     private PreviewLayer? VerticalCamera()
     {
+        if (_service.Vertical.StandIn() is { } standIn) return standIn;
         if (_graph.Selected is { Kind: PreviewLayerKind.CameraStub } selected) return selected;
         var cameras = _graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub).ToList();
         return cameras.FirstOrDefault(l => l.Visible) ?? cameras.FirstOrDefault();

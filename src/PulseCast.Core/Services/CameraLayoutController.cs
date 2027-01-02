@@ -9,6 +9,9 @@ internal sealed record CameraDeviceItem(string? Id, string Label)
     /// <summary>Shown while the first listing runs, so it is not a choice of (none).</summary>
     internal bool AwaitingDevices { get; init; }
 
+    /// <summary>Shown because no webcam is listed yet, so it is not a choice of (none).</summary>
+    internal bool NoWebcamYet { get; init; }
+
     public override string ToString() => Label;
 }
 
@@ -118,10 +121,23 @@ internal sealed class CameraLayoutController
 
         var previousId = previous?.Id;
         var previousNone = previous is { AwaitingDevices: false } && string.IsNullOrEmpty(previousId);
-        if (previous is null or { AwaitingDevices: true } || (_awaitingChosenCamera && previousNone))
+        var unchosen = _chosenCameraId is null && !_service.Layouts.CameraExplicitlyUnbound;
+        if (previous is null or { AwaitingDevices: true } or { NoWebcamYet: true } || (_awaitingChosenCamera && previousNone))
         {
             previousId = _chosenCameraId;
             previousNone = _service.Layouts.CameraExplicitlyUnbound && _chosenCameraId is null;
+            if (unchosen)
+            {
+                // Show what the layout binds. Other device kinds bind only when picked.
+                previousId = _service.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub)?.BoundDeviceId;
+                if (previousId is null || !deviceIds.Contains(previousId))
+                {
+                    previousId = devices.FirstOrDefault(d => d.Kind == CameraDeviceKind.Webcam)?.Id;
+                }
+
+                previousNone = previousId is null;
+                if (previousNone) items[0] = none with { NoWebcamYet = true };
+            }
         }
 
         var index = CameraPickerSelection.DeviceIndexAfterRefresh(previousNone, previousId, deviceIds);

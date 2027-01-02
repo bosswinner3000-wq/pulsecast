@@ -81,7 +81,14 @@ public static class LayerOverlayCompositor
         }
 
         IEnumerable<PreviewLayerGraph.VisibleLayerPaint> layers = graph.SnapshotVisiblePaint();
-        if (vertical.IsCameraOnly) layers = layers.OrderBy(p => p.Layer.Kind == PreviewLayerKind.CameraStub ? 0 : 1);
+        if (vertical.IsCameraOnly)
+        {
+            var standIn = vertical.StandIn();
+            layers = layers
+                // An empty camera slot would only cover the device standing in for it.
+                .Where(p => standIn is null || p.Layer.Kind != PreviewLayerKind.CameraStub)
+                .OrderBy(p => VerticalCanvas.IsBackdrop(p.Layer, standIn) ? 0 : 1);
+        }
         foreach (var paint in layers)
         {
             var placement = vertical.EnsurePlacement(paint.Layer);

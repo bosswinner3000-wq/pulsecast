@@ -98,7 +98,7 @@ public sealed partial class VerticalCanvas
     public VerticalLayerPlacement EnsurePlacement(PreviewLayer layer)
     {
         ArgumentNullException.ThrowIfNull(layer);
-        if (IsCameraOnly && layer.Kind == PreviewLayerKind.CameraStub) return CameraOnlyPlacement(layer.Id);
+        if (IsBackdrop(layer)) return CameraOnlyPlacement(layer.Id);
         lock (_gate)
         {
             if (_placements.TryGetValue(layer.Id, out var existing))

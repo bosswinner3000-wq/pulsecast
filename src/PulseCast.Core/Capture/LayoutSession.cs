@@ -104,6 +104,8 @@ public sealed class LayoutSession
 
     private bool _otherDeviceInSlot;
 
+    internal IReadOnlyList<PreviewLayer> Layers => _graph.Layers;
+
     /// <summary>Reapplies the current layout without showing or recreating the camera layer.</summary>
     internal void ReapplyKeepingCameraState() => Apply(Current, keepCameraState: true);
 

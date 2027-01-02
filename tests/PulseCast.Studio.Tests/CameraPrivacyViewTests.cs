@@ -13,6 +13,18 @@ public class CameraPrivacyViewTests
         WithCameras(new CameraDeviceHub(SimulatedCameraDeviceEnumerator.CreateDemo(), new SimulatedCameraHotPlugWatcher()));
 
     [Fact]
+    public void OnlyCaptureCard_CanBePickedOnAFreshProfile() => Run(rig =>
+    {
+        var devices = new SimulatedCameraDeviceEnumerator();
+        devices.Add(SimulatedCameraDeviceEnumerator.CreateDemo().Enumerate().First(d => d.Kind == CameraDeviceKind.CaptureCard));
+        var service = WithCameras(new CameraDeviceHub(devices, new SimulatedCameraHotPlugWatcher()));
+        var s = rig.Open(service: service).SourcePanel;
+        s.Layout = NamedLayoutCatalog.Get(NamedLayoutKind.Camera);
+        s.Camera = s.Cameras[1];
+        Assert.Equal(s.Cameras[1].Item.Id, Assert.Single(service.Layers.Layers).BoundDeviceId);
+    });
+
+    [Fact]
     public void CameraQuality_KeepsAHiddenCameraHidden() => Run(rig =>
     {
         var service = Demo();
@@ -73,6 +85,26 @@ public class CameraPrivacyViewTests
         s.Crop[0].Value = 30;
         Assert.Equal(0.3f, s.CropOf(second).Left, 3);
         Assert.Equal(0f, s.CropOf(first).Left);
+    });
+
+    [Fact]
+    public void VerticalCameraCrop_EditsTheDeviceStandingInForTheCamera() => Run(rig =>
+    {
+        var service = Demo();
+        var s = rig.Open(service: service).SourcePanel;
+        s.Layout = NamedLayoutCatalog.Get(NamedLayoutKind.Camera);
+        s.EditVertical = true;
+        s.Add(SourceKind.CaptureCard);
+        s.Camera = s.Cameras[0];
+        s.Camera = s.Cameras.First(c => c.Item.Id == "sim-uvc-camlink");
+        var own = service.Layers.Layers.Single(l => l.Kind == PreviewLayerKind.CaptureCardStub);
+        var slot = service.Layers.Layers.Single(l => l.Kind == PreviewLayerKind.CameraStub);
+        Assert.Equal((0f, 0f, 1f, 1f), s.BoxOf(own));
+
+        service.Layers.Select(slot.Id);
+        s.Crop[0].Value = 20;
+        Assert.Equal(0.2f, s.CropOf(own).Left, 3);
+        Assert.Equal(0f, s.CropOf(slot).Left);
     });
 
     [Fact]
