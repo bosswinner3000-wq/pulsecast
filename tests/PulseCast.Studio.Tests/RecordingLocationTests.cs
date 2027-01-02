@@ -119,6 +119,7 @@ public class RecordingLocationTests
 
             vm.Destination = OutputDestination.CustomSrt;
             vm.ServerUrl = encrypted;
+            vm.StreamKey = Rig.Key;
             vm.AlsoSendTo = OutputDestination.CustomSrt;
             vm.AlsoServerUrl = encrypted;
             vm.AlsoStreamKey = Rig.Key;
