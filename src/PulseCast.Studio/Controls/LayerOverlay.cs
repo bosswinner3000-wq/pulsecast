@@ -9,8 +9,8 @@ using Handle = PulseCast.App.Capture.PreviewLayerHitTest.Handle;
 namespace PulseCast.Studio.Controls;
 
 /// <summary>
-/// Outlines over the preview for moving and resizing sources with the mouse. Draws outlines and
-/// names only, never captured video, and nothing while everything is hidden.
+/// Outlines over the preview for moving and resizing sources with the mouse. Draws outlines,
+/// names, and chosen pictures before video arrives, never captured video, and nothing while everything is hidden.
 /// </summary>
 public sealed class LayerOverlay : FrameworkElement
 {
@@ -144,8 +144,16 @@ public sealed class LayerOverlay : FrameworkElement
             var selected = ReferenceEquals(layer, graph.Selected);
             if (!layer.Visible || (!idle && !selected)) continue;
             var r = new Rect(a.X + layer.X * a.Width, a.Y + layer.Y * a.Height, layer.Width * a.Width, layer.Height * a.Height);
-            dc.DrawRectangle(idle ? Brush("ElevatedBrush") : null, new Pen(selected ? accent : Brush("BorderBrush"), selected ? 2 : 1), r);
-            if (idle && r.Width > 24 && r.Height > 16)
+            var picture = idle ? IdlePicture(layer, r) : null;
+            if (picture is not null)
+            {
+                dc.PushOpacity(layer.Opacity);
+                dc.DrawImage(picture, r);
+                dc.Pop();
+            }
+
+            dc.DrawRectangle(idle && picture is null ? Brush("ElevatedBrush") : null, new Pen(selected ? accent : Brush("BorderBrush"), selected ? 2 : 1), r);
+            if (idle && picture is null && r.Width > 24 && r.Height > 16)
             {
                 var label = layer.Kind == PreviewLayerKind.Text ? layer.TextContent : layer.DisplayName;
                 var text = new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12,
@@ -160,6 +168,34 @@ public sealed class LayerOverlay : FrameworkElement
             foreach (var c in new[] { r.TopLeft, r.TopRight, r.BottomLeft, r.BottomRight })
                 dc.DrawRectangle(accent, null, new Rect(c.X - 5, c.Y - 5, 10, 10));
         }
+    }
+
+    private readonly Dictionary<string, (object Key, ImageSource Image)> _idlePictures = [];
+
+    /// <summary>Before any video arrives, a chosen picture is shown in its box. Never used while covered.</summary>
+    private ImageSource? IdlePicture(PreviewLayer layer, Rect r)
+    {
+        if (layer.Image?.Picture is not { } picture || r.Width < 1 || r.Height < 1)
+        {
+            _idlePictures.Remove(layer.Id);
+            return null;
+        }
+
+        int w = (int)Math.Ceiling(r.Width), h = (int)Math.Ceiling(r.Height);
+        var key = (picture, w, h, layer.CropLeft, layer.CropTop, layer.CropRight, layer.CropBottom);
+        if (_idlePictures.TryGetValue(layer.Id, out var cached) && cached.Key.Equals(key)) return cached.Image;
+
+        var cache = new LayerPictureCache();
+        var pixels = cache.GetScaled(picture, w, h, layer.CropLeft, layer.CropTop, layer.CropRight, layer.CropBottom);
+        var box = new byte[w * h * 4];
+        int left = (w - cache.Width) / 2, top = (h - cache.Height) / 2;
+        for (var y = 0; y < cache.Height; y++)
+            Buffer.BlockCopy(pixels, y * cache.Width * 4, box, ((top + y) * w + left) * 4, cache.Width * 4);
+        var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, box, w * 4);
+        bitmap.Freeze();
+        if (_idlePictures.Count > 32) _idlePictures.Clear();
+        _idlePictures[layer.Id] = (key, bitmap);
+        return bitmap;
     }
 
     private Brush Brush(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;

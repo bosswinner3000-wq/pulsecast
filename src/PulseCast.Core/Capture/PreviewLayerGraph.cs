@@ -71,6 +71,67 @@ public sealed class PreviewLayerGraph
         return layer;
     }
 
+    /// <summary>
+    /// Adds a layer showing a picture file, sized to its shape. A file that can't be loaded
+    /// still gets a layer, which draws nothing and explains why in <see cref="PreviewLayer.ImageIssue"/>.
+    /// </summary>
+    public PreviewLayer AddImage(string path)
+    {
+        var layer = PreviewLayer.CreateDefault(PreviewLayerKind.Image);
+        var image = LayerImage.Load(path, ImageBudget(null));
+        layer.SetImage(image);
+        FitToImage(layer);
+        lock (_gate)
+        {
+            _layers.Add(layer);
+            _selected = layer;
+        }
+
+        RaiseChanged();
+        return layer;
+    }
+
+    /// <summary>Replaces a layer's picture and keeps its placement.</summary>
+    public void SetImage(string id, string path)
+    {
+        if (!TryGet(id, out var layer) || layer!.Kind != PreviewLayerKind.Image) return;
+        var image = LayerImage.Load(path, ImageBudget(layer));
+        var hadImage = layer.Image is not null;
+        layer.ClearSource();
+        layer.SetImage(image);
+        lock (_gate)
+        {
+            if (!hadImage) FitToImage(layer);
+        }
+
+        RaiseChanged();
+    }
+
+    internal void RestoreImage(PreviewLayer layer, LayerImage image)
+    {
+        layer.ClearSource();
+        layer.SetImage(image);
+    }
+
+    internal long ImageBudget(PreviewLayer? except)
+    {
+        lock (_gate)
+        {
+            return LayerImage.MaxTotalPixels - _layers.Where(l => !ReferenceEquals(l, except)).Sum(l => l.Image?.Picture?.Pixels ?? 0);
+        }
+    }
+
+    private static void FitToImage(PreviewLayer layer)
+    {
+        if (layer.Image?.Picture is not { } picture) return;
+        // Shape on a 16:9 canvas, inside a box a third of the canvas tall or 40% wide.
+        var aspect = (double)picture.Width / picture.Height / (16d / 9d);
+        var height = Math.Min(1d / 3, 0.4 / aspect);
+        layer.Width = (float)(height * aspect);
+        layer.Height = (float)height;
+        layer.ClampGeometry();
+    }
+
     /// <summary>Move toward the start of the list (drawn earlier / under later layers).</summary>
     public bool MoveEarlier(string id)
     {

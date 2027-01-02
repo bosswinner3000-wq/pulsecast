@@ -60,6 +60,29 @@ public sealed class PreviewLayer
     public string TextContent { get; set; } = "Text";
     public string? ImagePath { get; set; }
 
+    private volatile LayerImage? _image;
+
+    /// <summary>The chosen picture file. Kept apart from live frames, so clearing capture never drops it.</summary>
+    internal LayerImage? Image => _image;
+
+    /// <summary>Why the chosen picture can't be shown, or null.</summary>
+    public string? ImageIssue => _image?.Issue;
+
+    public bool HasImage => _image?.Picture is not null;
+
+    internal LayerPictureCache LandscapePicture { get; } = new();
+
+    internal LayerPictureCache VerticalPicture { get; } = new();
+
+    internal void SetImage(LayerImage image)
+    {
+        ImagePath = image.Path;
+        DisplayName = LayerImage.NameFor(image.Path);
+        _image = image;
+        LandscapePicture.Drop();
+        VerticalPicture.Drop();
+    }
+
     /// <summary>Bound MF / sim device id when a live camera or card is selected.</summary>
     public string? BoundDeviceId { get; set; }
 
@@ -145,6 +168,7 @@ public sealed class PreviewLayer
                 PreviewLayerKind.PhoneStub => SourceCatalog.PhoneWaitingHonesty,
                 PreviewLayerKind.CaptureCardStub => SourceCatalog.CaptureCardWaitingHonesty,
                 PreviewLayerKind.VirtualCameraStub => SourceCatalog.VirtualCameraWaitingHonesty,
+                PreviewLayerKind.Image => ImageIssue ?? string.Empty,
                 _ => string.Empty
             };
         }

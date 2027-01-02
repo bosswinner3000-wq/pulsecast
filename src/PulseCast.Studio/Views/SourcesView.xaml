@@ -49,6 +49,8 @@
             </StackPanel>
             <TextBlock Text="{Binding LayerNote}" Style="{StaticResource MutedText}" Margin="0,4,0,0"
                        Visibility="{Binding HasLayerNote, Converter={StaticResource Show}}" />
+            <Button x:Name="ChooseImageButton" Content="Choose another image" Style="{StaticResource SmallButton}" Command="{Binding ChooseImage}"
+                    Margin="4" AutomationProperties.Name="Choose another image" Visibility="{Binding IsImage, Converter={StaticResource Show}}" />
         </StackPanel>
 
         <StackPanel Visibility="{Binding ShowPhoneControls, Converter={StaticResource Show}}">
