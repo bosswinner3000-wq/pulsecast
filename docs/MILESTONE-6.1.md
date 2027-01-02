@@ -16,7 +16,7 @@ A user installs PulseCast on a stock Windows PC, opens it, finishes first run, a
 ## Phases (one PR each)
 
 ### 1. Move user data out of the install folder
-Status: implemented. A `pulsecast.installed` marker beside the executable selects the installed location; phase 2 must ship that file. Migration copies only from beside the executable, so moving from an older portable folder elsewhere is not covered. If the copy fails, that session keeps using the old location and the next launch retries.
+Status: implemented. A `pulsecast.installed` marker beside the executable selects the installed location; phase 2 must ship that file. Migration copies only from beside the executable, so moving from an older portable folder elsewhere is not covered. If the copy still fails after brief retries, the app explains the problem and exits without changing anything.
 
 - Add one `AppDataPaths` location: `%LOCALAPPDATA%\PulseCast\data` for installed builds.
 - Keep beside-the-exe storage for dev builds and tests, so tests never touch real settings.

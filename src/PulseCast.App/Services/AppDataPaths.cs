@@ -24,28 +24,54 @@ internal static class AppDataPaths
     internal static string InstalledDataDirectory(string localAppData) =>
         Path.Combine(localAppData, "PulseCast", "data");
 
-    /// <summary>Called once at startup, before any settings are read.</summary>
-    internal static void Initialize()
+    /// <summary>
+    /// Called once at startup, before any settings are read. Returns false when an installed
+    /// build cannot prepare its data folder; the app must then exit.
+    /// </summary>
+    internal static bool Initialize()
     {
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(localAppData))
+        var installed = string.IsNullOrWhiteSpace(localAppData) ? null : InstalledDataDirectory(localAppData);
+        var resolved = Resolve(AppContext.BaseDirectory, installed);
+        if (resolved is null)
         {
-            return;
+            return false;
         }
 
-        Volatile.Write(
-            ref _dataDirectory,
-            Resolve(AppContext.BaseDirectory, InstalledDataDirectory(localAppData)));
+        Volatile.Write(ref _dataDirectory, resolved);
+        return true;
     }
 
-    internal static string Resolve(string appDirectory, string installedDataDirectory)
+    /// <summary>
+    /// Returns null when an installed build cannot prepare its data folder. Falling back to the
+    /// executable folder would let this session save changes that later launches never read.
+    /// </summary>
+    internal static string? Resolve(string appDirectory, string? installedDataDirectory)
     {
         if (!File.Exists(Path.Combine(appDirectory, InstalledMarkerFileName)))
         {
             return appDirectory;
         }
 
-        return TryMigrate(appDirectory, installedDataDirectory) ? installedDataDirectory : appDirectory;
+        if (installedDataDirectory is null)
+        {
+            return null;
+        }
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (attempt > 0)
+            {
+                Thread.Sleep(200);
+            }
+
+            if (TryMigrate(appDirectory, installedDataDirectory))
+            {
+                return installedDataDirectory;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

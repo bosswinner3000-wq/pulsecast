@@ -99,7 +99,7 @@ public class AppDataPathsTests : IDisposable
     }
 
     [Fact]
-    public void FailedCopy_FallsBackWithoutPartialData_AndRetriesNextLaunch()
+    public void FailedCopy_RefusesToStartWithoutPartialData_AndRetriesNextLaunch()
     {
         MarkInstalled();
         Legacy(Config, "{}");
@@ -107,7 +107,7 @@ public class AppDataPathsTests : IDisposable
 
         using (new FileStream(key, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            Assert.Equal(_app, AppDataPaths.Resolve(_app, _data));
+            Assert.Null(AppDataPaths.Resolve(_app, _data));
         }
 
         Assert.False(Directory.Exists(_data));
