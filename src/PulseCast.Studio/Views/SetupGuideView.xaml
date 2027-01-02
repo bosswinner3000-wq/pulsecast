@@ -1,0 +1,56 @@
+<UserControl x:Class="PulseCast.Studio.Views.SetupGuideView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:PulseCast.Studio.Controls"
+             Focusable="False">
+    <Grid x:Name="Overlay" Background="#8C000000" Visibility="{Binding IsOpen, Converter={StaticResource Show}}"
+          KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+        <Border x:Name="Card" Width="520" MaxHeight="560" Margin="16" Padding="18" CornerRadius="10" BorderThickness="1" VerticalAlignment="Center"
+                Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}">
+            <c:Region Padding="0" AutomationProperties.Name="Setup guide">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                        <c:BrandLogo x:Name="GuideLogo" Width="48" Height="48" Margin="0,0,12,0" VerticalAlignment="Center" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding StepText}" Style="{StaticResource MutedText}" />
+                            <TextBlock x:Name="StepTitle" Text="{Binding Title}" Style="{StaticResource Heading}" FontSize="18" TextWrapping="Wrap"
+                                       Focusable="True" FocusVisualStyle="{x:Null}" AutomationProperties.LiveSetting="Polite" />
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,18,0,0" LastChildFill="False">
+                        <Button x:Name="SkipButton" DockPanel.Dock="Left" Content="Skip guide" Command="{Binding Skip}" Margin="4"
+                                AutomationProperties.Name="Skip setup guide" />
+                        <Button x:Name="NextButton" DockPanel.Dock="Right" Content="{Binding NextLabel}" Command="{Binding Next}"
+                                Style="{StaticResource PrimaryButton}" MinWidth="90" Margin="4" />
+                        <Button DockPanel.Dock="Right" Content="Back" Command="{Binding Back}" MinWidth="80" Margin="4"
+                                Visibility="{Binding CanGoBack, Converter={StaticResource Show}}" />
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4" Focusable="False">
+                        <StackPanel MinHeight="150">
+                            <StackPanel Visibility="{Binding IsDestinationStep, Converter={StaticResource Show}}">
+                                <TextBlock Text="Destination" Style="{StaticResource FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding Destination}" Margin="4,2,4,8" AutomationProperties.Name="Destination" />
+                                <TextBlock Text="You can change this later on the main window." Style="{StaticResource MutedText}" />
+                            </StackPanel>
+                            <StackPanel Visibility="{Binding IsSourceStep, Converter={StaticResource Show}}">
+                                <TextBlock Text="Layout" Style="{StaticResource FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding Layouts}" SelectedItem="{Binding Layout}" Margin="4,2,4,10" AutomationProperties.Name="Layout" />
+                                <TextBlock Text="Your screen" Style="{StaticResource FieldLabel}" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <Button DockPanel.Dock="Right" Content="Choose screen" Command="{Binding Shell.PickScreen}" Margin="8,2,4,2"
+                                            AutomationProperties.Name="Choose screen or window" />
+                                    <TextBlock Text="{Binding Shell.SourceLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding ScreenNote}" Style="{StaticResource MutedText}" Margin="0,0,0,10" />
+                                <TextBlock Text="Your microphone" Style="{StaticResource FieldLabel}" />
+                                <ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone}" Margin="4,2,4,6" AutomationProperties.Name="Microphone" />
+                                <TextBlock Text="Viewers also hear your computer sound. You can mute it on the main window." Style="{StaticResource MutedText}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding DoneText}" TextWrapping="Wrap" Visibility="{Binding IsDoneStep, Converter={StaticResource Show}}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </c:Region>
+        </Border>
+    </Grid>
+</UserControl>

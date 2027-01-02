@@ -37,18 +37,20 @@ internal sealed class Rig : IDisposable
 
     private readonly List<Stream> _pipes = [];
 
-    public ShellViewModel Open(bool failLaunch = false, bool capture = false)
+    public ShellViewModel Open(bool failLaunch = false, bool capture = false, bool app = false, StreamService? service = null)
     {
-        Service = failLaunch
+        Service = service ?? (failLaunch
             ? new StreamService(_ => throw new InvalidOperationException("launch failed for " + Key)) { FfmpegPath = _stub }
-            : MockHardwareHarness.CreateIdleService(_stub, Launches, capture ? _pipes : null);
+            : MockHardwareHarness.CreateIdleService(_stub, Launches, capture ? _pipes : null));
         Service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf"]));
         var dispatcher = Dispatcher.CurrentDispatcher;
         var vm = new ShellViewModel(Service, new SessionHost
         {
             Post = a => dispatcher.BeginInvoke(a),
             PickSource = () => Task.FromResult(NextPick),
-            CaptureSupported = () => true
+            CaptureSupported = () => true,
+            SaveLayouts = app,
+            OpenGuideOnFirstRun = app
         });
         _models.Add(vm);
         return vm;

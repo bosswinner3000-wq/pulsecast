@@ -18,6 +18,8 @@ internal sealed class SessionHost
     public required Action<Action> Post { get; init; }
     public required Func<Task<PickedSource>> PickSource { get; init; }
     public Func<bool> CaptureSupported { get; init; } = WgcCapability.IsSupported;
+    public bool SaveLayouts { get; init; }
+    public bool OpenGuideOnFirstRun { get; init; }
 }
 
 public sealed record QualityChoice(int Kbps, string Label)
@@ -83,8 +85,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         var restoredNotice = restored.Notice?.StartsWith("Loaded preferences", StringComparison.Ordinal) == true ? null : restored.Notice;
         _notice = restoredNotice ?? loaded.Notice;
 
-        Layouts = [_service.Layouts.CurrentDisplayName];
-        Sources = _service.Layers.Layers.Select(l => l.DisplayName).Reverse().ToList();
+        ConnectSourcesAndSound(loaded);
         EnsureQualityChoice();
 
         _session = new StreamSessionController(_service, _preferences, this, host.CaptureSupported);
@@ -102,8 +103,6 @@ public sealed partial class ShellViewModel : IStreamSessionView
     internal PreviewFrameSlot Preview => _service.Preview;
     internal Task StopInFlight => _session.StopInFlight;
 
-    public IReadOnlyList<string> Layouts { get; }
-    public IReadOnlyList<string> Sources { get; }
     public IReadOnlyList<string> Destinations => OutputDestination.All;
     public IReadOnlyList<string> AlsoDestinations => DualOutput.AlsoSendToChoices;
     public IReadOnlyList<string> Inputs { get; } = [ScreenInput, TestInput];
@@ -475,6 +474,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         if (_shutdown is not null) return _shutdown;
         _closed = true;
         _events.Dispose();
+        CloseSourcesAndSound();
         return _shutdown = SessionEvents.ShutdownAsync(_service, _session.StopInFlight);
     }
 

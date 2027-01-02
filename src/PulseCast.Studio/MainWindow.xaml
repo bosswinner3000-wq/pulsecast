@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:c="clr-namespace:PulseCast.Studio.Controls"
         xmlns:vm="clr-namespace:PulseCast.Studio.ViewModels"
+        xmlns:v="clr-namespace:PulseCast.Studio.Views"
         Title="PulseCast" Width="1280" Height="720" MinWidth="880" MinHeight="640"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14"
         UseLayoutRounding="True" Icon="{x:Static c:BrandLogo.WindowIcon}"
@@ -99,32 +100,7 @@
                             <TextBlock x:Name="SourceLabel" Text="{Binding SourceLabel}" Style="{StaticResource MutedText}" Margin="0,0,0,6" />
                             <Button x:Name="PickScreenButton" Content="Choose screen" Command="{Binding PickScreen}" Margin="4,0,4,12"
                                     AutomationProperties.Name="Choose screen or window" />
-                            <StackPanel IsEnabled="{Binding AreFeaturesConnected}">
-                                <TextBlock Text="Layout" Style="{StaticResource FieldLabel}" />
-                                <ComboBox ItemsSource="{Binding Layouts}" SelectedIndex="0" Margin="0,0,0,8" AutomationProperties.Name="Layout" />
-                                <ItemsControl ItemsSource="{Binding Sources}" Margin="0,0,0,6" AutomationProperties.Name="Sources, front to back">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Background="{DynamicResource ElevatedBrush}" CornerRadius="6" Padding="8,3" Margin="0,0,0,4">
-                                                <TextBlock Text="{Binding}" VerticalAlignment="Center" Margin="0,4" />
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <UniformGrid Columns="2" Margin="-2">
-                                    <UniformGrid.Resources>
-                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                            <Setter Property="Margin" Value="2" />
-                                            <Setter Property="Padding" Value="4" />
-                                            <Setter Property="Command" Value="{Binding EditSources}" />
-                                        </Style>
-                                    </UniformGrid.Resources>
-                                    <Button Content="Forward" AutomationProperties.Name="Move source forward" />
-                                    <Button Content="Backward" AutomationProperties.Name="Move source backward" />
-                                    <Button Content="Add" AutomationProperties.Name="Add source" />
-                                    <Button Content="Remove" AutomationProperties.Name="Remove source" />
-                                </UniformGrid>
-                            </StackPanel>
+                            <v:SourcesView x:Name="SourcesEditor" DataContext="{Binding SourcePanel}" />
                             </StackPanel>
                         </ScrollViewer>
                     </DockPanel>
@@ -155,7 +131,8 @@
                                     <Border x:Name="PreviewSurface" CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
                                         <Grid>
                                             <c:PreviewImage x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="What viewers see" />
-                                            <TextBlock x:Name="PreviewMessage" Text="{Binding PreviewMessage}" FontSize="16"
+                                            <c:LayerOverlay x:Name="LayerHandles" DataContext="{Binding SourcePanel}" />
+                                            <TextBlock x:Name="PreviewMessage" IsHitTestVisible="False" Text="{Binding PreviewMessage}" FontSize="16"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="8">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
@@ -229,30 +206,7 @@
 
             <!-- Mixer -->
             <c:Region x:Name="Mixer" Grid.Row="2" Margin="0,8,0,0" Padding="12,8" AutomationProperties.Name="Sound">
-                <DockPanel>
-                    <TextBlock Text="Sound" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0,0,18,0" />
-                    <ItemsControl ItemsSource="{Binding MixerStrips}" IsEnabled="{Binding AreFeaturesConnected}" Focusable="False">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <UniformGrid Rows="1" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Margin="0,0,12,0">
-                                    <DockPanel>
-                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                        <Button DockPanel.Dock="Right" Content="Mute" AutomationProperties.Name="{Binding MuteName}"
-                                                Command="{Binding DataContext.ToggleMute, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
-                                        <Slider Minimum="0" Maximum="100" Value="0" MinWidth="60" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                AutomationProperties.Name="{Binding VolumeName}" />
-                                    </DockPanel>
-                                    <Border Height="6" CornerRadius="3" Margin="0,4,0,0" Background="{DynamicResource ElevatedBrush}" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </DockPanel>
+                <v:MixerView x:Name="MixerEditor" DataContext="{Binding Sound}" />
             </c:Region>
 
             <!-- Status -->
@@ -263,6 +217,8 @@
                            Text="{Binding Status}" ToolTip="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
             </DockPanel>
         </Grid>
+
+        <v:SetupGuideView x:Name="GuideView" DataContext="{Binding Guide}" />
 
         <!-- Settings -->
         <Grid x:Name="SettingsOverlay" Background="#8C000000" Visibility="{Binding IsSettingsOpen, Converter={StaticResource Show}}"
@@ -296,6 +252,7 @@
 <ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone}" Margin="0,0,0,8" AutomationProperties.Name="Microphone" />
 <TextBlock Text="Computer sound" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Loopbacks}" SelectedItem="{Binding Loopback}" Margin="0,0,0,8" AutomationProperties.Name="Computer sound" />
+<v:SoundTimingView DataContext="{Binding Sound}" />
 <TextBlock Text="Also send to" Style="{StaticResource SubHeading}" />
 <TextBlock Text="Second destination" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding AlsoDestinations}" SelectedItem="{Binding AlsoSendTo}" Margin="0,0,0,8" AutomationProperties.Name="Second destination" />

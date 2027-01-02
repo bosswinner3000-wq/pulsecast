@@ -1,0 +1,148 @@
+using System.Globalization;
+using PulseCast.App.Capture;
+using PulseCast.Studio.Mvvm;
+
+namespace PulseCast.Studio.ViewModels;
+
+/// <summary>Sound controls over the engine mixer.</summary>
+public sealed class MixerViewModel : ObservableObject
+{
+    private bool _filtersOpen;
+
+    internal MixerViewModel(AudioMixer mixer)
+    {
+        Channels = [new MixerChannelViewModel(mixer.Microphone, "Microphone"), new MixerChannelViewModel(mixer.Desktop, "Computer sound")];
+        ToggleFilters = new RelayCommand(() =>
+        {
+            _filtersOpen = !_filtersOpen;
+            Raise(nameof(AreFiltersOpen));
+            Raise(nameof(FiltersLabel));
+        });
+    }
+
+    public IReadOnlyList<MixerChannelViewModel> Channels { get; }
+    public RelayCommand ToggleFilters { get; }
+    public bool AreFiltersOpen => _filtersOpen;
+    public string FiltersLabel => _filtersOpen ? "Hide filters" : "Filters";
+
+    /// <summary>Reads meters and picks up changes made elsewhere, such as a mute shortcut.</summary>
+    internal void Refresh()
+    {
+        foreach (var channel in Channels) channel.Refresh();
+    }
+}
+
+public sealed class MixerChannelViewModel : ObservableObject
+{
+    private readonly AudioMixerChannel _channel;
+    private double _meter;
+    private bool _muted;
+    private double _volume;
+    private string _sync;
+    private string _delayText;
+
+    internal MixerChannelViewModel(AudioMixerChannel channel, string name)
+    {
+        _channel = channel;
+        Name = name;
+        _muted = channel.IsMuted;
+        _volume = ReadVolume();
+        _sync = ReadSync();
+        _delayText = ((int)Math.Round(channel.ManualSyncOffsetMs)).ToString(CultureInfo.InvariantCulture);
+    }
+
+    public string Name { get; }
+    public string VolumeName => $"{Name} volume";
+    public string MuteName => $"Mute {Name.ToLowerInvariant()}";
+    public string MeterName => $"{Name} level";
+    public string NoiseName => $"Reduce noise on {Name.ToLowerInvariant()}";
+    public string EqName => $"Clearer voice on {Name.ToLowerInvariant()}";
+    public string CompressorName => $"Even out volume on {Name.ToLowerInvariant()}";
+    public string DelayLabel => $"{Name} delay (ms)";
+
+    public double Volume
+    {
+        get => _volume;
+        set
+        {
+            if (Math.Abs(value - _volume) < 0.01) return;
+            _channel.Level = (float)(Math.Clamp(value, 0, 100) / 100);
+            Set(ref _volume, ReadVolume());
+        }
+    }
+
+    public bool IsMuted
+    {
+        get => _muted;
+        set
+        {
+            _channel.IsMuted = value;
+            if (Set(ref _muted, value)) Raise(nameof(MuteLabel));
+        }
+    }
+
+    public string MuteLabel => _muted ? "Muted" : "Mute";
+    public double Meter => _meter;
+    public string SyncStatus => "Sync: " + _sync;
+
+    public bool ReduceNoise
+    {
+        get => _channel.NoiseReductionEnabled;
+        set { _channel.NoiseReductionEnabled = value; Raise(); }
+    }
+
+    public bool ClearerVoice
+    {
+        get => _channel.EqEnabled;
+        set { _channel.EqEnabled = value; Raise(); }
+    }
+
+    public bool EvenOutVolume
+    {
+        get => _channel.CompressorEnabled;
+        set { _channel.CompressorEnabled = value; Raise(); }
+    }
+
+    /// <summary>Keeps what was typed; the engine gets the value held within its limits.</summary>
+    public string DelayText
+    {
+        get => _delayText;
+        set
+        {
+            if (!Set(ref _delayText, value ?? string.Empty)) return;
+            if (int.TryParse(_delayText, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var ms))
+            {
+                _channel.ManualSyncOffsetMs = ms;
+            }
+            else if (_delayText.Trim().Length == 0)
+            {
+                _channel.ManualSyncOffsetMs = 0;
+            }
+
+            Raise(nameof(DelayNote));
+        }
+    }
+
+    public string DelayNote
+    {
+        get
+        {
+            var applied = (int)Math.Round(_channel.ManualSyncOffsetMs);
+            var valid = _delayText.Trim().Length == 0
+                || (int.TryParse(_delayText, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var ms) && ms == applied);
+            return valid ? string.Empty : $"Using {applied} ms. Enter a number from {AudioMixerChannel.MinManualSyncOffsetMs} to {AudioMixerChannel.MaxManualSyncOffsetMs}.";
+        }
+    }
+
+    internal void Refresh()
+    {
+        Set(ref _meter, Math.Clamp(Math.Round(_channel.PeakLevel * 100), 0, 100), nameof(Meter));
+        Set(ref _volume, ReadVolume(), nameof(Volume));
+        if (Set(ref _muted, _channel.IsMuted, nameof(IsMuted))) Raise(nameof(MuteLabel));
+        Set(ref _sync, ReadSync(), nameof(SyncStatus));
+    }
+
+    private double ReadVolume() => Math.Round(_channel.Level * 100.0, 2);
+
+    private string ReadSync() => AudioMixerChannel.FormatSyncStatus(Name, _channel.MeasuredSkewMs);
+}
