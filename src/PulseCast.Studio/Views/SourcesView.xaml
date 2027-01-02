@@ -1,0 +1,87 @@
+<UserControl x:Class="PulseCast.Studio.Views.SourcesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False">
+    <StackPanel>
+        <TextBlock Text="Layout" Style="{StaticResource FieldLabel}" />
+        <ComboBox x:Name="LayoutBox" ItemsSource="{Binding Layouts}" SelectedItem="{Binding Layout}" Margin="4,2,4,6" AutomationProperties.Name="Layout" />
+        <TextBlock Text="{Binding LayoutNote}" Style="{StaticResource MutedText}" Margin="0,0,0,6"
+                   Visibility="{Binding HasLayoutNote, Converter={StaticResource Show}}" />
+
+        <TextBlock Text="Your camera" Style="{StaticResource FieldLabel}" />
+        <ComboBox x:Name="CameraBox" ItemsSource="{Binding Cameras}" SelectedItem="{Binding Camera}" Margin="4,2,4,6"
+                  ToolTip="{Binding Camera.Label}" AutomationProperties.Name="Your camera" />
+
+        <TextBlock Text="Add a source to put it on top of your screen." Style="{StaticResource MutedText}" Margin="0,4,0,4"
+                   Visibility="{Binding IsEmpty, Converter={StaticResource Show}}" />
+        <ListBox x:Name="LayerList" Style="{StaticResource LayerList}" ItemsSource="{Binding Layers}" SelectedItem="{Binding Selected}"
+                 Margin="0,2,0,4" AutomationProperties.Name="Sources, front to back">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}" />
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <UniformGrid Columns="2" Margin="2">
+            <Button Content="Forward" Style="{StaticResource SmallButton}" Command="{Binding Forward}" AutomationProperties.Name="Move source forward" />
+            <Button Content="Backward" Style="{StaticResource SmallButton}" Command="{Binding Backward}" AutomationProperties.Name="Move source backward" />
+            <Button x:Name="AddButton" Content="Add" Style="{StaticResource SmallButton}" Command="{Binding ToggleAdd}" AutomationProperties.Name="Add source" />
+            <Button Content="Remove" Style="{StaticResource SmallButton}" Command="{Binding Remove}" AutomationProperties.Name="Remove source" />
+        </UniformGrid>
+
+        <ItemsControl ItemsSource="{Binding AddChoices}" Focusable="False" Margin="2,4,2,0"
+                      Visibility="{Binding IsAdding, Converter={StaticResource Show}}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Button Content="{Binding Label}" Command="{Binding Add}" Style="{StaticResource SmallButton}"
+                            AutomationProperties.Name="{Binding Name}" Click="OnAdded" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <StackPanel Visibility="{Binding HasSelection, Converter={StaticResource Show}}" Margin="0,6,0,0">
+            <CheckBox Content="Show this source" IsChecked="{Binding IsLayerVisible}" HorizontalAlignment="Left" Margin="4,2" />
+            <StackPanel Visibility="{Binding IsText, Converter={StaticResource Show}}" Margin="0,4,0,0">
+                <TextBlock Text="Text" Style="{StaticResource FieldLabel}" />
+                <TextBox x:Name="LayerTextBox" Text="{Binding LayerText, UpdateSourceTrigger=PropertyChanged}" MaxLength="1000" Margin="4,2"
+                         AutomationProperties.Name="Source text" />
+            </StackPanel>
+            <TextBlock Text="{Binding LayerNote}" Style="{StaticResource MutedText}" Margin="0,4,0,0"
+                       Visibility="{Binding HasLayerNote, Converter={StaticResource Show}}" />
+        </StackPanel>
+
+        <StackPanel Visibility="{Binding ShowPhoneControls, Converter={StaticResource Show}}">
+            <Button Content="{Binding PhoneButtonLabel}" Style="{StaticResource SmallButton}" Command="{Binding UseMyPhone}" Margin="4"
+                    AutomationProperties.Name="{Binding PhoneButtonLabel}" />
+            <Image x:Name="PhoneQrImage" Source="{Binding PhoneQr}" MaxWidth="200" Margin="4" RenderOptions.BitmapScalingMode="NearestNeighbor"
+                   AutomationProperties.Name="QR code to connect your phone" Visibility="{Binding HasPhoneQr, Converter={StaticResource Show}}" />
+            <TextBlock Text="{Binding PhoneStatus}" Style="{StaticResource MutedText}" Margin="0,2,0,0"
+                       Visibility="{Binding IsPhoneRunning, Converter={StaticResource Show}}" />
+        </StackPanel>
+
+        <Button Content="Adjust" Style="{StaticResource SmallButton}" Command="{Binding ToggleAdjust}" Margin="4,8,4,4"
+                AutomationProperties.Name="Adjust size, position, and crop" Visibility="{Binding CanAdjust, Converter={StaticResource Show}}" />
+        <StackPanel Visibility="{Binding CanAdjust, Converter={StaticResource Show}}">
+            <StackPanel Visibility="{Binding IsAdjusting, Converter={StaticResource Show}}">
+                <StackPanel Visibility="{Binding HasCameraModes, Converter={StaticResource Show}}" Margin="0,4,0,4">
+                    <TextBlock Text="Camera quality" Style="{StaticResource FieldLabel}" />
+                    <ComboBox ItemsSource="{Binding CameraModes}" SelectedItem="{Binding CameraMode}" Margin="4,2" AutomationProperties.Name="Camera quality" />
+                </StackPanel>
+                <CheckBox Content="Edit vertical version" IsChecked="{Binding EditVertical}" HorizontalAlignment="Left" Margin="4,2"
+                          Visibility="{Binding HasVertical, Converter={StaticResource Show}}" />
+                <StackPanel Visibility="{Binding HasSelection, Converter={StaticResource Show}}">
+                    <TextBlock Text="Position and size" Style="{StaticResource SubHeading}" />
+                    <ItemsControl ItemsSource="{Binding Placement}" ItemTemplate="{StaticResource LayerSliderRow}" Focusable="False" />
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding OpacityText}" Style="{StaticResource MutedText}" />
+                        <TextBlock Text="Opacity" FontSize="13" />
+                    </DockPanel>
+                    <Slider Minimum="0" Maximum="100" Value="{Binding Opacity}" SmallChange="5" Margin="4,0" AutomationProperties.Name="Opacity" />
+                </StackPanel>
+                <TextBlock Text="{Binding CropHeading}" Style="{StaticResource SubHeading}" TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding Crop}" ItemTemplate="{StaticResource LayerSliderRow}" Focusable="False" />
+            </StackPanel>
+        </StackPanel>
+    </StackPanel>
+</UserControl>
