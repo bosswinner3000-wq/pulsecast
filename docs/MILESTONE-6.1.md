@@ -24,7 +24,7 @@ Status: implemented. A `pulsecast.installed` marker beside the executable select
 - Done when tests cover migration, a failed copy, and an unreadable config.
 
 ### 2. Installer
-Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds an unsigned installer into `artifacts/installer/releases`, and `scripts/Test-Installer.ps1` installs, launches, and uninstalls it on a clean profile. The `PulseCast Installer` workflow runs both on demand and on PRs that touch packaging. It uploads a build artifact and never publishes a release. The app installs to `%LOCALAPPDATA%\PulseCastApp`, and uninstalling keeps user data. FFmpeg is not included yet.
+Status: implemented with Velopack 1.2.161. `scripts/Build-Installer.ps1` builds an unsigned installer into `artifacts/installer/releases`, and `scripts/Test-Installer.ps1` installs, launches, and uninstalls it on a clean profile. The `PulseCast Installer` workflow runs both on demand and on PRs that touch packaging. It uploads only checksums and never publishes a release. The app installs to `%LOCALAPPDATA%\PulseCastApp`, and uninstalling keeps user data. Phase 4 adds FFmpeg.
 
 - Ship `pulsecast.installed` beside the executable. Velopack installs under `%LOCALAPPDATA%\<packId>`, so pick an ID other than `PulseCast` to keep user data outside the install root.
 - Add a version number and publish self-contained for `win-x64`.
@@ -50,7 +50,7 @@ Status: implemented in `QuietUpdater` (policy) and `VelopackUpdateSource` (GitHu
 - Done when an automated test updates version N to N+1 and settings and a dummy saved key survive.
 
 ### 4. Bundled FFmpeg
-Status: `h264_mf` has replaced `libx264` (see `docs/FFMPEG.md`). FFmpeg is not bundled yet.
+Status: `h264_mf` has replaced `libx264` (see `docs/FFMPEG.md`). The custom build, bundling, and licenses view are implemented.
 - Build a minimal LGPL FFmpeg in CI with only the libraries the app needs, and archive every pinned input in the same job.
 - Attach source archives to each release, include per-dependency notices, and add an in-app licenses view.
 - Bundle that build in the installer. The app itself still never downloads FFmpeg.

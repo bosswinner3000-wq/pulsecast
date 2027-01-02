@@ -21,12 +21,12 @@ A slim mixer on the 1.3 WASAPI mic + desktop path: plain names, level, mute, opt
 - Privacy off / stop still flushes queues and resets meters; level, mute, and monitor marks stay put
 - Default device pickers unchanged (`Default microphone` / `Default desktop audio`)
 - Slim `AudioMixerStripPanel` under the mic/desktop pickers in Basic settings (not a new workspace)
-- Honesty labels: multi-source routing later; Monitor is a mark only; meters stay at zero until capture is processing audio and drop back to zero when chunks stop
+- Honesty labels: multi-source routing later; Monitor plays in headphones; meters stay at zero until capture is processing audio and drop back to zero when chunks stop
 - Channel processing is locked so UI level/mute changes and privacy meter reset do not race the mix thread
 
 ## Explicit honesty / deferrals
 - **Multi-source routing** — mic + desktop only; per-layout / per-source buses wait for later (3.x-richer graphs)
-- **Monitoring playback** — the checkbox reads **Monitor (mark only)** and stores a per-source mark. Headphone and speaker playback is **not wired** in this build, so checking it does not play audio locally. Live soak remains PulseCast Dev evidence after a playback path exists
+- **Monitoring playback** — **Monitor** plays that source on the device chosen under Listen on. See Headphone monitoring in `docs/PROGRESS.md`
 - **Level meters** — show processed capture peaks; they start at zero, stay at zero when no session is running, and drop back to zero when chunks stop arriving. They are not a simulated hardware loopback
 - **Deep VST / filter latency compensation** — Milestone 4.2 (`feat/m42-audio-sync`)
 - Live Dell soak, real microphone, real WASAPI desktop loopback, and real headphone monitoring — **NOT RUN** (Dev ownership)
@@ -37,7 +37,7 @@ A slim mixer on the 1.3 WASAPI mic + desktop path: plain names, level, mute, opt
 | --- | --- | --- |
 | Plain Mic / Desktop names | **PASS** (unit) | `AudioMixerTests`, MainForm strip labels |
 | Level + mute during session path | **PASS** (unit) | process + CaptureSession mixed-quantum tests |
-| Optional monitoring control | **PASS** (unit) / playback **NOT WIRED** | defaults off; **Monitor (mark only)** label + honesty + AccessibleDescription |
+| Optional monitoring control | **PASS** (unit) / real playback **NOT RUN** | defaults off; `HeadphoneMonitorTests` |
 | Filters off until asked | **PASS** (unit) | noise / EQ / compressor tests |
 | At least one useful filter | **PASS** (unit) | Reduce noise gate |
 | Default-device policy kept | **PASS** | unchanged WASAPI resolvers |

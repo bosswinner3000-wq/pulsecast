@@ -121,10 +121,29 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     }
 
     internal MainForm(StreamService streamService)
+        : this(streamService, null)
+    {
+    }
+
+    /// <summary>The window the app runs, which keeps layouts and sources between launches.</summary>
+    internal static MainForm CreateWithSavedLayouts(StreamService service) => new(service, SavedLayouts.DefaultPath);
+
+    internal MainForm(StreamService streamService, string? savedLayoutsPath)
     {
         _streamService = streamService ?? throw new ArgumentNullException(nameof(streamService));
         _session = new StreamSessionController(_streamService, _preferences, this);
         _cameraLayout = new CameraLayoutController(_streamService);
+        string? layoutNotice = null;
+        if (savedLayoutsPath is not null)
+        {
+            _savedLayouts = new SavedLayouts(_streamService, _cameraLayout, savedLayoutsPath, () => _secretsToKeepOut);
+            _savedLayouts.NoticeReady += notice =>
+            {
+                if (IsHandleCreated && !IsDisposed) BeginInvoke(() => _activityLabel.Text = notice);
+            };
+            layoutNotice = _savedLayouts.Load();
+        }
+
         _commands = new SessionCommandController(_streamService, _session, this);
         _remote = new RemoteHost(_commands.Surface, () => new UiThreadDispatcher(this));
         Text = "PulseCast";
@@ -160,7 +179,19 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         _root.Controls.Add(BuildActivityCard(), 0, 3);
         Controls.Add(_root);
 
+        var idleActivity = _activityLabel.Text;
         LoadPreferencesIntoUi();
+        if (_savedLayouts is not null)
+        {
+            TrackSecretsToKeepOut();
+            if (layoutNotice is not null)
+            {
+                _activityLabel.Text = _activityLabel.Text == idleActivity
+                    ? layoutNotice
+                    : _activityLabel.Text + " " + layoutNotice;
+            }
+        }
+
         WireValidation();
         _streamService.StatusChanged += OnStreamStatusChanged;
         _streamService.HealthChanged += OnHealthChanged;
@@ -373,6 +404,27 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
     }
 
+    private readonly SavedLayouts? _savedLayouts;
+    private volatile string[] _secretsToKeepOut = [];
+
+    // Saving runs off the UI thread, so it reads this copy of the typed keys and addresses.
+    private void TrackSecretsToKeepOut()
+    {
+        var boxes = new[] { _keyBox, _alsoKeyBox, _urlBox, _alsoUrlBox };
+        void Update() => _secretsToKeepOut = boxes.Select(b => b.Text).ToArray();
+        foreach (var box in boxes)
+        {
+            box.TextChanged += (_, _) =>
+            {
+                Update();
+                _savedLayouts?.SecretsChanged();
+            };
+        }
+
+        Update();
+        _savedLayouts?.SecretsChanged();
+    }
+
     internal bool BlocksUpdate => _session.BlocksUpdate || _commands.ReplaySaveInFlight;
 
     private bool _closeAfterStop;
@@ -395,6 +447,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         _stopInProgress = true;
         try
         {
+            _savedLayouts?.Dispose();
             StopLanRemote();
             await _streamService.StopAsync().ConfigureAwait(true);
         }
@@ -414,6 +467,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     {
         if (disposing)
         {
+            _savedLayouts?.Dispose();
             FormClosing -= OnFormClosingStopStream;
             _streamService.StatusChanged -= OnStreamStatusChanged;
             _streamService.HealthChanged -= OnHealthChanged;
@@ -624,7 +678,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
 
         _layoutBox.DisplayMember = nameof(NamedLayoutCatalog.Entry.DisplayName);
-        _layoutBox.SelectedIndex = 0;
+        _layoutBox.SelectedIndex = Math.Max(0, NamedLayoutCatalog.Entries.ToList().FindIndex(e => e.Kind == _streamService.Layouts.Current));
         _layoutBox.SelectedIndexChanged += OnLayoutSelectionChanged;
 
         _verticalToggle = new CheckBox
@@ -1436,12 +1490,12 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 10,
+            RowCount = 11,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 10; row++)
+        for (var row = 0; row < 11; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -1547,6 +1601,24 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         layout.Controls.Add(_hotkeySaveReplayBox, 1, 8);
         layout.Controls.Add(takeHotkeyLabel, 0, 9);
         layout.Controls.Add(_hotkeyTakeBox, 1, 9);
+
+        var licensesButton = new Button
+        {
+            Name = "licensesButton",
+            Text = ThirdPartyLicenses.Title,
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(160, 32),
+            Margin = new Padding(0, 8, 0, 3),
+            AccessibleName = ThirdPartyLicenses.Title
+        };
+        licensesButton.Click += (_, _) =>
+        {
+            using var dialog = new LicensesForm(ThirdPartyLicenses.Load(), _isLightTheme);
+            dialog.ShowDialog(this);
+        };
+        layout.Controls.Add(licensesButton, 0, 10);
+        layout.SetColumnSpan(licensesButton, 2);
 
         ApplyReplayBufferUiState();
         ApplyStudioModeUiState();

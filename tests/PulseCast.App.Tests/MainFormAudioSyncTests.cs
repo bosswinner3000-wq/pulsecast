@@ -60,7 +60,7 @@ public class MainFormAudioSyncTests
             Assert.Contains("Not measured yet", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("does not invent live drift", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("can only delay", honesty.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("not wired", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("headphones", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(360, honesty.MaximumSize.Width);
             Assert.Equal(0, honesty.MaximumSize.Height);
 
