@@ -26,7 +26,7 @@ public class AudioMixerTests
         Assert.False(mixer.Desktop.EqEnabled);
         Assert.False(mixer.Desktop.CompressorEnabled);
         Assert.Contains("later", mixer.MultiSourceRoutingHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("not wired", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("headphones", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("zero", mixer.MeterHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("stop", mixer.MeterHonesty, StringComparison.OrdinalIgnoreCase);
     }
@@ -106,8 +106,8 @@ public class AudioMixerTests
         mixer.Microphone.MonitoringEnabled = true;
         Assert.True(mixer.Microphone.MonitoringEnabled);
         Assert.False(mixer.Desktop.MonitoringEnabled);
-        Assert.Contains("not wired", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("does not play", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("headphones", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("same mix", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

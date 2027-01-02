@@ -18,6 +18,10 @@ public sealed class AudioMixerStripPanel : Panel
     private readonly Label _titleLabel = new();
     private readonly CheckBox _advancedBox = new();
     private readonly Panel _advancedPanel = new();
+    private readonly FlowLayoutPanel _monitorPanel = new();
+    private readonly ComboBox _monitorDeviceBox = new();
+    private readonly Label _monitorStatusLabel = new();
+    private bool _monitorShown;
     private System.Windows.Forms.Timer? _meterTimer;
 
     public AudioMixerStripPanel(AudioMixer mixer)
@@ -82,12 +86,12 @@ public sealed class AudioMixerStripPanel : Panel
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 6,
+            RowCount = 7,
             Margin = new Padding(0),
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < 7; i++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -149,10 +153,94 @@ public sealed class AudioMixerStripPanel : Panel
         layout.Controls.Add(_titleLabel, 0, 0);
         layout.Controls.Add(_micRow.Root, 0, 1);
         layout.Controls.Add(_desktopRow.Root, 0, 2);
-        layout.Controls.Add(_advancedBox, 0, 3);
-        layout.Controls.Add(_advancedPanel, 0, 4);
-        layout.Controls.Add(_honestyLabel, 0, 5);
+        BuildMonitorPanel();
+        layout.Controls.Add(_monitorPanel, 0, 3);
+        layout.Controls.Add(_advancedBox, 0, 4);
+        layout.Controls.Add(_advancedPanel, 0, 5);
+        layout.Controls.Add(_honestyLabel, 0, 6);
         Controls.Add(layout);
+    }
+
+    private void BuildMonitorPanel()
+    {
+        _monitorPanel.Name = "audioMixerMonitorPanel";
+        _monitorPanel.Dock = DockStyle.Top;
+        _monitorPanel.AutoSize = true;
+        _monitorPanel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        _monitorPanel.FlowDirection = FlowDirection.TopDown;
+        _monitorPanel.WrapContents = false;
+        _monitorPanel.Margin = new Padding(0, 0, 0, 4);
+        _monitorPanel.Tag = "surface";
+
+        _monitorDeviceBox.Name = "audioMixerMonitorDeviceBox";
+        _monitorDeviceBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        _monitorDeviceBox.Width = 300;
+        _monitorDeviceBox.Tag = "input";
+        _monitorDeviceBox.AccessibleName = HeadphoneMonitor.DeviceLabel;
+        _monitorDeviceBox.AccessibleDescription = "Playback device for monitored audio.";
+        _monitorDeviceBox.SelectedIndexChanged += (_, _) =>
+        {
+            if (_monitorDeviceBox.SelectedItem is MonitorDeviceItem item)
+            {
+                _mixer.Monitor.DeviceId = item.Id;
+            }
+        };
+
+        _monitorStatusLabel.Name = "audioMixerMonitorStatusLabel";
+        _monitorStatusLabel.AutoSize = true;
+        _monitorStatusLabel.MaximumSize = new Size(360, 0);
+        _monitorStatusLabel.Tag = "muted";
+        _monitorStatusLabel.Margin = new Padding(0, 2, 0, 0);
+
+        _monitorPanel.Controls.Add(new Label { Text = HeadphoneMonitor.DeviceLabel, AutoSize = true, Tag = "muted", Margin = new Padding(0, 0, 0, 2) });
+        _monitorPanel.Controls.Add(_monitorDeviceBox);
+        _monitorPanel.Controls.Add(_monitorStatusLabel);
+        _monitorPanel.Visible = false;
+        _micRow.MonitorChanged += RefreshMonitor;
+        _desktopRow.MonitorChanged += RefreshMonitor;
+        RefreshMonitor();
+    }
+
+    private void RefreshMonitor()
+    {
+        var monitor = _mixer.Monitor;
+        if (!monitor.IsRequested)
+        {
+            _monitorPanel.Visible = false;
+            _monitorShown = false;
+            return;
+        }
+
+        if (!_monitorShown)
+        {
+            _monitorShown = true;
+            var chosen = monitor.DeviceId;
+            _monitorDeviceBox.Items.Clear();
+            _monitorDeviceBox.Items.Add(new MonitorDeviceItem(null, HeadphoneMonitor.AutomaticDeviceName));
+            var selected = 0;
+            foreach (var device in monitor.ListDevices())
+            {
+                var index = _monitorDeviceBox.Items.Add(new MonitorDeviceItem(device.Id, device.Name));
+                if (string.Equals(device.Id, chosen, StringComparison.OrdinalIgnoreCase))
+                {
+                    selected = index;
+                }
+            }
+
+            _monitorDeviceBox.SelectedIndex = selected;
+            _monitorPanel.Visible = true;
+        }
+
+        var status = monitor.Status;
+        if (!string.Equals(_monitorStatusLabel.Text, status, StringComparison.Ordinal))
+        {
+            _monitorStatusLabel.Text = status;
+        }
+    }
+
+    private sealed record MonitorDeviceItem(string? Id, string Name)
+    {
+        public override string ToString() => Name;
     }
 
     private void StartMeterTimer()
@@ -169,6 +257,7 @@ public sealed class AudioMixerStripPanel : Panel
             _desktopRow.RefreshMeter();
             _micRow.RefreshSyncStatus();
             _desktopRow.RefreshSyncStatus();
+            RefreshMonitor();
         };
         _meterTimer.Start();
     }
@@ -263,20 +352,18 @@ public sealed class AudioMixerStripPanel : Panel
             };
 
             _monitorBox.Name = namePrefix + "MixerMonitorCheckBox";
-            _monitorBox.Text = "Monitor (mark only)";
+            _monitorBox.Text = HeadphoneMonitor.ToggleLabel;
             _monitorBox.AutoSize = true;
             _monitorBox.Dock = DockStyle.Fill;
             _monitorBox.AccessibleName = "Monitor " + channel.PlainName;
-            _monitorBox.AccessibleDescription =
-                "Marks " + channel.PlainName + " for local listen. Headphone and speaker playback is not wired yet.";
+            _monitorBox.AccessibleDescription = HeadphoneMonitor.DescribeToggle(channel.PlainName);
             var monitorTip = new ToolTip();
-            monitorTip.SetToolTip(
-                _monitorBox,
-                "Mark only — headphone and speaker playback is not wired yet.");
+            monitorTip.SetToolTip(_monitorBox, _monitorBox.AccessibleDescription);
             _monitorBox.CheckedChanged += (_, _) =>
             {
                 if (_suppress) return;
                 _channel.MonitoringEnabled = _monitorBox.Checked;
+                MonitorChanged?.Invoke();
             };
 
             top.Controls.Add(_nameLabel, 0, 0);
@@ -403,6 +490,8 @@ public sealed class AudioMixerStripPanel : Panel
 
             SyncFromModel();
         }
+
+        public event Action? MonitorChanged;
 
         public TableLayoutPanel Root { get; }
         public TableLayoutPanel AdvancedRoot { get; }

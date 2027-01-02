@@ -8,7 +8,7 @@ namespace PulseCast.App.Capture.Wasapi;
 /// Emits s16 stereo chunks (resampled when needed) with monotonic timestamps.
 /// </summary>
 [SupportedOSPlatform("windows10.0.19041")]
-public sealed class WasapiCaptureSource : IAudioCaptureSource
+public sealed partial class WasapiCaptureSource : IAudioCaptureSource
 {
     private static readonly Guid ClsidMmDeviceEnumerator = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
     private static readonly Guid IidIAudioClient = new("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
@@ -80,6 +80,10 @@ public sealed class WasapiCaptureSource : IAudioCaptureSource
         IMMDevice? device = null;
         IAudioClient? client = null;
         IAudioCaptureClient? capture = null;
+        ExcludingCapture? excluding = null;
+        var excludingTried = false;
+        long resumeAt = 0;
+        Volatile.Write(ref _excludeState, 0);
         try
         {
             var type = Type.GetTypeFromCLSID(ClsidMmDeviceEnumerator)!;
@@ -179,8 +183,63 @@ public sealed class WasapiCaptureSource : IAudioCaptureSource
                 var sourceChannels = useMix ? (int)mix.nChannels : AudioFormatConverter.TargetChannels;
                 var sourceBits = useMix ? (int)mix.wBitsPerSample : 16;
 
+                void EmitExcluding(byte[] pcm)
+                {
+                    copies.AddCpuFormatConversion(pcm.Length);
+                    var before = sink.DroppedCount;
+                    sink.TryEnqueue(new AudioChunkSample(
+                        AudioFormatConverter.TargetSampleRate,
+                        AudioFormatConverter.TargetChannels,
+                        16,
+                        _clock.Timestamp100Ns(),
+                        generation,
+                        pcm,
+                        pcm.Length));
+                    if (sink.DroppedCount > before)
+                    {
+                        copies.AddDroppedAudio();
+                    }
+                }
+
                 while (!token.IsCancellationRequested && Volatile.Read(ref _generation) == generation)
                 {
+                    if (_loopback)
+                    {
+                        var wantExclusion = Volatile.Read(ref _excludeRequested) != 0;
+                        if (wantExclusion && !excludingTried)
+                        {
+                            excludingTried = true;
+                            excluding = ExcludingCapture.TryOpen();
+                            Volatile.Write(ref _excludeState, excluding is null ? -1 : 1);
+                        }
+                        else if (!wantExclusion && excludingTried)
+                        {
+                            excludingTried = false;
+                            if (excluding is not null)
+                            {
+                                excluding.Dispose();
+                                excluding = null;
+                                resumeAt = Environment.TickCount64 + 50;
+                            }
+
+                            Volatile.Write(ref _excludeState, 0);
+                        }
+
+                        // After a failure, endpoint audio stays muted until monitoring has stopped.
+                        if (excluding is not null && !excluding.Drain(EmitExcluding, privacy.TryAdmit()))
+                        {
+                            Volatile.Write(ref _excludeState, -1);
+                            excluding.Dispose();
+                            excluding = null;
+                            resumeAt = long.MaxValue;
+                        }
+
+                        if (!wantExclusion && resumeAt == long.MaxValue)
+                        {
+                            resumeAt = Environment.TickCount64 + 50;
+                        }
+                    }
+
                     hr = capture.GetNextPacketSize(out var packetFrames);
                     if (hr != 0)
                     {
@@ -203,7 +262,8 @@ public sealed class WasapiCaptureSource : IAudioCaptureSource
 
                     try
                     {
-                        if (!privacy.TryAdmit())
+                        if (!privacy.TryAdmit() || excluding is not null
+                            || (resumeAt != 0 && Environment.TickCount64 < resumeAt))
                         {
                             continue;
                         }
@@ -275,6 +335,8 @@ public sealed class WasapiCaptureSource : IAudioCaptureSource
         }
         finally
         {
+            Volatile.Write(ref _excludeState, 0);
+            excluding?.Dispose();
             try { client?.Stop(); } catch { /* ignore */ }
             if (capture is not null) Marshal.ReleaseComObject(capture);
             if (client is not null) Marshal.ReleaseComObject(client);

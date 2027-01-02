@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using PulseCast.App.Capture;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -40,8 +41,8 @@ public class MainFormAudioMixerTests
             var honesty = form.Controls.Find("audioMixerHonestyLabel", true).FirstOrDefault() as Label;
             Assert.NotNull(honesty);
             Assert.Contains("later", honesty!.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("not wired", honesty.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("does not play", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("headphones", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("same mix", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("zero", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("live speaker", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(360, honesty.MaximumSize.Width);
@@ -52,10 +53,10 @@ public class MainFormAudioMixerTests
             Assert.NotNull(monitor);
             Assert.NotNull(deskMonitorLabel);
             Assert.False(monitor!.Checked);
-            Assert.Equal("Monitor (mark only)", monitor.Text);
-            Assert.Equal("Monitor (mark only)", deskMonitorLabel!.Text);
-            Assert.Contains("not wired", monitor.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("mark only", monitor.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("Monitor", monitor.Text);
+            Assert.Equal("Monitor", deskMonitorLabel!.Text);
+            Assert.Contains("headphones", monitor.AccessibleDescription, StringComparison.OrdinalIgnoreCase);
+
 
             var meter = form.Controls.Find("micMixerMeter", true).FirstOrDefault() as ProgressBar;
             Assert.NotNull(meter);
@@ -104,6 +105,11 @@ public class MainFormAudioMixerTests
             Assert.False(mixer.Desktop.IsMuted);
             Assert.True(mixer.Microphone.MonitoringEnabled);
             Assert.True(mixer.Desktop.MonitoringEnabled);
+            var monitorDevice = form.Controls.Find("audioMixerMonitorDeviceBox", true).FirstOrDefault() as ComboBox;
+            Assert.NotNull(monitorDevice);
+            Assert.Equal(HeadphoneMonitor.AutomaticDeviceName, monitorDevice!.SelectedItem?.ToString());
+            Assert.Null(mixer.Monitor.DeviceId);
+            Assert.Equal(mixer.Monitor.Status, form.Controls.Find("audioMixerMonitorStatusLabel", true).Single().Text);
 
             var layout = form.Controls.Find("layoutComboBox", true).FirstOrDefault() as ComboBox;
             Assert.NotNull(layout);
