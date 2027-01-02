@@ -19,9 +19,12 @@ public sealed class WgcCaptureSource : IVideoCaptureSource
     private IDirect3DDevice? _winrtDevice;
     private Direct3D11CaptureFramePool? _framePool;
     private GraphicsCaptureSession? _session;
+    // One frame is held for the next output slot, so keep two more available to the compositor.
+    private const int FramePoolBuffers = 3;
     private BoundedSampleQueue<VideoFrameSample>? _sink;
-    private PrivacyGate? _privacy;
     private CopyAccounting? _copies;
+    private DeferredFrameReadback<Direct3D11CaptureFrame>? _deferred;
+    private D3D11Interop.Readback? _readback;
     private int _generation;
     private int _width;
     private int _height;
@@ -65,12 +68,18 @@ public sealed class WgcCaptureSource : IVideoCaptureSource
             }
 
             StopCore_NoLock();
-            Interlocked.Increment(ref _generation);
+            var generation = Interlocked.Increment(ref _generation);
             _sink = sink;
-            _privacy = privacy;
             _copies = copies;
 
             D3D11Interop.CreateDevices(out _d3dDevice, out _d3dContext, out _winrtDevice);
+            var readback = new D3D11Interop.Readback(_d3dDevice, _d3dContext);
+            _readback = readback;
+            _deferred = new DeferredFrameReadback<Direct3D11CaptureFrame>(sink, privacy, copies, frame =>
+            {
+                var content = frame.ContentSize;
+                return readback.Read(frame.Surface, content.Width, content.Height, _clock.Timestamp100Ns(), generation, copies);
+            });
             var size = _item.Size;
             _width = Math.Max(1, size.Width);
             _height = Math.Max(1, size.Height);
@@ -78,7 +87,7 @@ public sealed class WgcCaptureSource : IVideoCaptureSource
             _framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
                 _winrtDevice,
                 DirectXPixelFormat.B8G8R8A8UIntNormalized,
-                2,
+                FramePoolBuffers,
                 size);
             _framePool.FrameArrived += OnFrameArrived;
             _session = _framePool.CreateCaptureSession(_item);
@@ -109,6 +118,7 @@ public sealed class WgcCaptureSource : IVideoCaptureSource
     private void OnItemClosed(GraphicsCaptureItem sender, object args)
     {
         Interlocked.Exchange(ref _closed, 1);
+        try { _deferred?.Discard(); } catch { /* ignore */ }
         try { _sink?.Flush(); } catch { /* ignore */ }
         SourceClosed?.Invoke();
         _ = StopAsync();
@@ -116,16 +126,15 @@ public sealed class WgcCaptureSource : IVideoCaptureSource
 
     private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
     {
-        var sink = _sink;
-        var privacy = _privacy;
+        var deferred = _deferred;
         var copies = _copies;
-        if (sink is null || privacy is null || copies is null || IsClosed)
+        if (deferred is null || copies is null || IsClosed)
         {
             using var discard = sender.TryGetNextFrame();
             return;
         }
 
-        using var frame = sender.TryGetNextFrame();
+        var frame = sender.TryGetNextFrame();
         if (frame is null)
         {
             return;
@@ -149,37 +158,36 @@ public sealed class WgcCaptureSource : IVideoCaptureSource
                 SizeChanged?.Invoke(w, h);
                 try
                 {
+                    // Release frames from the old surfaces before the pool replaces them.
+                    var resized = frame;
+                    frame = null;
+                    deferred.Offer(resized, readNow: true);
                     sender.Recreate(
                         _winrtDevice,
                         DirectXPixelFormat.B8G8R8A8UIntNormalized,
-                        2,
+                        FramePoolBuffers,
                         contentSize);
                 }
                 catch
                 {
                     // Recreate can fail during teardown; skip frame.
-                    return;
                 }
-            }
 
-            if (!privacy.TryAdmit())
-            {
                 return;
             }
 
-            var bgra = D3D11Interop.ReadBgra(_d3dDevice, _d3dContext, frame.Surface, w, h, copies);
-            var sample = new VideoFrameSample(w, h, _clock.Timestamp100Ns(), Generation, bgra);
-            var before = sink.DroppedCount;
-            sink.TryEnqueue(sample);
-            if (sink.DroppedCount > before)
-            {
-                copies.AddDroppedVideo();
-            }
+            var offered = frame;
+            frame = null;
+            deferred.Offer(offered);
         }
         catch
         {
             // Frame path must not crash the UI/capture session; drops are acceptable under pressure.
             copies.AddDroppedVideo();
+        }
+        finally
+        {
+            try { frame?.Dispose(); } catch { /* ignore */ }
         }
     }
 
@@ -189,6 +197,12 @@ public sealed class WgcCaptureSource : IVideoCaptureSource
         {
             _framePool.FrameArrived -= OnFrameArrived;
         }
+
+        // Waits for any in-flight readback before the D3D objects are released.
+        _deferred?.Dispose();
+        _deferred = null;
+        _readback?.Dispose();
+        _readback = null;
 
         try { _session?.Dispose(); } catch { /* ignore */ }
         _session = null;
@@ -210,7 +224,6 @@ public sealed class WgcCaptureSource : IVideoCaptureSource
         }
 
         _sink = null;
-        _privacy = null;
         _copies = null;
     }
 
