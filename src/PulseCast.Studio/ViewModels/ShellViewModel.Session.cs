@@ -381,6 +381,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             return;
         }
 
+        Advanced.Commit();
         _notice = null;
         var generation = _session.Generation;
         var start = _session.StartAsync(BuildConfig(), _source,
@@ -487,6 +488,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
 
     private void SaveSettings()
     {
+        Advanced.Commit();
         var problem = IsRunning
             ? PreferencesSession.TrySaveAdvancedVisible(IsAdvancedOpen)
             : StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } invalid

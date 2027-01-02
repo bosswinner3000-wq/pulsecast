@@ -146,12 +146,12 @@ public class AdvancedTests
         Assert.False(vm.SaveReplay.CanExecute(null));
 
         vm.IsReplayOn = true;
-        vm.Advanced.ReplaySecondsText = "60";
+        vm.Advanced.ReplaySecondsText = "60"; vm.Advanced.Commit();
         Assert.Equal(60, rig.Service.Replay.Seconds);
-        vm.Advanced.ReplaySecondsText = "999";
+        vm.Advanced.ReplaySecondsText = "999"; vm.Advanced.Commit();
         Assert.True(vm.Advanced.HasReplayError);
         Assert.Equal(60, rig.Service.Replay.Seconds);
-        vm.Advanced.ReplaySecondsText = "45";
+        vm.Advanced.ReplaySecondsText = "45"; vm.Advanced.Commit();
 
         Rig.Wait(vm.Commands.SaveReplayAsync());
         Assert.StartsWith("Start streaming or recording to save a replay.", vm.Status);
@@ -243,10 +243,10 @@ public class AdvancedTests
 
         vm.OpenSettings.Execute(null);
         Assert.False(w.HandleHotkey(mute, w.GoLiveButton));
-        vm.Advanced.Hotkeys[2].Text = "F9";
+        vm.Advanced.Hotkeys[2].Text = "F9"; vm.Advanced.Commit();
         Assert.True(vm.Advanced.HasHotkeyError);
         Assert.True(vm.GoLive.CanExecute(null));
-        vm.Advanced.Hotkeys[2].Text = "Ctrl+M";
+        vm.Advanced.Hotkeys[2].Text = "Ctrl+M"; vm.Advanced.Commit();
         Assert.False(vm.Advanced.HasHotkeyError);
         vm.IsStudioModeOn = true;
         vm.CloseSettings.Execute(null);
@@ -265,6 +265,37 @@ public class AdvancedTests
         Assert.Equal("Ctrl+M", again.Advanced.Hotkeys[2].Text);
         again.Advanced.ResetHotkeys.Execute(null);
         Assert.Equal("F8", again.Advanced.Hotkeys[2].Text);
+    });
+
+    [Fact]
+    public void TypedEntries_ApplyOnlyWhenFinished() => Run(rig =>
+    {
+        var vm = rig.OpenReady();
+        var w = new MainWindow(vm);
+        try
+        {
+            vm.IsSettingsOpen = vm.IsAdvancedOpen = vm.IsReplayOn = true;
+            Layout(w);
+            var box = MainWindow.Part<TextBox>(w.AdvancedHost, "ReplaySecondsBox")!;
+            foreach (var draft in new[] { "4", "40", "400" }) box.Text = draft;
+            box.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, box, null) { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+            Assert.True(vm.Advanced.HasReplayError);
+            Assert.Equal(30, rig.Service.Replay.Seconds);
+
+            vm.OpenSettings.Execute(null);
+            foreach (var draft in new[] { "C", "Ct", "Ctr", "Ctrl", "Ctrl+", "Ctrl+C" }) vm.Advanced.Hotkeys[0].Text = draft;
+            // Escape closes Settings without moving focus first.
+            vm.CloseOverlay.Execute(null);
+            Assert.True(vm.Advanced.HasHotkeyError);
+            Assert.Equal("F9", ConfigurationService.Load().HotkeyGoLive);
+            Assert.False(vm.TryHotkey(HotkeyKey.C, HotkeyKey.None));
+
+            vm.OpenSettings.Execute(null);
+            vm.Advanced.Hotkeys[0].Text = "F5";
+            vm.CloseOverlay.Execute(null);
+            Assert.Equal("F5", ConfigurationService.Load().HotkeyGoLive);
+        }
+        finally { w.Close(); }
     });
 
     [Fact]

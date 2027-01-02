@@ -29,7 +29,10 @@ public sealed class HotkeyRow : ObservableObject
     internal void Reset(string text) => Set(ref _text, text, nameof(Text));
 }
 
-/// <summary>Replay length and keyboard shortcuts. Only valid values reach the engine and settings.</summary>
+/// <summary>
+/// Replay length and keyboard shortcuts. Typed text is a draft until <see cref="Commit"/>, so a
+/// valid prefix of an entry ("C" of "Ctrl+C") never applies. Only valid values reach the engine and settings.
+/// </summary>
 public sealed class AdvancedViewModel : ObservableObject
 {
     internal const string ReplayRange = "Enter a number from 5 to 300.";
@@ -38,6 +41,8 @@ public sealed class AdvancedViewModel : ObservableObject
     private string _replayText;
     private string _replayError = string.Empty;
     private string _hotkeyError = string.Empty;
+    private bool _replayDirty;
+    private bool _hotkeysDirty;
 
     internal AdvancedViewModel(StreamConfig loaded, Action changed)
     {
@@ -67,6 +72,7 @@ public sealed class AdvancedViewModel : ObservableObject
             string[] values = [d.GoLive, d.Stop, d.Mute, d.LayoutSwitch, d.SaveReplay, d.Take];
             for (var i = 0; i < values.Length; i++) Hotkeys[i].Reset(values[i]);
             HotkeysEdited();
+            Commit();
         });
     }
 
@@ -78,16 +84,35 @@ public sealed class AdvancedViewModel : ObservableObject
     public string ReplaySecondsText
     {
         get => _replayText;
-        set
+        set { if (Set(ref _replayText, value ?? string.Empty)) _replayDirty = true; }
+    }
+
+    /// <summary>Applies finished entries. Call when a field loses focus, on Enter, and before settings are used.</summary>
+    internal void Commit()
+    {
+        if (_replayDirty)
         {
-            if (!Set(ref _replayText, value ?? string.Empty)) return;
-            var ok = int.TryParse(_replayText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
-                     && seconds is >= ReplayBuffer.MinSeconds and <= ReplayBuffer.MaxSeconds;
-            ReplayError = ok ? string.Empty : $"{ReplayRange} Replay stays at {ReplaySeconds} seconds.";
-            if (!ok) return;
-            ReplaySeconds = seconds;
-            _changed();
+            _replayDirty = false;
+            ApplyReplay();
         }
+
+        if (_hotkeysDirty)
+        {
+            _hotkeysDirty = false;
+            ApplyHotkeys();
+        }
+    }
+
+    private void HotkeysEdited() => _hotkeysDirty = true;
+
+    private void ApplyReplay()
+    {
+        var ok = int.TryParse(_replayText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+                 && seconds is >= ReplayBuffer.MinSeconds and <= ReplayBuffer.MaxSeconds;
+        ReplayError = ok ? string.Empty : $"{ReplayRange} Replay stays at {ReplaySeconds} seconds.";
+        if (!ok) return;
+        ReplaySeconds = seconds;
+        _changed();
     }
 
     public string ReplayError
@@ -117,7 +142,7 @@ public sealed class AdvancedViewModel : ObservableObject
         config.HotkeyTake = ActiveHotkeys.Take;
     }
 
-    private void HotkeysEdited()
+    private void ApplyHotkeys()
     {
         var typed = Typed();
         if (!StudioHotkeys.TryValidateSet(typed, out var error))

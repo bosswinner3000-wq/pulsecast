@@ -29,7 +29,7 @@
                    Visibility="{Binding IsStudioModeOn, Converter={StaticResource Show}}" />
 
         <TextBlock Text="Keyboard shortcuts" Style="{DynamicResource SubHeading}" />
-        <TextBlock Text="Shortcuts work while the PulseCast window is active. Type one like F9 or Ctrl+M." Style="{DynamicResource MutedText}" Margin="0,0,0,6" />
+        <TextBlock Text="Shortcuts work while the PulseCast window is active. Type one like F9 or Ctrl+M, then press Enter." Style="{DynamicResource MutedText}" Margin="0,0,0,6" />
         <ItemsControl ItemsSource="{Binding Advanced.Hotkeys}" Focusable="False">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>

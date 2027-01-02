@@ -45,5 +45,6 @@
     <InternalsVisibleTo Include="PulseCast.EnginePerf" />
     <InternalsVisibleTo Include="PulseCast.Studio" />
     <InternalsVisibleTo Include="PulseCast.Studio.Tests" />
+    <InternalsVisibleTo Include="PulseCast.Rtmp.Tests" />
   </ItemGroup>
 </Project>

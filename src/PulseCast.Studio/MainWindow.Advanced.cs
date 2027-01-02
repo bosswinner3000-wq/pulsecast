@@ -57,6 +57,11 @@ public partial class MainWindow
     private void ConnectAdvanced(ShellViewModel viewModel)
     {
         PreviewKeyDown += OnHotkey;
+        AdvancedHost.LostKeyboardFocus += (_, _) => viewModel.Advanced.Commit();
+        AdvancedHost.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) viewModel.Advanced.Commit();
+        };
         viewModel.PropertyChanged += OnOverlayChanged;
         Closed += (_, _) => viewModel.PropertyChanged -= OnOverlayChanged;
         _ = viewModel.Maintenance.CheckForUpdatesAsync();

@@ -85,9 +85,16 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 
 ## WPF remote, replay, studio mode, and app upkeep
 
-`PulseCast.Studio` now has remote pairing, replay, studio mode, and keyboard shortcuts on top of `SessionCommandController`, `RemoteHost`, and `CameraLayoutController`. `BoundedUiDispatcher` in Core gives remote commands the same bounded wait and 503 behavior as the WinForms dispatcher. Remote Hide everything and Stop take the same path as the window's buttons. The Remote page labels are now "Hide everything" and "Show this now". Replay, studio mode, and shortcuts sit under Settings > Advanced and are saved. An invalid shortcut shows an error and leaves the earlier set working. In studio mode, layout choices from the remote and the next-layout shortcut wait under Up next. Up next draws a diagram of the staged layout, because the engine has no second composed picture. Switching is instant, and no Fade choice is offered until timed Fade exists.
+`PulseCast.Studio` now has remote pairing, replay, studio mode, and keyboard shortcuts on top of `SessionCommandController`, `RemoteHost`, and `CameraLayoutController`. `BoundedUiDispatcher` in Core gives remote commands the same bounded wait and 503 behavior as the WinForms dispatcher. Remote Hide everything and Stop take the same path as the window's buttons. The Remote page labels are now "Hide everything" and "Show this now". Replay, studio mode, and shortcuts sit under Settings > Advanced and are saved. Entries apply when the field is finished. An invalid shortcut shows an error and leaves the earlier set working. In studio mode, layout choices from the remote and the next-layout shortcut wait under Up next. Up next draws a diagram of the staged layout, because the engine has no second composed picture. Switching is instant, and no Fade choice is offered until timed Fade exists.
 
-`Program.cs` runs the Velopack hook, quiet updates, and local crash and session reports. Settings > About opens the reports folder. The licenses view shows the `ThirdPartyLicenses` notices from Core. 6.2 update safety (PR #47) is not wired yet. Local run with a stub encoder, loopback remote, and fake update source: **PASS** (50 of 50). Real phone, installed update, real replay encode, and Dell checks: **NOT RUN**.
+`Program.cs` runs the Velopack hook, quiet updates, and local crash and session reports. Settings > About opens the reports folder. The licenses view shows the `ThirdPartyLicenses` notices from Core. 6.2 update safety (PR #47) is not wired yet. Local run with a stub encoder, loopback remote, and fake update source: **PASS** (51 of 51). Real phone, installed update, real replay encode, and Dell checks: **NOT RUN**.
+
+## RTMP streaming tests in CI
+
+The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press Go live in the WPF window and stream through the capture pipes and the bundled FFmpeg to receivers on 127.0.0.1 with dummy keys. The screen and microphone are simulated. They cover decoded video and audio, reconnect after a dropped connection, rejection of an untrusted RTMPS certificate, and two destinations at once. How to run them: `docs/FFMPEG.md`.
+
+- Local run on a Windows Server 2022 VM: 4 of 4 **PASS**. CI results are recorded on the PR.
+- Live stream to a real platform and the 30-minute RTMP soak on the Dell: **NOT RUN**.
 
 ## Background replay encoding
 
