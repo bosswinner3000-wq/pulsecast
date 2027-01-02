@@ -27,6 +27,8 @@ public sealed partial class ShellViewModel
 
     public string AlsoError => _alsoProblem;
     public bool HasAlsoError => _alsoProblem.Length > 0;
+    public bool HasAlsoPassphraseError => HasAlsoError && _alsoProblem.StartsWith("The passphrase ", StringComparison.Ordinal);
+    public bool HasAlsoFieldError => HasAlsoError && !HasAlsoPassphraseError;
 
     public string SettingsLockedNote => IsRecordOnly
         ? "Stop recording to change these settings."
@@ -78,7 +80,7 @@ public sealed partial class ShellViewModel
 
         _alsoProblem = AlsoProblem();
         RaiseAll(nameof(BitrateError), nameof(HasBitrateError), nameof(RecordingError), nameof(HasRecordingError),
-            nameof(AlsoError), nameof(HasAlsoError), nameof(SettingsLockedNote), nameof(SettingsHeldNote));
+            nameof(AlsoError), nameof(HasAlsoError), nameof(HasAlsoPassphraseError), nameof(HasAlsoFieldError), nameof(SettingsLockedNote), nameof(SettingsHeldNote));
         RefreshKeyNotes();
     }
 

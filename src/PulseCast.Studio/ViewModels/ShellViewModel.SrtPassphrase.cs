@@ -16,8 +16,6 @@ public sealed partial class ShellViewModel
     private string? _alsoMaskedUrl;
     private string _maskedShown = string.Empty;
     private string _alsoMaskedShown = string.Empty;
-    private string? _droppedFor;
-    private string? _alsoDroppedFor;
     private RelayCommand? _undoDrop;
     private RelayCommand? _undoAlsoDrop;
     private RelayCommand? _openAlsoPassphrase;
@@ -30,10 +28,8 @@ public sealed partial class ShellViewModel
     public bool CanEnterSrtPassphrase => ShowsSrtPassphrase && OutputSettings.CanHoldSrtPassphrase(ServerUrl);
     public bool CanEnterAlsoSrtPassphrase => ShowsAlsoSrtPassphrase && OutputSettings.CanHoldSrtPassphrase(AlsoServerUrl);
 
-    public bool CanUndoSrtDrop => !NeedsSrtPassphrase && _droppedFor is not null && ShowsSrtPassphrase
-        && OutputSettings.SameSrtServer(_droppedFor, ServerUrl) && !SrtEncryption.HasPassphrase(ServerUrl);
-    public bool CanUndoAlsoSrtDrop => !AlsoNeedsSrtPassphrase && _alsoDroppedFor is not null && ShowsAlsoSrtPassphrase
-        && OutputSettings.SameSrtServer(_alsoDroppedFor, AlsoServerUrl) && !SrtEncryption.HasPassphrase(AlsoServerUrl);
+    public bool CanUndoSrtDrop => !NeedsSrtPassphrase && ShowsSrtPassphrase && _settings.CanRequireSrtEncryptionAgain(false);
+    public bool CanUndoAlsoSrtDrop => !AlsoNeedsSrtPassphrase && ShowsAlsoSrtPassphrase && _settings.CanRequireSrtEncryptionAgain(true);
 
     public RelayCommand UndoSrtDrop => _undoDrop ??= new RelayCommand(() => RestoreSrtEncryption(also: false));
     public RelayCommand UndoAlsoSrtDrop => _undoAlsoDrop ??= new RelayCommand(() => RestoreSrtEncryption(also: true));
@@ -108,7 +104,6 @@ public sealed partial class ShellViewModel
     {
         if (IsRunning || !(also ? CanUndoAlsoSrtDrop : CanUndoSrtDrop)) return;
         _settings.RequireSrtEncryptionAgain(also);
-        if (also) _alsoDroppedFor = null; else _droppedFor = null;
         Edited(also ? nameof(AlsoNeedsSrtPassphrase) : nameof(NeedsSrtPassphrase));
         SaveSettings();
     }

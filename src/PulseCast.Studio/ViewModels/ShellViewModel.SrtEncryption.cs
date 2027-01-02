@@ -21,8 +21,7 @@ public sealed partial class ShellViewModel
     private void DropSrtEncryption(bool also)
     {
         if (IsRunning || !(also ? AlsoNeedsSrtPassphrase : NeedsSrtPassphrase)) return;
-        _settings.StopRequiringSrtEncryption(also);
-        if (also) _alsoDroppedFor = AlsoServerUrl; else _droppedFor = ServerUrl;
+        _settings.DropSrtEncryptionWithUndo(also);
         Edited(also ? nameof(AlsoNeedsSrtPassphrase) : nameof(NeedsSrtPassphrase));
         SaveSettings();
     }

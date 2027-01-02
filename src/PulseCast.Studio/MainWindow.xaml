@@ -338,6 +338,7 @@
 <TextBlock Text="Required for this server." Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}" />
 <PasswordBox x:Name="AlsoPassphraseBox" Margin="0,0,0,8" AutomationProperties.Name="Second passphrase" AutomationProperties.HelpText="Optional unless this server used encryption before. It is never saved."
              IsEnabled="{Binding CanEnterAlsoSrtPassphrase}" PasswordChanged="OnPassphraseChanged" />
+<TextBlock Text="{Binding AlsoError}" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasAlsoPassphraseError, Converter={StaticResource Show}}" />
 </StackPanel>
 <Button x:Name="SendAlsoWithoutEncryptionButton" Content="Stop requiring encryption" Command="{Binding SendAlsoWithoutEncryption}" Click="OnSrtDropClicked" HorizontalAlignment="Left" Margin="0,0,0,8" AutomationProperties.Name="Stop requiring encryption for the second destination" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}" />
 <StackPanel Orientation="Horizontal" Margin="0,0,0,8" Visibility="{Binding CanUndoAlsoSrtDrop, Converter={StaticResource Show}}">
@@ -346,7 +347,7 @@
 </StackPanel>
 <TextBlock Text="{Binding AlsoKeyLabel}" Style="{StaticResource FieldLabel}" />
 <PasswordBox x:Name="AlsoKeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding AlsoKeyLabel}" PasswordChanged="OnKeyChanged" />
-<TextBlock Text="{Binding AlsoError}" TextWrapping="Wrap" Margin="0,2,0,4" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasAlsoError, Converter={StaticResource Show}}" />
+<TextBlock Text="{Binding AlsoError}" TextWrapping="Wrap" Margin="0,2,0,4" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasAlsoFieldError, Converter={StaticResource Show}}" />
 <v:KeyNoteView DataContext="{Binding AlsoKeyNote}" />
 <CheckBox Content="Remember my second key" IsChecked="{Binding RememberAlsoKey}" HorizontalAlignment="Left" />
 </StackPanel>

@@ -97,7 +97,7 @@ public class RecordingLocationTests
 
         service.TransientDisconnectOverride = _ => false;
         Rig.Wait(vm.ToggleSessionAsync());
-        Rig.Until(() => vm.Summary == "Recording file: show.mp4 in " + rig.Dir, () => vm.Summary);
+        Rig.Until(() => vm.Summary == "Recording file: show.mp4 in " + Path.Combine(rig.Dir, "O'Brien"), () => vm.Summary);
     });
 
     [Theory]
@@ -178,6 +178,7 @@ public class RecordingLocationTests
         {
             if (start)
             {
+                vm.StreamKey = vm.AlsoStreamKey = Rig.Key;
                 Rig.Wait(vm.ToggleSessionAsync());
                 Assert.True(vm.IsRunning, vm.Status);
                 Rig.Wait(vm.ToggleSessionAsync());

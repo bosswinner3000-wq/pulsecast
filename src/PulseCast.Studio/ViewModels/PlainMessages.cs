@@ -124,6 +124,8 @@ internal static partial class PlainMessages
                 return "Something went wrong.";
         }
 
+        if (text.StartsWith("SRT passphrase must be between ", StringComparison.Ordinal))
+            return $"The passphrase must be {StreamConfigValidator.MinSrtPassphraseLength} to {StreamConfigValidator.MaxSrtPassphraseLength} characters long.";
         if (text.StartsWith("WHIP http://", StringComparison.Ordinal))
             return "Use a secure WHIP address that starts with https.";
         if (text.StartsWith("WHIP token cannot be sent over", StringComparison.Ordinal))

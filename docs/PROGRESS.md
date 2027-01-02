@@ -52,7 +52,7 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 - While live the hide button reads "Hide and end stream" ("Hide and end recording" when recording) and sits apart from the other buttons. Hiding is still instant and still ends the stream. Once everything has stopped, "Show preview again" on the PC (approved by Colin on Jan 2, 2027) starts a fresh local preview. It starts no stream, restores no earlier frames or replay, and has no remote command. Its note appears on hover and keyboard focus.
 - Closing the window during a session asks first, with "Keep streaming" as the default. Rollback, a crash, and Windows shutdown skip the question. The window's Stop button ignores clicks for 1.5 seconds after a start and stays reachable when the right panel is collapsed. Shortcuts and Remote stop at once.
 - "Restore previous version" asks before rolling back. Removing a source clears the selection and offers Undo until the layout, camera choice, other sources, or hiding changes.
-- SRT destinations have a masked Passphrase box that is never saved. "Stop requiring encryption" offers Undo, and the main panel links to the second destination's passphrase.
+- SRT destinations have a masked Passphrase box that is never saved. "Stop requiring encryption" offers Undo for each remembered server, and the main panel links to the second destination's passphrase.
 
 Automated tests with simulated capture cover these. Real UI and Dell checks: **NOT RUN**.
 

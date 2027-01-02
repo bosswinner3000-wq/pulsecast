@@ -23,13 +23,36 @@ internal sealed partial class OutputSettings
         return kept.Count == 0 ? head.Trim() : head.Trim() + "?" + string.Join('&', kept);
     }
 
-    public static bool SameSrtServer(string a, string b) => SrtEncryption.StillRequired(a, b);
+    // Servers whose requirement the user dropped in this window and can bring back.
+    private readonly HashSet<string> _srtDropped = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _alsoSrtDropped = new(StringComparer.OrdinalIgnoreCase);
+
+    public static bool SameSrtServer(string a, string b) =>
+        SrtEncryption.Remember(b, true) && string.Equals(Server(a), Server(b), StringComparison.OrdinalIgnoreCase);
+
+    public void DropSrtEncryptionWithUndo(bool also)
+    {
+        var url = also ? AlsoServerUrl : ServerUrl;
+        if (!RequiresSrtEncryption(also, url)) return;
+        StopRequiringSrtEncryption(also);
+        (also ? _alsoSrtDropped : _srtDropped).Add(Server(url));
+    }
+
+    public bool CanRequireSrtEncryptionAgain(bool also)
+    {
+        var url = also ? AlsoServerUrl : ServerUrl;
+        var dropped = also ? _alsoSrtDropped : _srtDropped;
+        if (dropped.Count == 0 || !SrtEncryption.Remember(url, true)) return false;
+        if (RequiresSrtEncryption(also, url)) dropped.Remove(Server(url));
+        return dropped.Contains(Server(url)) && !SrtEncryption.HasPassphrase(url);
+    }
 
     public void RequireSrtEncryptionAgain(bool also)
     {
-        LoadSrtEncryption();
-        if (also) _alsoSrtEncrypted = ConfigurationService.SanitizePersistedServerUrl(AlsoServerUrl);
-        else _srtEncrypted = ConfigurationService.SanitizePersistedServerUrl(ServerUrl);
+        if (!CanRequireSrtEncryptionAgain(also)) return;
+        var server = Server(also ? AlsoServerUrl : ServerUrl);
+        (also ? _alsoSrtDropped : _srtDropped).Remove(server);
+        EncryptedServers(also).Add(server);
     }
 
     private static bool IsPassphrase(string pair) =>
