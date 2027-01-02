@@ -41,7 +41,7 @@ public sealed class StudioModeViewModel : ObservableObject
         set { if (value is not null && value != Staged) Stage(value); }
     }
 
-    public bool CanChoose => !_hidden();
+
     public bool HasNext => !_hidden() && Staged is not null;
     public bool ShowsScreen => HasNext && Staged!.Kind != NamedLayoutKind.Camera;
     public bool ShowsCamera => HasNext && Staged!.Kind != NamedLayoutKind.Screen;
@@ -49,21 +49,16 @@ public sealed class StudioModeViewModel : ObservableObject
     public string DiagramName => Staged is { } next ? $"Diagram of the {next.DisplayName} layout" : "Nothing is up next";
     public string Message => _hidden() ? "Everything is hidden" : Staged is null ? "Choose the next layout" : string.Empty;
 
+    // A layout name can wait while everything is hidden. It cannot be shown until the next start.
     internal void Stage(NamedLayoutCatalog.Entry entry)
     {
-        if (_hidden())
-        {
-            Refresh();
-            return;
-        }
-
         _layouts.ChooseLayout(entry, studioModeOn: true);
         Refresh();
     }
 
     internal void Refresh()
     {
-        foreach (var name in new[] { nameof(Next), nameof(CanChoose), nameof(HasNext), nameof(ShowsScreen), nameof(ShowsCamera), nameof(CameraFills), nameof(DiagramName), nameof(Message) })
+        foreach (var name in new[] { nameof(Next), nameof(HasNext), nameof(ShowsScreen), nameof(ShowsCamera), nameof(CameraFills), nameof(DiagramName), nameof(Message) })
         {
             Raise(name);
         }

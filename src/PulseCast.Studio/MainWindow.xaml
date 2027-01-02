@@ -259,7 +259,7 @@
             <DockPanel Grid.Row="3" Margin="0,8,0,0" MinHeight="28">
                 <Button x:Name="LowerQualityButton" DockPanel.Dock="Right" Content="Lower video quality" Command="{Binding LowerQuality}" Margin="8,0,4,0"
                         Visibility="{Binding IsStepDownVisible, Converter={StaticResource Show}}" />
-                <ContentControl DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource UpdateStatusView}" />
+                <ContentControl x:Name="UpdateHost" DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource UpdateStatusView}" />
                 <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="58" TextTrimming="CharacterEllipsis"
                            Text="{Binding Status}" ToolTip="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
             </DockPanel>

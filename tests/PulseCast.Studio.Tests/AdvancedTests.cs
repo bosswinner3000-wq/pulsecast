@@ -222,6 +222,14 @@ public class AdvancedTests
         vm.IsStudioModeOn = false;
         Send(vm, """{"action":"apply-layout","layout":"Screen"}""");
         Assert.Equal(NamedLayoutKind.Screen, rig.Service.Layouts.Current);
+
+        vm.IsStudioModeOn = true;
+        vm.HideEverything.Execute(null);
+        Send(vm, """{"action":"apply-layout","layout":"Camera"}""");
+        Send(vm, """{"action":"take"}""");
+        Assert.Equal(NamedLayoutKind.Camera, vm.UpNext.Staged!.Kind);
+        Assert.Equal(NamedLayoutKind.Screen, rig.Service.Layouts.Current);
+        Assert.True(vm.IsHidden);
     });
 
     [Fact]
@@ -336,6 +344,83 @@ public class AdvancedTests
         Rig.Wait(vm.ShutdownAsync());
         Assert.Equal(!live, vm.Maintenance.Finish());
         Assert.Equal(!live, source.Applied);
+    });
+
+    private sealed class FakeRollback : IUpdateRollbackSource
+    {
+        public bool RolledBack, Discarded;
+        public string? ReconcileRollback() => "0.6.0";
+        public void RollbackAfterExit() => RolledBack = true;
+        public void DiscardRollback() => Discarded = true;
+        public void ValidateRollback() { }
+        public bool RestorePending => false;
+    }
+
+    private static QuietUpdater Launch(Rig rig, FakeRollback rollback, bool safe = false)
+    {
+        var updater = new QuietUpdater(new FakeUpdates(), rig.Dir, () => false, rollback);
+        Assert.False(MaintenanceViewModel.BeginLaunch(updater, rig.Dir, false, safe));
+        rig.Advanced = new AdvancedHost { Updater = updater };
+        return updater;
+    }
+
+    [Fact]
+    public void Rollback_ClosesAndInstallsThePreviousVersion() => Run(rig =>
+    {
+        var rollback = new FakeRollback();
+        Launch(rig, rollback);
+        var vm = rig.Open();
+        var w = new MainWindow(vm);
+        Layout(w);
+        var button = MainWindow.Part<Button>(w.UpdateHost, "RollBackButton")!;
+        Assert.Equal(Visibility.Visible, button.Visibility);
+        AssertInside(w, w.UpdateHost, w.Root);
+        Check(w, w.UpdateHost, 1);
+        Assert.Contains("0.6.0", vm.Maintenance.UpdateStatus);
+        vm.Maintenance.RollBack.Execute(null);
+        Rig.Wait(vm.ShutdownAsync());
+        Assert.True(vm.Maintenance.Finish());
+        Assert.True(rollback.RolledBack);
+    });
+
+    [Fact]
+    public void CleanSession_DropsRollbackAndListsChecks() => Run(rig =>
+    {
+        var rollback = new FakeRollback();
+        Launch(rig, rollback);
+        var vm = rig.OpenReady();
+        Rig.Wait(vm.Maintenance.CheckForUpdatesAsync());
+        Rig.Wait(vm.ToggleSessionAsync());
+        Assert.False(vm.Maintenance.CanRollBack);
+        Rig.Wait(vm.ToggleSessionAsync());
+        Rig.Pump();
+        Assert.True(rollback.Discarded);
+        Assert.Equal(QuietUpdater.CheckedStatus, vm.Maintenance.UpdateStatus);
+        Assert.True(vm.Maintenance.HasPassedChecks);
+    });
+
+    [Fact]
+    public void SafeMode_TurnsExtrasOffAndKeepsSettings() => Run(rig =>
+    {
+        ConfigurationService.Save(new StreamPreferences { ReplayBufferEnabled = true, StudioModeEnabled = true });
+        var saved = File.ReadAllText(ConfigurationService.ConfigFilePath);
+        try
+        {
+            Launch(rig, new FakeRollback(), safe: true);
+            var vm = rig.Open();
+            Assert.False(vm.IsReplayOn || vm.IsStudioModeOn);
+            Assert.StartsWith(SafeMode.Status, vm.Maintenance.UpdateStatus);
+            vm.OpenSettings.Execute(null);
+            vm.IsReplayOn = true;
+            vm.CloseSettings.Execute(null);
+            Assert.Contains(SafeMode.ReadOnlyNotice, vm.Status);
+            Assert.Equal(saved, File.ReadAllText(ConfigurationService.ConfigFilePath));
+        }
+        finally
+        {
+            SafeMode.MarkStarted();
+            SafeMode.IsActive = false;
+        }
     });
 
     [Fact]

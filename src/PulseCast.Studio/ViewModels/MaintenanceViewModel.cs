@@ -3,7 +3,7 @@ using PulseCast.Studio.Mvvm;
 
 namespace PulseCast.Studio.ViewModels;
 
-/// <summary>Quiet updates and local reports for one window.</summary>
+/// <summary>Quiet updates, rollback, Safe Mode, and local reports for one window.</summary>
 public sealed class MaintenanceViewModel : ObservableObject
 {
     private readonly QuietUpdater? _updater;
@@ -23,16 +23,58 @@ public sealed class MaintenanceViewModel : ObservableObject
             _reportsMessage = openReports() ? string.Empty : "Could not open the reports folder.";
             Raise(nameof(ReportsMessage));
         });
+        RollBack = new RelayCommand(() =>
+        {
+            if (_updater?.RequestRollback(_busy()) == true) CloseRequested?.Invoke();
+            Refresh();
+        }, () => CanRollBack);
     }
 
     public RelayCommand OpenReports { get; }
+    public RelayCommand RollBack { get; }
+    internal event Action? CloseRequested;
+
     public string ReportsMessage => _reportsMessage;
     public string UpdateStatus => _updater?.StatusFor(_busy()) ?? string.Empty;
     public bool HasUpdateStatus => UpdateStatus.Length > 0;
+    public bool CanRollBack => _updater?.CanRollback(_busy()) ?? false;
+    public string PassedChecks => UpdateStatus == QuietUpdater.CheckedStatus
+        ? string.Join("\n", _updater!.PassedChecks.Select(c => "✓ " + c))
+        : string.Empty;
+    public bool HasPassedChecks => PassedChecks.Length > 0;
     public string UpdateNote => _updater is null
         ? "Automatic updates work in copies installed with the PulseCast installer."
         : HasUpdateStatus ? UpdateStatus
         : "PulseCast downloads updates in the background and installs them only when you are not streaming or recording.";
+
+    /// <summary>Runs before settings are read. Returns true when the app must exit so an update can apply.</summary>
+    internal static bool BeginLaunch(QuietUpdater updater, string stateDirectory, bool otherInstance, bool safeModeRequested)
+    {
+        updater.BeginLaunch();
+        if (!otherInstance && SafeMode.Begin(stateDirectory, updater.RestoreFailed || safeModeRequested))
+        {
+            updater.PauseUpdates();
+        }
+        else if (updater.RestoreFailed)
+        {
+            SafeMode.IsActive = true;
+            updater.PauseUpdates();
+        }
+
+        if (!updater.TryApplyAtStartup()) return false;
+        SafeMode.MarkStarted();
+        return true;
+    }
+
+    internal void Watch(StreamSessionController session)
+    {
+        if (_updater is null) return;
+        session.CleanSessionCompleted += () =>
+        {
+            _updater.NoteCleanSession();
+            Refresh();
+        };
+    }
 
     internal async Task CheckForUpdatesAsync()
     {
@@ -44,9 +86,12 @@ public sealed class MaintenanceViewModel : ObservableObject
     internal void Refresh()
     {
         if (_updater is null) return;
-        Raise(nameof(UpdateStatus));
-        Raise(nameof(HasUpdateStatus));
-        Raise(nameof(UpdateNote));
+        foreach (var name in new[] { nameof(UpdateStatus), nameof(HasUpdateStatus), nameof(UpdateNote), nameof(CanRollBack), nameof(PassedChecks), nameof(HasPassedChecks) })
+        {
+            Raise(name);
+        }
+
+        RollBack.RaiseCanExecuteChanged();
     }
 
     /// <summary>Call before the session stops, so closing while live defers the update.</summary>

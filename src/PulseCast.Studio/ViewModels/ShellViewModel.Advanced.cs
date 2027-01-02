@@ -62,7 +62,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
             StopHandler = StopAsync,
             NextLayoutHandler = NextLayout,
             LayoutHandler = StageFromRemote,
-            UpNextName = () => _isStudioModeOn && UpNext.HasNext ? UpNext.Staged!.DisplayName : null,
+            UpNextName = () => _isStudioModeOn ? UpNext.Staged?.DisplayName : null,
             // Live frames also fill the studio slot; only a staged layout changes what viewers see.
             CanTake = () => UpNext.HasNext
         };
@@ -77,6 +77,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
             new RemoteHost(_commands.Surface, () => new BoundedUiDispatcher(_host.Post), host.RemoteBindAddress, host.RemotePort),
             ShowCommandNotice, host.Copy);
         Maintenance = new MaintenanceViewModel(host.Updater, () => _session.BlocksUpdate || _commands.ReplaySaveInFlight, _host.Post, host.OpenReports);
+        Maintenance.Watch(_session);
         Licenses = new LicensesViewModel(host.LoadLicenses, host.OpenLink);
 
         SaveReplay = RelayCommand.Async(_commands.SaveReplayAsync, () => _isReplayOn && !_commands.ReplaySaveInFlight);
@@ -138,7 +139,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
     {
         if (!_isStudioModeOn) return false;
         ChooseLayout(kind);
-        if (!_hidden) ShowCommandNotice($"Up next: {NamedLayoutCatalog.Get(kind).DisplayName}.");
+        ShowCommandNotice($"Up next: {NamedLayoutCatalog.Get(kind).DisplayName}.");
         return true;
     }
 

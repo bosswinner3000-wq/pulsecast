@@ -64,6 +64,7 @@ public partial class MainWindow
         };
         viewModel.PropertyChanged += OnOverlayChanged;
         Closed += (_, _) => viewModel.PropertyChanged -= OnOverlayChanged;
+        viewModel.Maintenance.CloseRequested += Close;
         _ = viewModel.Maintenance.CheckForUpdatesAsync();
     }
 

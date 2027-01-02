@@ -489,7 +489,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
     private void SaveSettings()
     {
         Advanced.Commit();
-        var problem = IsRunning
+        var problem = SafeMode.IsActive ? SafeMode.ReadOnlyNotice
+            : IsRunning
             ? PreferencesSession.TrySaveAdvancedVisible(IsAdvancedOpen)
             : StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } invalid
                 ? $"Settings were not saved. {invalid}"

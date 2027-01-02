@@ -6,8 +6,13 @@
     <BooleanToVisibilityConverter x:Key="Show" />
 
     <DataTemplate x:Key="UpdateStatusView">
-        <TextBlock Text="{Binding Maintenance.UpdateStatus}" Style="{DynamicResource MutedText}" VerticalAlignment="Center" Margin="12,0,4,0"
-                   Visibility="{Binding Maintenance.HasUpdateStatus, Converter={StaticResource Show}}" AutomationProperties.LiveSetting="Polite" />
+        <DockPanel MaxWidth="400" Margin="12,0,4,0" Visibility="{Binding Maintenance.HasUpdateStatus, Converter={StaticResource Show}}">
+            <Button x:Name="RollBackButton" DockPanel.Dock="Right" Content="Go back" Command="{Binding Maintenance.RollBack}" Margin="8,0,0,0"
+                    AutomationProperties.Name="Go back to the previous version" AutomationProperties.HelpText="{Binding Maintenance.UpdateStatus}"
+                    Visibility="{Binding Maintenance.CanRollBack, Converter={StaticResource Show}}" />
+            <TextBlock Text="{Binding Maintenance.UpdateStatus}" Style="{DynamicResource MutedText}" VerticalAlignment="Center" MaxHeight="58"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Maintenance.UpdateStatus}" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
     </DataTemplate>
 
     <DataTemplate x:Key="AdvancedSettingsView">
@@ -52,6 +57,8 @@
     <DataTemplate x:Key="AboutToolsView">
         <StackPanel Margin="0,10,0,0">
         <TextBlock Text="{Binding Maintenance.UpdateNote}" Style="{DynamicResource MutedText}" Margin="0,0,0,6" />
+        <TextBlock Text="{Binding Maintenance.PassedChecks}" Style="{DynamicResource MutedText}" Margin="0,0,0,6"
+                   Visibility="{Binding Maintenance.HasPassedChecks, Converter={StaticResource Show}}" />
         <TextBlock Text="Crash and performance reports stay on this PC. They leave out stream keys and destinations." Style="{DynamicResource MutedText}" Margin="0,0,0,6" />
         <WrapPanel>
             <Button x:Name="ReportsButton" Content="Open reports folder" Command="{Binding Maintenance.OpenReports}" Margin="4"
@@ -66,7 +73,7 @@
     <DataTemplate x:Key="UpNextView">
         <DockPanel>
         <ComboBox x:Name="NextLayoutBox" DockPanel.Dock="Bottom" Margin="4,8,4,4" ItemsSource="{Binding Layouts}" SelectedItem="{Binding Next}"
-                  IsEnabled="{Binding CanChoose}" AutomationProperties.Name="Layout up next" ToolTip="Layout up next" />
+                  AutomationProperties.Name="Layout up next" ToolTip="Layout up next" />
         <c:AspectBox>
             <c:Region Padding="8" AutomationProperties.Name="{Binding DiagramName}">
                 <Grid>

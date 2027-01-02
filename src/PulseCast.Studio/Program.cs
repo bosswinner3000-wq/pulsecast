@@ -7,12 +7,19 @@ namespace PulseCast.Studio;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static int Main(string[] args)
     {
+        // An older version runs this copy from a side folder to check it before updating.
+        if (StagedUpdateCheck.IsRequested(args)) return StagedUpdateCheck.RunSelfCheck(args);
+
         // Handles installer hooks and exits during install/uninstall, so it must run first.
         Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
         var updater = VelopackUpdateSource.CreateForInstalledApp();
-        if (updater?.TryApplyAtStartup() == true) return;
+        if (updater is not null && ViewModels.MaintenanceViewModel.BeginLaunch(updater, QuietUpdater.DefaultStateDirectory,
+                VelopackUpdateSource.OtherInstanceRunning(), System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift)))
+        {
+            return 0;
+        }
 
         var reports = new LocalReports(LocalReports.DefaultFolder);
         reports.InstallProcessHandlers();
@@ -28,10 +35,27 @@ internal static class Program
             HandleCrash(app, reports, e.Exception);
         };
         app.SessionEnding += (_, _) => (app.MainWindow as MainWindow)?.ViewModel.Maintenance.SkipUpdate();
+        // A crash shortly after the window opens still counts as a failed start.
+        var started = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        started.Tick += (_, _) =>
+        {
+            started.Stop();
+            if (!crashed && app.Window is not null) SafeMode.MarkStarted();
+        };
+        started.Start();
         app.Run();
 
+        if (!crashed) SafeMode.MarkStarted();
         recorder.Flush(TimeSpan.FromSeconds(2));
-        if (!crashed) app.Window?.ViewModel.Maintenance.Finish();
+        if (crashed) return 1;
+        app.Window?.ViewModel.Maintenance.Finish();
+        if (updater?.RollbackNotScheduled == true)
+        {
+            MessageBox.Show("PulseCast couldn't go back to the previous version. Your settings were not changed. Open PulseCast to try again.",
+                "PulseCast", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+
+        return 0;
     }
 
     private static void HandleCrash(App app, LocalReports reports, Exception error)
