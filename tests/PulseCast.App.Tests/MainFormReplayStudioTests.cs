@@ -7,6 +7,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 5.3 UI: replay, virtual cam, optional studio, Advanced hotkeys.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormReplayStudioTests
 {
     [Fact]

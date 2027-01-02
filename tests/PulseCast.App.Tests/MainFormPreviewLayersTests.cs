@@ -7,6 +7,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 2.2 UI: short layer list + light inspector; no Studio Mode.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormPreviewLayersTests
 {
     [Fact]

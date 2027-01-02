@@ -10,6 +10,7 @@ namespace PulseCast.App.Tests;
 /// Headless STA checks that M2.2 layers sit beside merged 1.5/1.6/2.1 chrome
 /// without needing a live desktop session or first-run dialog.
 /// </summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormLayerSessionIntegrationTests
 {
     [Fact]

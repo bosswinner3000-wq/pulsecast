@@ -5,6 +5,7 @@ using Xunit;
 
 namespace PulseCast.App.Tests;
 
+[Collection("PulseCastConfigFile")]
 public class MainFormDualOutputTests
 {
     [Fact]

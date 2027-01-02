@@ -9,6 +9,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 3.2 review: chosen camera mode survives layout apply and device-list refresh.</summary>
+[Collection("PulseCastConfigFile")]
 public class CameraModePersistenceTests
 {
     [Fact]

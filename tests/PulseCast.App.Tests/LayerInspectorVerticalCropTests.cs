@@ -8,6 +8,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 2.3: inspector crop edits VerticalCanvas while Vertical is on.</summary>
+[Collection("PulseCastConfigFile")]
 public class LayerInspectorVerticalCropTests
 {
     [Fact]

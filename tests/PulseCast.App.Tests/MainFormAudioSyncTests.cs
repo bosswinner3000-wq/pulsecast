@@ -5,6 +5,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 4.2 UI: sync status + Advanced manual offset on the mixer strip.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormAudioSyncTests
 {
     [Fact]

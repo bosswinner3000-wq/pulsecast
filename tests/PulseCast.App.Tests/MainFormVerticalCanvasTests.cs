@@ -7,6 +7,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 2.3 UI: Vertical toggle beside the large preview; no Studio Mode.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormVerticalCanvasTests
 {
     [Fact]
