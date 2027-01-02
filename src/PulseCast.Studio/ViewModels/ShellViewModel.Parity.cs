@@ -38,9 +38,22 @@ public sealed partial class ShellViewModel
         IsVerticalPreview = HasAlso;
     }
 
+    private EncoderSelectionResult? _notedEncoder;
+
+    /// <summary>A graphics encoder can fail after Go live returns, so report that fallback too.</summary>
+    private void NoteLateFallback()
+    {
+        if (_service.LastEncoderSelection is { FellBack: true } chosen && !ReferenceEquals(chosen, _notedEncoder)
+            && !_session.StartRequested)
+        {
+            NoteEncoder();
+        }
+    }
+
     private void NoteEncoder()
     {
         var note = _service.LastEncoderSelectionExplanation ?? string.Empty;
+        _notedEncoder = _service.LastEncoderSelection;
         // Auto choosing the Windows encoder is normal. Losing a chosen or probed one is worth saying.
         var chosen = _service.LastEncoderSelection;
         var fellBack = chosen is { FellBack: true } && !note.StartsWith("Auto:", StringComparison.Ordinal);

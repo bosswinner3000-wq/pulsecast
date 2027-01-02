@@ -120,6 +120,75 @@ public class RtmpStreamingTests
         rig.AssertMedia(b, rig.Service.Vertical.Width, rig.Service.Vertical.Height);
     });
 
+    [BundledFfmpegFact]
+    public void ReceiverDown_KeepsRetrying_AndRecoversWhenItReturns() => Run(rig =>
+    {
+        var server = rig.Server();
+        rig.Service.RepublishBackoff = TimeSpan.FromMilliseconds(50);
+        // The first retry finds nothing listening, as it would while the receiver is down.
+        var closed = new LocalRtmpServer();
+        closed.Dispose();
+        rig.BeforeLaunch = args =>
+        {
+            if (rig.Launches.Count == 1) args[^1] = args[^1].Replace(server.Url, closed.Url);
+        };
+        rig.GoLive(server);
+        rig.Receiving(server).Drop();
+
+        var again = rig.Receiving(server, index: 1);
+        Assert.Equal(3, rig.Launches.Count);
+        Assert.True(again.PublishName == Key, "The receiver got a different stream key.");
+        rig.Until(() => rig.Vm.Badge == "LIVE", "live again");
+    });
+
+    [BundledFfmpegFact]
+    public void SecondDestination_Reconnects_WhileTheFirstContinues() => Run(rig =>
+    {
+        var first = rig.Server();
+        var second = rig.Server();
+        rig.Service.RepublishBackoff = TimeSpan.FromMilliseconds(200);
+        rig.Vm.AlsoSendTo = OutputDestination.CustomRtmp;
+        rig.Vm.AlsoServerUrl = second.Url;
+        rig.Window.AlsoKeyBox.Password = AlsoKey;
+        rig.GoLive(first);
+
+        var a = rig.Receiving(first);
+        rig.Receiving(second).Drop();
+        rig.Until(() => second.Connections.Count > 1 || rig.Service.Lanes.Also?.Status == StreamStatus.Failed,
+            "second destination reconnecting");
+        var again = rig.Receiving(second, index: 1);
+        Assert.True(again.PublishName == AlsoKey, "The second receiver got a different stream key.");
+
+        var seen = a.VideoCount;
+        rig.Until(() => a.VideoCount > seen + 5, "first stream advancing");
+        Assert.False(a.Closed);
+        Assert.Single(first.Connections);
+    });
+
+    [BundledFfmpegFact]
+    public void GpuEncoderFailingAfterPipesOpen_FallsBackToWindows() => Run(rig =>
+    {
+        var server = rig.Server();
+        rig.Service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_nvenc", "h264_mf"]));
+        rig.Vm.Encoder = EncoderLabels.Auto;
+        // A graphics card index that does not exist, so this fails even on a machine with one.
+        rig.BeforeLaunch = args =>
+        {
+            var at = args.IndexOf("h264_nvenc");
+            if (at < 0) return;
+            args.Insert(at + 1, "-gpu");
+            args.Insert(at + 2, "99");
+        };
+        rig.GoLive(server);
+
+        // FFmpeg connects to the receiver before it opens the encoder.
+        var c = rig.Receiving(server, index: 1);
+        Assert.Equal(["h264_nvenc", "h264_mf"], rig.Launches.ToArray());
+        Assert.True(rig.Service.LastEncoderSelection!.FellBack);
+        rig.Until(() => rig.Vm.Badge == "LIVE" && rig.Vm.EncoderNote.Contains("graphics encoder"), "fallback note");
+        rig.AssertMedia(c, Width, Height);
+    });
+
     private static X509Certificate2 SelfSigned()
     {
         using var rsa = RSA.Create(2048);
@@ -182,6 +251,8 @@ public class RtmpStreamingTests
             {
                 if (!string.Equals(info.FileName, _ffmpeg, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("The app launched an FFmpeg outside the bundle.");
+                BeforeLaunch?.Invoke(info.ArgumentList);
+                Launches.Enqueue(info.ArgumentList[info.ArgumentList.IndexOf("-c:v") + 1]);
                 return new Process { StartInfo = info, EnableRaisingEvents = true };
             });
             Service.StatusChanged += Statuses.Enqueue;
@@ -207,6 +278,8 @@ public class RtmpStreamingTests
         public ShellViewModel Vm { get; }
         public MainWindow Window { get; }
         public ConcurrentQueue<StreamStatus> Statuses { get; } = new();
+        public ConcurrentQueue<string> Launches { get; } = new();
+        public Action<System.Collections.ObjectModel.Collection<string>>? BeforeLaunch { get; set; }
 
         public LocalRtmpServer Server(X509Certificate2? certificate = null)
         {

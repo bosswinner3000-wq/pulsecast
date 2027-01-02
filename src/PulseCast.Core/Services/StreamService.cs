@@ -125,6 +125,7 @@ public sealed partial class StreamService : IAsyncDisposable
         _progressParser.ProgressUpdated += snapshot =>
         {
             LastProgress = snapshot;
+            if (snapshot.Frame > 0) _primaryDelivered = true;
             ReportRecorder?.Observe(snapshot);
             ProgressChanged?.Invoke(snapshot);
             var update = _healthMonitor.Observe(snapshot);
@@ -149,14 +150,14 @@ public sealed partial class StreamService : IAsyncDisposable
 
     /// <summary>
     /// When true (default), attempt automatic republish after a transient RTMP disconnect
-    /// (Winsock abort/reset/refused). Stop still cancels immediately.
+    /// (Winsock abort/reset/refused, or no answer while recovering). Stop still cancels immediately.
     /// </summary>
     public bool AutoRepublishOnRtmpDisconnect { get; set; } = true;
 
-    /// <summary>Max automatic republish attempts per Start session (1.5 reconnect).</summary>
-    public int MaxRtmpRepublishAttempts { get; set; } = 3;
+    /// <summary>Max automatic republish attempts for one outage.</summary>
+    public int MaxRtmpRepublishAttempts { get; set; } = RepublishRetry.DefaultMaxAttempts;
 
-    /// <summary>Delay before each republish attempt after the first disconnect.</summary>
+    /// <summary>Delay before the first republish attempt. Later attempts wait up to five times as long.</summary>
     public TimeSpan RepublishBackoff { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Explainable Auto/manual encoder selection from the last Start (1.4 policy on 1.5 path).</summary>
@@ -886,7 +887,9 @@ public sealed partial class StreamService : IAsyncDisposable
     {
         try
         {
+            var observed = Stopwatch.GetTimestamp();
             var code = await exited.ConfigureAwait(false);
+            var uptime = Stopwatch.GetElapsedTime(observed);
             if (Volatile.Read(ref _generation) != generation)
             {
                 return;
@@ -933,6 +936,21 @@ public sealed partial class StreamService : IAsyncDisposable
                     return;
                 }
 
+                if (ShouldFallBackAfterExit(_activeConfig, _primaryLaunchedEncoder, code, LastStderrRedacted))
+                {
+                    var fallbackConfig = _activeConfig!;
+                    var fallbackFfmpeg = _resolvedFfmpegPath!;
+                    FallBackAfterExit(fallbackConfig, _primaryLaunchedEncoder!, code);
+                    LastFailure = null;
+                    Lanes.Primary.SetStatus(StreamStatus.Reconnecting);
+                    PublishAggregateStatus();
+                    // Yields first, so the relaunch runs after this observer releases _gate.
+                    _ = Task.Run(() => RelaunchWithFallbackAsync(
+                        false, fallbackConfig, fallbackFfmpeg, generation, streamKey, code));
+                    return;
+                }
+
+                _rtmpRetryCount = RetriesUsed(_rtmpRetryCount, _primaryDelivered, uptime);
                 if (ShouldAttemptRtmpRepublish(code))
                 {
                     // Reconnecting under the gate, then release so Stop can cancel
@@ -1031,7 +1049,8 @@ public sealed partial class StreamService : IAsyncDisposable
         StreamConfig config,
         string resolvedFfmpeg,
         int generation,
-        string streamKey)
+        string streamKey,
+        bool immediate = false)
     {
         (Process process, Task<int> exited)? relaunch = null;
         try
@@ -1055,10 +1074,12 @@ public sealed partial class StreamService : IAsyncDisposable
             LastProgress = null;
             LastStderrRedacted = string.Empty;
 
-            if (RepublishBackoff > TimeSpan.Zero)
+            if (!immediate)
             {
-                await Task.Delay(RepublishBackoff, sessionToken).ConfigureAwait(false);
+                await WaitBeforeRepublishAsync(_rtmpRetryCount, sessionToken).ConfigureAwait(false);
             }
+
+            ThrowIfPrivacyEnding();
 
             if (config.InputKind == CaptureInputKind.WindowsCapture)
             {
@@ -1166,8 +1187,7 @@ public sealed partial class StreamService : IAsyncDisposable
     private bool ShouldAttemptRtmpRepublish(int exitCode)
         => AutoRepublishOnRtmpDisconnect
            && _rtmpRetryCount < Math.Max(0, MaxRtmpRepublishAttempts)
-           && (TransientDisconnectOverride?.Invoke(exitCode)
-               ?? FfmpegExitMessage.IsTransientRtmpDisconnect(exitCode))
+           && IsRetryableExit(exitCode, _rtmpRetryCount, _primaryDelivered)
            && _activeConfig is not null
            && _resolvedFfmpegPath is not null
            && (_activeConfig.InputKind != CaptureInputKind.WindowsCapture || _captureSession is not null);
@@ -1262,34 +1282,13 @@ public sealed partial class StreamService : IAsyncDisposable
         catch (Exception ex) when (ShouldRetryLaunchWithWindows(config, ex))
         {
             ThrowIfPrivacyEnding();
-            var softOk = LastEncoderSelection?.Capabilities
-                .FirstOrDefault(c => string.Equals(c.Label, EncoderLabels.Windows, StringComparison.OrdinalIgnoreCase))
-                ?.Available
-                ?? true; // pre-resolved path: assume soft encode is the documented target
-
-            if (!softOk)
+            if (!FallbackEncoderAvailable)
             {
                 throw;
             }
 
             var prior = config.ResolvedFfmpegEncoder ?? config.Encoder;
-            config.ResolvedFfmpegEncoder = EncoderLabels.FallbackFfmpegId;
-            config.Encoder = EncoderLabels.Windows;
-            if (_activeConfig is not null)
-            {
-                _activeConfig.ResolvedFfmpegEncoder = EncoderLabels.FallbackFfmpegId;
-                _activeConfig.Encoder = EncoderLabels.Windows;
-            }
-
-            LastEncoderSelectionExplanation =
-                $"Hardware encode failed at launch ({prior}): {ex.Message}. Falling back to Windows (h264_mf).";
-            LastEncoderSelection = new EncoderSelectionResult(
-                prior,
-                EncoderLabels.Windows,
-                EncoderLabels.FallbackFfmpegId,
-                FellBack: true,
-                Explanation: LastEncoderSelectionExplanation,
-                LastEncoderSelection?.Capabilities ?? Array.Empty<EncoderCapability>());
+            UseFallbackEncoder(config, prior, $"Hardware encode failed at launch ({prior}): {ex.Message}.");
 
             if (config.InputKind == CaptureInputKind.WindowsCapture && _captureSession is not null)
             {
@@ -1336,6 +1335,8 @@ public sealed partial class StreamService : IAsyncDisposable
             }
 
             var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
+            _primaryDelivered = false;
+            _primaryLaunchedEncoder = config.ResolvedFfmpegEncoder;
             _primaryLaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
             if (LastEncoderSelection is { } enc)
             {
@@ -1587,20 +1588,22 @@ public sealed partial class StreamService : IAsyncDisposable
         SetStatus(Lanes.AggregateStatus);
     }
 
+    // A lane waiting to reconnect has no process but still needs the session.
     private bool IsAlsoLaneActive()
-        => _alsoProcess is not null
-           && Lanes.Also is not null
-           && Lanes.Also.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
+        => Lanes.Also?.Status == StreamStatus.Reconnecting
+           || (_alsoProcess is not null
+               && Lanes.Also is not null
+               && Lanes.Also.Status is StreamStatus.Starting or StreamStatus.Running);
 
     private bool IsPrimaryLaneActive()
-        => _process is not null
-           && Lanes.Primary.Status is StreamStatus.Starting or StreamStatus.Running or StreamStatus.Reconnecting;
+        => Lanes.Primary.Status == StreamStatus.Reconnecting
+           || (_process is not null
+               && Lanes.Primary.Status is StreamStatus.Starting or StreamStatus.Running);
 
     private bool ShouldAttemptAlsoRtmpRepublish(int exitCode)
         => AutoRepublishOnRtmpDisconnect
            && _alsoRtmpRetryCount < Math.Max(0, MaxRtmpRepublishAttempts)
-           && (TransientDisconnectOverride?.Invoke(exitCode)
-               ?? FfmpegExitMessage.IsTransientRtmpDisconnect(exitCode))
+           && IsRetryableExit(exitCode, _alsoRtmpRetryCount, _alsoDelivered)
            && _alsoConfig is not null
            // A relaunch would overwrite the vertical recording.
            && !VerticalRecording.IsRecordingLane(_alsoConfig)
@@ -1688,6 +1691,8 @@ public sealed partial class StreamService : IAsyncDisposable
         {
             sessionToken.ThrowIfCancellationRequested();
             var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
+            _alsoDelivered = false;
+            _alsoLaunchedEncoder = config.ResolvedFfmpegEncoder;
             _alsoLaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
             PublishLaunchArgumentsRedacted();
 
@@ -1749,6 +1754,8 @@ public sealed partial class StreamService : IAsyncDisposable
     private void DrainAlsoStdout(Process process)
     {
         var buffer = new char[1024];
+        var parser = new FfmpegProgressParser();
+        var remainder = string.Empty;
         try
         {
             var reader = process.StandardOutput;
@@ -1758,6 +1765,12 @@ public sealed partial class StreamService : IAsyncDisposable
                 if (read <= 0)
                 {
                     break;
+                }
+
+                if (!_alsoDelivered
+                    && parser.IngestChunk(ref remainder, new string(buffer, 0, read)).Any(s => s.Frame > 0))
+                {
+                    _alsoDelivered = true;
                 }
             }
         }
@@ -1806,7 +1819,9 @@ public sealed partial class StreamService : IAsyncDisposable
     {
         try
         {
+            var observed = Stopwatch.GetTimestamp();
             var code = await exited.ConfigureAwait(false);
+            var uptime = Stopwatch.GetElapsedTime(observed);
             if (Volatile.Read(ref _generation) != generation)
             {
                 return;
@@ -1835,6 +1850,27 @@ public sealed partial class StreamService : IAsyncDisposable
                 _alsoProcess = null;
                 try { process.Dispose(); } catch { /* ignore */ }
                 primaryStillActive = IsPrimaryLaneActive();
+                if (code != 0 && !_verticalStartFailed && !_verticalStalled
+                    && ShouldFallBackAfterExit(_alsoConfig, _alsoLaunchedEncoder, code, LastAlsoStderrRedacted))
+                {
+                    var fallbackConfig = _alsoConfig!;
+                    var fallbackFfmpeg = _resolvedFfmpegPath!;
+                    FallBackAfterExit(fallbackConfig, _alsoLaunchedEncoder!, code);
+                    if (VerticalRecording.IsRecordingLane(fallbackConfig))
+                    {
+                        // The encoder never opened. A new name still keeps anything already written.
+                        fallbackConfig.LocalRecordingPath =
+                            VerticalRecording.NewFilePath(fallbackConfig.LocalRecordingPath, DateTime.Now);
+                        LastVerticalRecordingPath = fallbackConfig.LocalRecordingPath;
+                    }
+
+                    Lanes.Also?.SetStatus(StreamStatus.Reconnecting);
+                    PublishAggregateStatus();
+                    _ = Task.Run(() => RelaunchWithFallbackAsync(
+                        true, fallbackConfig, fallbackFfmpeg, generation, streamKey, code));
+                    return;
+                }
+
                 NoteVerticalRecordingOutcome(code == 0);
 
                 if (code == 0)
@@ -1854,6 +1890,7 @@ public sealed partial class StreamService : IAsyncDisposable
                     return;
                 }
 
+                _alsoRtmpRetryCount = RetriesUsed(_alsoRtmpRetryCount, _alsoDelivered, uptime);
                 if (ShouldAttemptAlsoRtmpRepublish(code))
                 {
                     republishConfig = _alsoConfig;
@@ -1950,7 +1987,8 @@ public sealed partial class StreamService : IAsyncDisposable
         StreamConfig config,
         string resolvedFfmpeg,
         int generation,
-        string streamKey)
+        string streamKey,
+        bool immediate = false)
     {
         (Process process, Task<int> exited)? relaunch = null;
         try
@@ -1963,13 +2001,26 @@ public sealed partial class StreamService : IAsyncDisposable
             var sessionToken = _sessionCts?.Token ?? CancellationToken.None;
             sessionToken.ThrowIfCancellationRequested();
 
-            if (RepublishBackoff > TimeSpan.Zero)
+            if (!immediate)
             {
-                await Task.Delay(RepublishBackoff, sessionToken).ConfigureAwait(false);
+                await WaitBeforeRepublishAsync(_alsoRtmpRetryCount, sessionToken).ConfigureAwait(false);
             }
 
+            ThrowIfPrivacyEnding();
+
             // Dual-output: do not recreate the shared capture bridge — that would kill the primary lane.
+            // The old vertical pipes cannot accept a second client.
+            ReopenVerticalPipes(config);
             relaunch = await LaunchAlsoPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+            if (VerticalRecording.IsRecordingLane(config))
+            {
+                var recorder = relaunch.Value.process;
+                _captureBridge?.WatchVerticalWrites(VerticalStallLimit, () =>
+                {
+                    _verticalStalled = true;
+                    recorder.Kill(entireProcessTree: true);
+                });
+            }
 
             await _gate.WaitAsync().ConfigureAwait(false);
             try
