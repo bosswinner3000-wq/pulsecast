@@ -45,7 +45,7 @@ internal static class Program
         started.Start();
         app.Run();
 
-        if (!crashed) SafeMode.MarkStarted();
+        if (!crashed && app.Window is not null) SafeMode.MarkStarted();
         recorder.Flush(TimeSpan.FromSeconds(2));
         if (crashed) return 1;
         app.Window?.ViewModel.Maintenance.Finish();

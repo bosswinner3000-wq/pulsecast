@@ -30,8 +30,13 @@
 
         <TextBlock Text="Studio mode" Style="{DynamicResource SubHeading}" />
         <CheckBox x:Name="StudioToggle" Content="Set up the next look before viewers see it" IsChecked="{Binding IsStudioModeOn}" HorizontalAlignment="Left" />
-        <TextBlock Text="Choose a layout under Up next, then select Show this now to switch to it right away." Style="{DynamicResource MutedText}" Margin="0,6,0,0"
-                   Visibility="{Binding IsStudioModeOn, Converter={StaticResource Show}}" />
+        <StackPanel Margin="0,6,0,0" Visibility="{Binding IsStudioModeOn, Converter={StaticResource Show}}">
+            <TextBlock Text="Choose a layout under Up next, then select Show this now." Style="{DynamicResource MutedText}" Margin="0,0,0,6" />
+            <TextBlock Text="Transition" Style="{DynamicResource FieldLabel}" />
+            <ComboBox x:Name="TransitionBox" ItemsSource="{Binding UpNext.Transitions}" SelectedItem="{Binding UpNext.Transition}" Width="160" HorizontalAlignment="Left"
+                      AutomationProperties.Name="Transition" />
+            <TextBlock Text="{Binding UpNext.TransitionNote}" Style="{DynamicResource MutedText}" Margin="0,4,0,0" />
+        </StackPanel>
 
         <TextBlock Text="Keyboard shortcuts" Style="{DynamicResource SubHeading}" />
         <TextBlock Text="Shortcuts work while the PulseCast window is active. Type one like F9 or Ctrl+M, then press Enter." Style="{DynamicResource MutedText}" Margin="0,0,0,6" />

@@ -1,0 +1,75 @@
+using PulseCast.App.Services;
+
+namespace PulseCast.Studio.ViewModels;
+
+/// <summary>Vertical preview, second-output details, and the encoder in use.</summary>
+public sealed partial class ShellViewModel
+{
+    private string _primaryLaneStatus = string.Empty;
+    private string _encoderNote = string.Empty;
+
+    /// <summary>Shows the vertical picture and edits its layout, as the WinForms Vertical toggle does.</summary>
+    public bool IsVerticalPreview
+    {
+        get => SourcePanel.EditVertical;
+        set
+        {
+            if (value == IsVerticalPreview || _closed) return;
+            _service.Vertical.Enabled = value;
+            // A frame from an earlier look must not flash up. The cover stays on while hidden.
+            if (_service.Preview.IsPrivacyCoverVisible || _service.VerticalPreview.IsPrivacyCoverVisible)
+                _service.VerticalPreview.ShowPrivacyCover();
+            else _service.VerticalPreview.ClearStoredFrame();
+            SourcePanel.EditVertical = value;
+            RaiseAll(nameof(IsVerticalPreview), nameof(PreviewHeading));
+        }
+    }
+
+    public string PreviewHeading => IsVerticalPreview ? "Vertical preview" : "What viewers see";
+
+    public bool NeedsAlsoDetails => VerticalRecording.NeedsPublishDetails(AlsoSendTo);
+    public string PrimaryLaneStatus => _primaryLaneStatus;
+
+    public string EncoderNote => _encoderNote;
+    public bool HasEncoderNote => _encoderNote.Length > 0;
+
+    private void ConnectParity()
+    {
+        IsVerticalPreview = HasAlso;
+    }
+
+    private void NoteEncoder()
+    {
+        var note = _service.LastEncoderSelectionExplanation ?? string.Empty;
+        _encoderNote = DiagnosticRedactor.Redact(note, StreamKey, AlsoStreamKey);
+        RaiseAll(nameof(EncoderNote), nameof(HasEncoderNote));
+        // Auto choosing the Windows encoder is normal. Losing a chosen or probed one is worth saying.
+        if (_service.LastEncoderSelection is { FellBack: true } chosen && !note.StartsWith("Auto:", StringComparison.Ordinal))
+        {
+            _notice = Join(_notice, $"Your graphics encoder isn't available, so PulseCast is using {chosen.SelectedLabel}.");
+        }
+    }
+
+    private static bool InTrouble(DestinationLaneState? lane) => lane is { Status: StreamStatus.Failed or StreamStatus.Reconnecting };
+
+    private string WithLanes(string text)
+    {
+        if (!HasAlso) return text;
+        var lanes = _service.Lanes;
+        if (IsRunning)
+        {
+            if (InTrouble(lanes.Primary) && !_hidden)
+            {
+                text = lanes.Also is { Status: StreamStatus.Running }
+                    ? $"Your main output has a problem. {_primaryLaneStatus}. The vertical output is still running."
+                    : _primaryLaneStatus;
+            }
+
+            return InTrouble(lanes.Also) ? $"{text} {_laneStatus}" : text;
+        }
+
+        return VerticalRecording.IsSelected(AlsoSendTo) && lanes.Also?.RecordingNote is { Length: > 0 } saved
+            ? $"{text} Vertical recording: {saved}"
+            : text;
+    }
+}
