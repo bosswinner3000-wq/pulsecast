@@ -143,7 +143,8 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         await Receiving(first, 1);
 
         var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(_dir);
-        var source = await folder.GetFileAsync("copy.mp4");
+        Assert.Equal(2, _service.RecordingPaths.Count);
+        var source = await folder.GetFileAsync(Path.GetFileName(_service.RecordingPaths[0]));
         var target = await folder.CreateFileAsync("check.mp4");
         var profile = Windows.Media.MediaProperties.MediaEncodingProfile.CreateMp4(
             Windows.Media.MediaProperties.VideoEncodingQuality.Vga);
