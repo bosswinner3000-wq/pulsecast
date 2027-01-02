@@ -17,8 +17,8 @@ public static class FfmpegCommandBuilder
         var recordWithPublish = config.RecordLocally && !recordOnly;
 
         // -nostdin is intentionally omitted: stdin stays open so Stop can send graceful 'q'.
-        // -y is required with that open stdin. Without it, a second session (or reconnect)
-        // that hits an existing MP4 makes FFmpeg prompt "Overwrite?" and hang on stdin.
+        // -y is kept with that open stdin, so FFmpeg never prompts "Overwrite?" and hangs.
+        // StreamService picks a new file for every launch, so nothing is overwritten.
         // -progress pipe:1 + -nostats emit machine-readable blocks on stdout for the drain parser.
         var args = new List<string>
         {
@@ -337,7 +337,7 @@ public static class FfmpegCommandBuilder
         var builder = new StringBuilder(normalized.Length);
         foreach (var c in normalized)
         {
-            if (c is '|' or '\\')
+            if (c is '|' or '\\' or '\'')
             {
                 builder.Append('\\');
             }
@@ -468,7 +468,8 @@ public static class FfmpegCommandBuilder
     public static string BuildDiagnosticSummary(StreamConfig config)
     {
         var args = BuildArgumentList(config);
-        var joined = string.Join(' ', args.Select(QuoteIfNeeded));
+        // Redaction stops at an apostrophe, so drop the escaped ones from the summary.
+        var joined = string.Join(' ', args.Select(QuoteIfNeeded)).Replace("\\'", string.Empty);
         return DiagnosticRedactor.Redact(joined, SecretsFor(config));
     }
 

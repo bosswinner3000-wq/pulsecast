@@ -182,6 +182,13 @@ internal sealed class OutputSettings
         AlsoServerUrl = OutputSettingsRules.AlsoServerUrlAfterChange(also, AlsoServerUrl);
     }
 
+    /// <summary>The user chose to send to this SRT server without encryption.</summary>
+    public void StopRequiringSrtEncryption(bool also)
+    {
+        if (also) _loaded.AlsoSrtEncryptionRequired = false;
+        else _loaded.SrtEncryptionRequired = false;
+    }
+
     /// <summary>Builds a launch config. Settings this screen does not edit carry over unchanged.</summary>
     public StreamConfig BuildConfig(CaptureSourceChoice? source = null, string? sourceName = null)
     {
@@ -205,6 +212,10 @@ internal sealed class OutputSettings
         config.AlsoSendTo = AlsoSendTo;
         config.AlsoServerUrl = AlsoServerUrl.Trim();
         config.AlsoStreamKey = AlsoStreamKey;
+        config.SrtEncryptionRequired = SrtEncryption.StillRequired(
+            _loaded.SrtEncryptionRequired, _loaded.ServerUrl, config.ServerUrl);
+        config.AlsoSrtEncryptionRequired = SrtEncryption.StillRequired(
+            _loaded.AlsoSrtEncryptionRequired, _loaded.AlsoServerUrl, config.AlsoServerUrl);
         return config;
     }
 }

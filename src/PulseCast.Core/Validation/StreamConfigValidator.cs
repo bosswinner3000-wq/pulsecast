@@ -40,7 +40,8 @@ public static class StreamConfigValidator
             return error is null;
         }
 
-        error = ValidateUrl(config.ServerUrl, config.Protocol);
+        error = ValidateUrl(config.ServerUrl, config.Protocol)
+                ?? SrtEncryption.Validate(config.ServerUrl, config.SrtEncryptionRequired);
         if (error is not null) return false;
 
         if (config.Protocol is OutputProtocol.Rtmp or OutputProtocol.Srt)
@@ -109,7 +110,8 @@ public static class StreamConfigValidator
         }
 
         var protocol = OutputDestination.ResolveProtocol(config.AlsoSendTo);
-        var urlError = ValidateUrl(config.AlsoServerUrl, protocol);
+        var urlError = ValidateUrl(config.AlsoServerUrl, protocol)
+                       ?? SrtEncryption.Validate(config.AlsoServerUrl, config.AlsoSrtEncryptionRequired);
         if (urlError is not null)
         {
             return "Also send to: " + urlError;
@@ -355,8 +357,16 @@ public static class StreamConfigValidator
             throw new ArgumentException("Stream key is required.", nameof(streamKey));
         }
 
-        var escapedKey = Uri.EscapeDataString(streamKey);
+        StreamKeyQuery.TrySplit(streamKey, out var keyName, out var keyQuery);
+        var escapedKey = Uri.EscapeDataString(keyName);
         var rtmpBuilder = new UriBuilder(uri) { Fragment = string.Empty };
+        if (keyQuery.Length > 0)
+        {
+            var existing = TrimQuery(rtmpBuilder.Query);
+            var added = StreamKeyQuery.Encode(keyQuery);
+            rtmpBuilder.Query = existing.Length > 0 ? existing + "&" + added : added;
+        }
+
         var basePath = rtmpBuilder.Path.TrimEnd('/');
         rtmpBuilder.Path = string.IsNullOrEmpty(basePath) ? "/" + escapedKey : basePath + "/" + escapedKey;
         return rtmpBuilder.Uri.AbsoluteUri;
