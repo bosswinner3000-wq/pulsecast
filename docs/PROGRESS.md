@@ -53,6 +53,10 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 - CI results are recorded on PR #43.
 - Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
 
+## Background replay encoding
+
+Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
 ## Milestone 6.3
 
 The OBS comparison method is written in `docs/MILESTONE-6.3.md`. It covers dropped frames, encoder load, and the second canvas. Benchmark run: **NOT RUN**. No results exist. The run sheet and any Dell session need Colin's approval.
