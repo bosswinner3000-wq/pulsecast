@@ -47,17 +47,17 @@ Report Defaults on its own, because the settings differ.
 1. Restart the PC, let it settle, and confirm the run sheet settings in both apps.
 2. Do a short trial run of each app to check that the receiver gets the expected picture and sound. Discard it.
 3. For each scenario, alternate the apps and swap which one goes first on each repeat. Let the PC cool between runs.
-4. Start the source from the same point, start streaming, wait out the warm-up, then measure for the fixed duration.
-5. Save the receiver recording, samples, and app logs for every run in a new evidence folder.
+4. Start the source from the same point, start streaming (skip this for Idle), wait out the warm-up, then measure for the fixed duration. Mark the measured interval in the receiver recording, for example with the source frame counter.
+5. Save the receiver recording (except for Idle), samples, and app logs for every run in a new evidence folder.
 6. Keep failed runs. A crash, disconnect, or fallback to another encoder is a result.
 
 ## Measures
-Compare the apps only with measures taken the same way for both.
+Compare the apps only with measures taken the same way for both. Idle uses only the resource measures.
 
 | Measure | How it is taken |
 | --- | --- |
-| Delivered frame rate | Frames in the receiver recording divided by measured time |
-| Missed frames | Frames missing from the receiver recording, plus repeated frames where the source changed. The source carries a frame counter so repeats are visible |
+| Delivered frame rate | Frames in the measured interval of the receiver recording divided by that interval's length |
+| Missed frames | Expected output frames in the measured interval minus the distinct source frames delivered in it. The source runs at the output frame rate and carries a frame counter inside every crop, so a repeated or absent frame counts once |
 | Encoder load | CPU use and GPU video-encode use, sampled by one external tool |
 | Other resources | Memory and overall GPU use from the same tool |
 | Picture quality | Delivered bitrate, plus a comparison of delivered frames with the source |
@@ -65,7 +65,7 @@ Compare the apps only with measures taken the same way for both.
 
 Count the app and every process it starts, including all FFmpeg processes for PulseCast. PulseCast repeats frames to hold its frame rate, so delivered frame rate alone can hide missed frames.
 
-Each app's own counters are supporting evidence only, because the apps define them differently. For PulseCast these are `v_drop`, pipeline latency, vertical canvas timing, and overload warnings. Copy `pipeline-last.json` after each run, since the next run overwrites it. For OBS these are its rendering lag, encoding lag, and network drop counters.
+Each app's own counters are supporting evidence only, because the apps define them differently. For PulseCast these are `v_drop`, pipeline latency, vertical canvas timing, and overload warnings. Copy `pipeline-last.json` after each run, since the next run overwrites it. Use it only if it was written during that run. A failed session can leave an older file in place, so record telemetry as unavailable in that case. For OBS these are its rendering lag, encoding lag, and network drop counters.
 
 ## Reporting
 - Publish every scenario and every run, including runs where PulseCast does worse.
