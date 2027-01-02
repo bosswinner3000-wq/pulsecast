@@ -69,13 +69,14 @@ public class PreferencesSessionTests : IDisposable
         var prefs = new StreamPreferences
         {
             Destination = OutputDestination.RecordToThisPc.ToUpperInvariant(),
-            AlsoSendTo = OutputDestination.YouTube
+            AlsoSendTo = OutputDestination.YouTube.ToLowerInvariant()
         };
 
         PreferencesSession.Normalize(prefs);
 
         Assert.Equal(OutputDestination.RecordToThisPc, prefs.Destination);
         Assert.True(prefs.RecordLocally);
+        Assert.Equal(OutputDestination.YouTube, prefs.AlsoSendTo);
         Assert.Equal(OutputDestination.SuggestedServerUrl(OutputDestination.YouTube), prefs.AlsoServerUrl);
     }
 

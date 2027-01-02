@@ -78,11 +78,10 @@ internal sealed class PreferencesSession
             preferences.LocalRecordingPath = null;
         }
 
-        var alsoSendTo = OrDefault(preferences.AlsoSendTo, DualOutput.Off);
+        preferences.AlsoSendTo = FindChoice(DualOutput.AlsoSendToChoices, preferences.AlsoSendTo) ?? DualOutput.Off;
         preferences.AlsoServerUrl = string.IsNullOrWhiteSpace(preferences.AlsoServerUrl)
-            ? OutputDestination.SuggestedServerUrl(alsoSendTo) ?? string.Empty
+            ? OutputDestination.SuggestedServerUrl(preferences.AlsoSendTo) ?? string.Empty
             : preferences.AlsoServerUrl;
-        preferences.AlsoSendTo = FindChoice(DualOutput.AlsoSendToChoices, alsoSendTo) ?? DualOutput.Off;
 
         preferences.ReplayBufferSeconds = ReplayBuffer.ClampSeconds(
             preferences.ReplayBufferSeconds <= 0 ? ReplayBuffer.DefaultSeconds : preferences.ReplayBufferSeconds);
@@ -298,7 +297,7 @@ internal sealed class PreferencesSession
         string.IsNullOrWhiteSpace(value) ? fallback : value;
 
     // Case-insensitive, matching how the WinForms combo boxes looked up saved values.
-    private static string? FindChoice(string[] choices, string value) =>
+    private static string? FindChoice(string[] choices, string? value) =>
         Array.Find(choices, choice => string.Equals(choice, value, StringComparison.CurrentCultureIgnoreCase));
 
     private static string? JoinNotices(string? first, string? second) =>
