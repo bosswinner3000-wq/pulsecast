@@ -5,7 +5,7 @@
         xmlns:vm="clr-namespace:PulseCast.Studio.ViewModels"
         Title="PulseCast" Width="1280" Height="720" MinWidth="880" MinHeight="640"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14"
-        UseLayoutRounding="True"
+        UseLayoutRounding="True" Icon="{x:Static c:BrandLogo.WindowIcon}"
         Background="{DynamicResource BackgroundBrush}" Foreground="{DynamicResource ForegroundBrush}">
     <Window.Resources>
         <ResourceDictionary>
@@ -30,6 +30,7 @@
 
             <!-- Header -->
             <DockPanel MinHeight="40" Margin="0,0,0,8" LastChildFill="True">
+                <c:BrandLogo x:Name="HeaderLogo" Width="28" Height="28" Margin="0,0,8,0" VerticalAlignment="Center" />
                 <TextBlock Text="PulseCast" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"
                            Foreground="{DynamicResource AccentBrush}" AutomationProperties.HeadingLevel="Level1" />
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -38,7 +39,8 @@
                     <Button x:Name="SettingsButton" Content="Settings" Command="{Binding OpenSettings}" Margin="8,0,0,0" />
                     <Button x:Name="ThemeButton" Content="{Binding ThemeToggleLabel}" Command="{Binding ToggleTheme}" Margin="8,0,0,0" />
                 </StackPanel>
-                <TextBlock Text="Early build" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                <!-- Filler keeps the buttons on the right. -->
+                <Border />
             </DockPanel>
 
             <Grid Grid.Row="1">
@@ -233,7 +235,16 @@
                                     <TextBlock Text="Studio mode" Style="{StaticResource SubHeading}" />
                                     <CheckBox Content="Set up the next look before viewers see it" IsChecked="{Binding IsStudioModeOn}" IsEnabled="{Binding AreFeaturesConnected}" HorizontalAlignment="Left" />
                                     <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SubHeading}" />
-                                    <TextBlock Text="These options are not connected in this early build." Style="{StaticResource MutedText}" />
+                                    <TextBlock Text="These options are not connected yet." Style="{StaticResource MutedText}" />
+                                </StackPanel>
+
+                                <TextBlock Text="About" Style="{StaticResource SubHeading}" />
+                                <StackPanel x:Name="AboutSection" Orientation="Horizontal" Margin="0,4,0,0">
+                                    <c:BrandLogo x:Name="AboutLogo" Width="48" Height="48" Margin="0,0,12,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="PulseCast" Style="{StaticResource Heading}" />
+                                        <TextBlock Text="{x:Static c:AboutInfo.VersionText}" Style="{StaticResource MutedText}" />
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
