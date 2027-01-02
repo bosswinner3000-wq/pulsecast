@@ -106,11 +106,17 @@ internal sealed class QuietUpdater
     {
         try
         {
-            if (_rollback is null || _otherInstanceRunning()) return;
+            if (_rollback is null) return;
+            if (_otherInstanceRunning())
+            {
+                RestoreFailed = _rollback.RestorePending;
+                return;
+            }
         }
         catch (Exception ex)
         {
             Log("rollback start", ex);
+            try { RestoreFailed = _rollback!.RestorePending; } catch { }
             return;
         }
 

@@ -161,7 +161,7 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
         }
     }
 
-    // A key saved or forgotten after the update stays that way: restoring an older "off" would
+    // The current choice wins: restoring an older "off" would
     // make the next launch delete it, and restoring an older "on" would undo opting out.
     private static bool KeepKeyChoices(JsonObject saved, JsonObject? current, bool hasPrimary, bool hasAlso) =>
         KeepKeyChoice(saved, current, "SaveKeyForReuse", hasPrimary)
@@ -170,7 +170,7 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
     private static bool KeepKeyChoice(JsonObject saved, JsonObject? current, string name, bool hasKey)
     {
         var before = Flag(saved, name);
-        var wanted = hasKey || (before && (current is null || Flag(current, name)));
+        var wanted = current is not null ? Flag(current, name) : hasKey || before;
         if (before == wanted) return false;
         foreach (var key in saved.Select(p => p.Key).Where(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray())
         {

@@ -300,7 +300,7 @@ internal sealed class StreamSessionController
     private async Task StopCoreAsync()
     {
         var generation = ++Generation;
-        var clean = CleanSessionCompleted is not null && !_sessionTroubled && _service.Status == StreamStatus.Running && !_service.EncoderExited
+        var clean = CleanSessionCompleted is not null && !_privacyEnded && !_sessionTroubled && _service.Status == StreamStatus.Running && !_service.EncoderExited
                     && (_service.Lanes.Also is null || _service.Lanes.Also.Status == StreamStatus.Running);
         SetCanStop(false);
         _view.ShowStatusText(_privacyEnded ? "Everything is hidden. Ending…" : "Stopping…");

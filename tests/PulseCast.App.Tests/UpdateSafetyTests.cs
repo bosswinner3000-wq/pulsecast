@@ -121,6 +121,7 @@ public sealed class UpdateSafetyTests : IDisposable
         var source = new QuietUpdaterTests.FakeSource { PendingVersion = "1.0.1" };
         var restoring = Updater(source, new FakeRollback { RestorePending = true });
         Assert.True(restoring.RestoreFailed);
+        Assert.True(Updater(source, new FakeRollback { RestorePending = true }, other: true).RestoreFailed);
         Assert.StartsWith(QuietUpdater.RestoreFailedStatus, restoring.StatusFor(false));
         Assert.False(restoring.TryApplyAtStartup());
     }
@@ -171,6 +172,8 @@ public sealed class UpdateSafetyTests : IDisposable
     [InlineData("""{"SaveKeyForReuse":false}""", """{"SaveKeyForReuse":true}""", true, true)]
     [InlineData(null, """{"SaveKeyForReuse":true}""", true, true)]
     [InlineData("""{"SaveKeyForReuse":true}""", """{"SaveKeyForReuse":false}""", false, false)]
+    [InlineData("""{"SaveKeyForReuse":true}""", """{"SaveKeyForReuse":false}""", true, false)]
+    [InlineData("""{"SaveKeyForReuse":false}""", "broken", true, true)]
     public void Store_KeepsTheCurrentSavedKeyChoice(string? before, string after, bool hasKey, bool expected)
     {
         if (before is not null) File.WriteAllText(Config, before);
@@ -432,7 +435,7 @@ public class UpdateSafetyHostTests : IDisposable
             GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
             ForcedExitDeadline = TimeSpan.FromSeconds(2),
             DrainDeadline = TimeSpan.FromMilliseconds(200),
-            EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["libx264"]))
+            EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf"]))
         };
         var rollback = new UpdateSafetyTests.FakeRollback { Previous = previous };
         var updater = new QuietUpdater(new QuietUpdaterTests.FakeSource(), _dir, () => false, rollback);

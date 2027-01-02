@@ -15,7 +15,7 @@ internal static class SafeMode
 
     private static string? _marker;
 
-    public static bool IsActive { get; internal set; }
+    public static bool IsActive { get; internal set; } // set directly only to protect a pending settings restore
 
     public static bool ExtensionsEnabled => !IsActive;
 

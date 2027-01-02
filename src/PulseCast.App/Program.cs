@@ -26,6 +26,11 @@ internal static class Program
             {
                 updater.PauseUpdates();
             }
+            else if (updater.RestoreFailed)
+            {
+                SafeMode.IsActive = true;
+                updater.PauseUpdates();
+            }
 
             if (updater.TryApplyAtStartup())
             {
