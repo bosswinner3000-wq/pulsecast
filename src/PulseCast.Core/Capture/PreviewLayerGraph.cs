@@ -317,6 +317,9 @@ public sealed class PreviewLayerGraph
         return null;
     }
 
+    /// <summary>Fade requests for whichever pump composes these layers.</summary>
+    internal TimedFade Fade { get; } = new();
+
     internal bool HasVisibleLayers
     {
         get

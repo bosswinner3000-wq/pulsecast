@@ -123,7 +123,7 @@ public class StudioModeTests
     {
         Assert.Contains("not the default", StudioMode.DefaultWindowHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Advanced", StudioMode.DefaultWindowHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("deferred", StudioMode.FadeHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("cuts", StudioMode.FadeHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("half a second", StudioMode.FadeHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("deferred", StudioMode.FadeHonesty, StringComparison.OrdinalIgnoreCase);
     }
 }

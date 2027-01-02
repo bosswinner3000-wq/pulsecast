@@ -85,7 +85,7 @@ public class MainFormReplayStudioTests
                 Assert.Contains("soak", honesty.Text, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains("not claimed proven green", honesty.Text, StringComparison.OrdinalIgnoreCase);
                 Assert.Contains("128 MiB", honesty.Text, StringComparison.Ordinal);
-                Assert.Contains("deferred", honesty.Text, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("half a second", honesty.Text, StringComparison.OrdinalIgnoreCase);
                 Assert.DoesNotContain("PulseCast Dev", honesty.Text, StringComparison.Ordinal);
             }
             catch (Exception ex)

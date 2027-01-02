@@ -60,6 +60,10 @@ Next WPF slice: preview.
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
+## Timed Fade
+
+In studio mode, choosing Fade makes Take blend from the last shown frame into the new layout over a fixed half second. `CapturePipeBridge` does the blend on the CPU for the landscape and vertical canvases, so the preview, stream, and replay show the same frames. Cut stays the default. Hide everything cancels any fade and drops its snapshot at once, and blended frames pass the same privacy checks as other frames. The WPF studio controls are not connected on this branch; a host that takes through `SessionCommandController.Take` gets Fade with no extra code. Automated tests with simulated frames: **PASS** (60 related tests locally); CI results are recorded on the PR. Dell hardware check and real UI: **NOT RUN**.
+
 ## Milestone 6.3
 
 The OBS comparison method is written in `docs/MILESTONE-6.3.md`. It covers dropped frames, encoder load, and the second canvas. Benchmark run: **NOT RUN**. No results exist. The run sheet and any Dell session need Colin's approval.

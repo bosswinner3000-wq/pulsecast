@@ -30,6 +30,10 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private byte[]? _latestPortrait;
     private CaptureFramePacer _pacer;
     private byte[]? _overlayCanvas;
+    private readonly FrameCrossfade _fade = new();
+    private readonly FrameCrossfade _verticalFade = new();
+    private TimedFade.Request? _fadeRequest;
+    private long _fadeSeen;
     private long _videoWritesStarted;
 
     public CapturePipeBridge(
@@ -342,9 +346,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         byte[]? baseFrame = null; // Composed screen without overlays.
         byte[]? latest = null;
         var heldEpoch = _session.Privacy.Epoch;
+        DropFade(); // Requests from before this pump are stale.
 
         void DropHeldFrames()
         {
+            DropFade();
             baseFrame = null;
             latest = null;
             _latestPortrait = null;
@@ -415,6 +421,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             }
 
             telemetry.RecordSkippedFrames(_pacer.SkippedFrames);
+            BeginFadeIfRequested(latest);
             var fresh = false;
             _session.VideoQueue.PullDeferred();
             if (_session.VideoQueue.TryDequeueNewest(out var frame) && frame is not null)
@@ -447,7 +454,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             var hasLayers = _layers is { HasVisibleLayers: true };
             var hasVertical = _layers is not null && _verticalCanvas is { Enabled: true };
             var hadLayers = latest is not null && !ReferenceEquals(latest, baseFrame);
-            if (fresh || hasLayers || hasVertical || hadLayers)
+            if (fresh || hasLayers || hasVertical || hadLayers || _fade.IsActive)
             {
                 if (!IsCurrent(epoch))
                 {
@@ -468,6 +475,8 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                     LayerOverlayCompositor.Apply(_overlayCanvas, VideoWidth, VideoHeight, _layers!);
                     latest = _overlayCanvas;
                 }
+
+                latest = ApplyFade(latest);
 
                 // Copy into the preview slot before the next slot reuses this canvas.
                 // Preview faults are isolated so they cannot kill the encode pipe.
@@ -494,6 +503,64 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
 
         }
+    }
+
+    /// <summary>Snapshots what is on screen before this slot overwrites it.</summary>
+    private void BeginFadeIfRequested(byte[]? shown)
+    {
+        var fade = _layers?.Fade;
+        var request = fade?.Current;
+        if (fade is null || request is null || request.Id == _fadeSeen)
+        {
+            return;
+        }
+
+        _fadeSeen = request.Id;
+        if (shown is null || request.Progress(fade.Clock()) >= 1)
+        {
+            // Nothing shown yet, or nothing since privacy off, so switch at once.
+            DropFade();
+            return;
+        }
+
+        _fadeRequest = request;
+        _fade.Start(shown);
+        _verticalFade.Start(_latestPortrait);
+    }
+
+    /// <summary>1 when there is no fade or it was cancelled.</summary>
+    private double FadeProgress()
+    {
+        var fade = _layers?.Fade;
+        return fade is not null && _fadeRequest is { } request && fade.Current is not null
+            ? request.Progress(fade.Clock())
+            : 1;
+    }
+
+    private byte[] ApplyFade(byte[] composed)
+    {
+        if (!_fade.IsActive)
+        {
+            return composed;
+        }
+
+        var output = _fade.Apply(composed, FadeProgress());
+        if (!_fade.IsActive)
+        {
+            // Leave _fadeSeen alone so a request that just arrived still runs.
+            _verticalFade.Clear();
+            _fadeRequest = null;
+        }
+
+        return output;
+    }
+
+    private void DropFade()
+    {
+        _fade.Clear();
+        _verticalFade.Clear();
+        _fadeRequest = null;
+        _fadeSeen = _layers?.Fade.Current?.Id ?? _fadeSeen;
     }
 
     private bool IsCurrent(long epoch) => _session.Privacy.TryAdmit() && _session.Privacy.Epoch == epoch;
@@ -714,6 +781,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             if (portrait.Length == 0)
             {
                 return;
+            }
+
+            if (_verticalFade.IsActive)
+            {
+                portrait = _verticalFade.Apply(portrait, FadeProgress());
             }
 
             _latestPortrait = portrait;

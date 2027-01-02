@@ -1596,7 +1596,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             Margin = new Padding(0, 0, 0, 3),
             Tag = "input",
             AccessibleName = "Studio transition",
-            AccessibleDescription = "Cut is applied on Take. Fade is listed, but timed blend is deferred."
+            AccessibleDescription = "Cut switches right away. " + StudioMode.FadeHonesty
         };
         _studioTransitionBox.Items.AddRange(new object[] { "Cut", "Fade" });
         _studioTransitionBox.SelectedIndex = 0;

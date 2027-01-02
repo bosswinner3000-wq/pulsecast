@@ -111,6 +111,7 @@ public sealed class StreamService : IAsyncDisposable
         Cameras = cameras ?? throw new ArgumentNullException(nameof(cameras));
         _cameraFactory = cameraFactory ?? throw new ArgumentNullException(nameof(cameraFactory));
         Layouts = new LayoutSession(Layers, Cameras);
+        Studio.Fade = Layers.Fade;
         CameraFrames = new CameraLayerCapturePump(Layers, Cameras, _cameraFactory);
         Lanes.Changed += () => ReportRecorder?.ObserveLanes(Lanes.Primary.Status, Lanes.Also?.Status ?? StreamStatus.Stopped);
         _progressParser.ProgressUpdated += snapshot =>
