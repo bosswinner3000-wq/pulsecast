@@ -359,6 +359,7 @@ public sealed partial class StreamService : IAsyncDisposable
             _healthMonitor.UsePacedFrames(() => _captureBridge?.Compositor.Telemetry is { } t
                 ? new PacedFrameCounts(t.FreshFrames, t.RepeatedFrames, t.SkippedFrames)
                 : null);
+            _healthMonitor.TolerateRepeatedFrames();
             lock (_stderrGate)
             {
                 _stderrCapture.Clear();
@@ -724,6 +725,7 @@ public sealed partial class StreamService : IAsyncDisposable
             Vertical,
             VerticalPreview,
             publishVertical: config.HasAlsoSendTo);
+        bridge.AlignStartupTimelines();
         bridge.BeginAccept();
         config.CaptureVideoPipePath = bridge.VideoPipePath;
         config.CaptureAudioPipePath = bridge.AudioPipePath;
@@ -1514,6 +1516,7 @@ public sealed partial class StreamService : IAsyncDisposable
             publishVertical: Lanes.DualEnabled || (_activeConfig?.HasAlsoSendTo ?? false));
         try
         {
+            bridge.AlignStartupTimelines();
             bridge.BeginAccept();
         }
         catch

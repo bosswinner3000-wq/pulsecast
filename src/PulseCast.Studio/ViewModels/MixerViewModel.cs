@@ -172,6 +172,12 @@ public sealed class MixerChannelViewModel : ObservableObject
     public double Meter => _meter;
     public string SyncStatus => "Sync: " + _sync;
 
+    /// <summary>
+    /// Hidden until a real measurement exists. Measuring sync needs a known flash and beep,
+    /// which ordinary streams do not have, so the app has nothing honest to show.
+    /// </summary>
+    public bool HasSyncStatus => _channel.MeasuredSkewMs is not null;
+
     public string MonitorName => $"Monitor {Name.ToLowerInvariant()}";
     public string MonitorHelp => HeadphoneMonitor.DescribeToggle(Name.ToLowerInvariant());
 
@@ -239,7 +245,7 @@ public sealed class MixerChannelViewModel : ObservableObject
         Set(ref _meter, Math.Clamp(Math.Round(_channel.PeakLevel * 100), 0, 100), nameof(Meter));
         Set(ref _volume, ReadVolume(), nameof(Volume));
         if (Set(ref _muted, _channel.IsMuted, nameof(IsMuted))) Raise(nameof(MuteLabel));
-        Set(ref _sync, ReadSync(), nameof(SyncStatus));
+        if (Set(ref _sync, ReadSync(), nameof(SyncStatus))) Raise(nameof(HasSyncStatus));
         Set(ref _monitored, _channel.MonitoringEnabled, nameof(IsMonitored));
     }
 
