@@ -45,7 +45,7 @@ Status: implemented in `QuietUpdater` (policy) and `VelopackUpdateSource` (GitHu
 - Check once at startup in the background and download quietly. Apply on the next launch or when the app closes.
 - Never apply or prompt while streaming or recording. This pulls one rule forward from 6.2 because restarting mid-stream is unsafe.
 - One plain status line. No new settings page. A failed check stays silent and is logged locally.
-- Update feed over HTTPS only, with integrity checks. Host: GitHub Releases on this public repo.
+- Update feed over HTTPS only, with integrity checks. Host: GitHub Releases on the separate public `bosswinner3000-wq/pulsecast-releases` repository, read without a token. Copies installed before this change still look in `bosswinner3000-wq/pulsecast`. A future workflow that publishes there from this repository needs its own token or GitHub App, because `GITHUB_TOKEN` only covers the repository running it.
 - Keep the updater behind an interface so 6.2 can add staging and rollback.
 - Done when an automated test updates version N to N+1 and settings and a dummy saved key survive.
 

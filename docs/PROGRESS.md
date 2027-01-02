@@ -141,6 +141,15 @@ The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press 
 - Local run on a Windows Server 2022 VM: 4 of 4 **PASS**. CI results are recorded on the PR.
 - Live stream to a real platform and the 30-minute RTMP soak on the Dell: **NOT RUN**.
 
+## Reconnect and encoder fallback fixes
+
+These address three failures from the Dell pass on `bc987a8`.
+
+- While recovering from a dropped stream, a refused connection (FFmpeg exit code -138) is retried. Up to 12 attempts wait 2, 4, 6, 8, then 10 seconds each, 100 seconds in total. A stream that stays up for 60 seconds gets a fresh set. A server that never accepted the first connection still fails at once. No other timeout changed. With Save a copy on, a reconnect keeps the earlier file and continues in a numbered one beside it, which the status line names.
+- A reconnecting second destination gets new vertical pipes. If both destinations drop, each keeps retrying on the shared capture bridge.
+- When a graphics encoder cannot open after the pipes connect, that output relaunches once with `h264_mf`, and the window says so. Network and certificate failures do not trigger this.
+- Local run on a Windows Server 2022 VM: 16 of 16 new engine tests **PASS**, with the 10 and 60 second outages simulated by counting the waits. RTMP tests with the bundled FFmpeg: 8 of 8 **PASS**. A real 60 second outage and the Dell retest: **NOT RUN**.
+
 ## Background replay encoding
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
@@ -178,6 +187,8 @@ The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was foun
 Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg is not included yet.
 
 Phase 3 adds quiet updates from GitHub Releases. They download in the background and apply when the app closes while idle, or on the next launch if it was closed during a session. `scripts/Test-Installer.ps1 -UpdateFeed` passed on a Windows Server 2022 cloud VM (0.6.1 to 0.6.2 from a local feed; settings and a dummy saved key survived). Updating from a real GitHub release: **NOT RUN** (no release is published). Dell check: **NOT RUN**.
+
+On Jan 2, 2027 Colin approved a separate public releases repository, `bosswinner3000-wq/pulsecast-releases`. Updates, the FFmpeg download, and the FFmpeg source link now point there, with no token in the app. The `ffmpeg-9.0.2-pulsecast1` prerelease was copied there unchanged and both SHA-256 checksums match. `README.md`, `LICENSE`, and Settings > About carry a copyright notice for Colin Letourneau's own code that leaves third-party components under their own licenses. Local tests on a Windows Server 2022 cloud VM: **PASS** (14 update and license tests, 146 Studio tests, FFmpeg bundling from the new repository). No app release is published. Dell check: **NOT RUN**.
 
 Phase 5 adds local crash and per-session performance reports in `%LOCALAPPDATA%\PulseCast\telemetry\reports`, opened from a link in Advanced. Reports hold allowlisted fields only and never leave the PC. Dell check: **NOT RUN**.
 

@@ -38,9 +38,22 @@ public sealed partial class ShellViewModel
         IsVerticalPreview = HasAlso;
     }
 
+    private EncoderSelectionResult? _notedEncoder;
+
+    /// <summary>A graphics encoder can fail after Go live returns, so report that fallback too.</summary>
+    private void NoteLateFallback()
+    {
+        if (_service.LastEncoderSelection is { FellBack: true } chosen && !ReferenceEquals(chosen, _notedEncoder)
+            && !_session.StartRequested)
+        {
+            NoteEncoder();
+        }
+    }
+
     private void NoteEncoder()
     {
         var note = _service.LastEncoderSelectionExplanation ?? string.Empty;
+        _notedEncoder = _service.LastEncoderSelection;
         // Auto choosing the Windows encoder is normal. Losing a chosen or probed one is worth saying.
         var chosen = _service.LastEncoderSelection;
         var fellBack = chosen is { FellBack: true } && !note.StartsWith("Auto:", StringComparison.Ordinal);
@@ -55,6 +68,14 @@ public sealed partial class ShellViewModel
     private static bool InTrouble(DestinationLaneState? lane) => lane is { Status: StreamStatus.Failed or StreamStatus.Reconnecting };
 
     private string WithLanes(string text)
+    {
+        text = WithLaneStatus(text);
+        return _service.ContinuedRecordingPath is { } copy && !_hidden
+            ? $"{text} After reconnecting, your copy continues in {copy}"
+            : text;
+    }
+
+    private string WithLaneStatus(string text)
     {
         if (!HasAlso) return text;
         var lanes = _service.Lanes;

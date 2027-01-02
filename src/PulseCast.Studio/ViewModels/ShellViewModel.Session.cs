@@ -681,6 +681,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         _canStop = view.StopEnabled;
         if (view.Health is not null) SetHealth(view.Health);
         if (view.Activity is not null) _notice = view.Activity;
+        if (view.Status is StreamStatus.Running or StreamStatus.Reconnecting) NoteLateFallback();
         RefreshLanes();
         GoLive.RaiseCanExecuteChanged();
         UpdateStatus();
