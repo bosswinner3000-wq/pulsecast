@@ -56,3 +56,18 @@ jobs:
           ff -loglevel error -f lavfi -i sine=frequency=1000:sample_rate=44100 -t 1 -c:a aac -ar 44100 -ac 2 -f mpegts out.ts
           ff -loglevel error -f lavfi -i sine=frequency=1000 -t 1 -af aresample=async=1:first_pts=0 -c:a libopus -f null -
           test -s out.ts
+          # Same component names the packaging script requires.
+          jq -r '.required | to_entries[] | .key as $k | .value[] | "\($k) \(.)"' "$GITHUB_WORKSPACE/scripts/ffmpeg-release.json" > required.txt
+          for kind in $(cut -d' ' -f1 required.txt | sort -u); do
+            ff "-$kind" | awk -v k="$kind" '{print (k=="protocols" ? $1 : $2)}' | tr ',' '\n' > "$kind.txt"
+          done
+          while read -r kind name; do
+            grep -qx "$name" "$kind.txt" || { echo "Missing $kind: $name"; exit 1; }
+          done < required.txt
+          head -c $((64*64*4*10)) /dev/zero > v.raw
+          head -c 64000 /dev/zero > a.raw
+          ff -loglevel error -fflags +genpts -f rawvideo -pix_fmt bgra -s 64x64 -framerate 30 -i v.raw \
+            -f s16le -ar 48000 -ac 2 -i a.raw -map 1:a:0 -af aresample=async=1:first_pts=0 -c:a aac \
+            -f tee '[f=flv:onfail=abort]out.flv|[f=mp4:movflags=+faststart:onfail=abort]out.mp4'
+          test -s out.flv && test -s out.mp4
+          ls -l out bin/ffmpeg.exe
