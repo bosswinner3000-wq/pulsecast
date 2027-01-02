@@ -23,7 +23,6 @@ public class WindowsCameraHardwareTests
         var device = await FirstProbedDeviceAsync(hub);
         _output.WriteLine(hub.BackendDescription);
         Assert.True(device is not null, "No Windows camera was found.");
-        Assert.NotEmpty(device.Modes);
         var mode = CameraCaptureMode.AutoPick(device.Modes);
         _output.WriteLine($"Opening {device.PlainName} at {mode.DisplayLabel} ({mode.BasicFormatLabel})");
 
@@ -53,7 +52,6 @@ public class WindowsCameraHardwareTests
         using var hub = CreateHub();
         var device = await FirstProbedDeviceAsync(hub);
         Assert.True(device is not null, "No Windows camera was found.");
-        Assert.NotEmpty(device.Modes);
         var mode = CameraCaptureMode.AutoPick(device.Modes);
         var graph = new PreviewLayerGraph();
         var layer = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
@@ -85,7 +83,6 @@ public class WindowsCameraHardwareTests
         using var hub = CreateHub();
         var device = await FirstProbedDeviceAsync(hub);
         Assert.True(device is not null, "No Windows camera was found.");
-        Assert.NotEmpty(device.Modes);
         var mode = CameraCaptureMode.AutoPick(device.Modes);
         var graph = new PreviewLayerGraph();
         var layer = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
@@ -148,7 +145,14 @@ public class WindowsCameraHardwareTests
             await Task.Delay(25);
         }
 
-        return hub.Devices.FirstOrDefault();
+        var device = hub.Devices.FirstOrDefault();
+        if (device is { Modes.Count: 0 })
+        {
+            var reason = device.ModeProbeHResult is int hr ? $"0x{hr:X8}" : "no error code";
+            Assert.Fail($"{device.PlainName} reported no modes ({reason}).");
+        }
+
+        return device;
     }
 
     private async Task<VideoFrameSample> CaptureOneFrameAsync(CameraDeviceInfo device, CameraCaptureMode mode)

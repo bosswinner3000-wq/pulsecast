@@ -15,6 +15,10 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **6.1 phase 1: user data location (PR #24)** | **Merged** (`dd109bcd395327bf74ebb7bf802f86224ba2aa67`) |
 | **6.1 phase 2: installer** | **In progress on `cursor/m61-velopack-installer-c975`** |
 
+## Camera mode probe fix
+
+The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was found but reported no modes. Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-20270101-211707`. `NoMoreTypes` held `0xC00D36B3` (`MF_E_INVALIDSTREAMNUMBER`) instead of `0xC00D36B9` (`MF_E_NO_MORE_TYPES`), so every mode listing threw at the end. A test now checks the value against a real source reader. Retest on the Dell with only the constant changed on `dd109bc`: **PASS** (3 of 3). Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-fix-20270101-212058`.
+
 ## Milestone 6.1
 
 Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg and updates are not included yet.
@@ -31,10 +35,10 @@ This head hardens camera close/reopen, keeps intentional stops from looking like
 PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a background worker and cached per device, cameras in use are never probed, device IDs are always MF symbolic links (a failed listing keeps the last MF list), privacy off releases the camera, unplug HRESULTs are mapped, `MFStartup`/`MFShutdown` are paired, camera frame buffers are reused, and a timed-out Flush defers reader release.
 
 ### Next hardware step
-- Colin-approved Dell live camera test (`PULSECAST_LIVE_CAMERA_TEST=1` and a real UI camera check), then the batched hardware pass.
+- Colin-approved camera check in the app UI, then the batched hardware pass.
 
 ### Not claimed
-- Live webcam / capture-card frames on the Dell — **NOT RUN**
+- Camera in the app UI and capture-card frames on the Dell — **NOT RUN**
 - Hardware / on-screen / DPI soak — deferred to the batched hardware pass
 - Payments, pricing
 
