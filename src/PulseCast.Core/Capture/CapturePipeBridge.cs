@@ -379,7 +379,7 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
         }
 
         _verticalWatchdog?.Dispose();
-        _landscapeWatchdog?.Dispose();
+        StopLaneWatchdogs();
         try { _cts?.Cancel(); } catch { /* ignore */ }
         // Leave any held frame for a replacement bridge. Reading it here would let a
         // stalled GPU readback block this bounded teardown.
