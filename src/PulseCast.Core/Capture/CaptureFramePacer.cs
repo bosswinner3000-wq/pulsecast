@@ -91,17 +91,27 @@ public sealed class CaptureFramePacer
     /// </summary>
     /// <param name="written">Repeats already written in this burst.</param>
     /// <param name="spent">Time those repeats took to write.</param>
-    internal bool ContinueCatchUp(int written, TimeSpan spent)
+    /// <param name="now">Current time on the clock passed to <see cref="DelayUntilEmit"/>.</param>
+    internal bool ContinueCatchUp(int written, TimeSpan spent, TimeSpan now)
     {
+        var slow = written >= 2 && spent.Ticks >= _period.Ticks * written * CongestedWriteRatio;
         if (written >= CatchUpFrames)
         {
-            return false;
+            // Slots that passed during a fast burst are filled too, so the new frame
+            // lands in the slot in which it is read.
+            var room = MaxCatchUpFrames - CatchUpFrames;
+            if (written == 0 || slow || room <= 0 || now < _next)
+            {
+                return false;
+            }
+
+            var extra = (int)Math.Min(room, (now - _next).Ticks / _period.Ticks + 1);
+            CatchUpFrames += extra;
+            _next += TimeSpan.FromTicks(extra * _period.Ticks);
+            return true;
         }
 
-        var blocked = written == 0
-            ? _congested
-            : written >= 2 && spent.Ticks >= _period.Ticks * written * CongestedWriteRatio;
-        if (!blocked)
+        if (written == 0 ? !_congested : !slow)
         {
             return true;
         }

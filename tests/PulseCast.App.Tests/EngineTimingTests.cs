@@ -46,12 +46,15 @@ public class EngineTimingTests
         session.VideoQueue.TryEnqueue(Sample(10));
 
         var telemetry = bridge.Compositor.Telemetry;
+        var seen = new HashSet<byte>();
         for (var i = 0; i < 60; i++)
         {
-            await ReadAsync(client);
+            seen.Add(await ReadAsync(client));
+            session.VideoQueue.TryEnqueue(Sample((byte)(11 + i)));
             await Task.Delay(i == 5 ? 300 : 30); // One stall, then slower than the 20 ms period.
         }
 
+        Assert.True(seen.Count > 30, $"Only {seen.Count} distinct frames.");
         Assert.True(
             telemetry.FreshFrames > telemetry.RepeatedFrames,
             $"fresh={telemetry.FreshFrames} repeated={telemetry.RepeatedFrames}");

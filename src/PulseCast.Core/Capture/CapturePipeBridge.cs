@@ -391,8 +391,14 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 // Fill missed slots with what was on screen then, so the frame
                 // composed below lands at its real time and stays in sync with audio.
                 var burstStart = clock.Elapsed;
-                for (var i = 0; IsCurrent(epoch) && _pacer.ContinueCatchUp(i, clock.Elapsed - burstStart); i++)
+                for (var i = 0; IsCurrent(epoch); i++)
                 {
+                    var now = clock.Elapsed;
+                    if (!_pacer.ContinueCatchUp(i, now - burstStart, now))
+                    {
+                        break;
+                    }
+
                     if (!await WriteVideoAsync(pipe, latest, epoch, repeated: true, token).ConfigureAwait(false))
                     {
                         return;

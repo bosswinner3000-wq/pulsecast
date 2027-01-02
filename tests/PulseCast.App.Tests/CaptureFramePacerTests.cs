@@ -82,6 +82,27 @@ public class CaptureFramePacerTests
     }
 
     [Fact]
+    public void FastBurst_ExtendsOverSlotsMissedWhileWriting()
+    {
+        var pacer = new CaptureFramePacer(30);
+        pacer.DelayUntilEmit(TimeSpan.Zero);
+        var start = TimeSpan.FromMilliseconds(200);
+        var now = start;
+        pacer.DelayUntilEmit(now);
+        var written = 0;
+        while (pacer.ContinueCatchUp(written, now - start, now))
+        {
+            now += TimeSpan.FromMilliseconds(20);
+            written++;
+        }
+
+        // The new frame's slot index is written + 1.
+        var slotMs = (written + 1) * 1000.0 / 30;
+        Assert.InRange(now.TotalMilliseconds - slotMs, -0.01, 33.4);
+        Assert.True(pacer.DelayUntilEmit(now) > TimeSpan.Zero);
+    }
+
+    [Fact]
     public void SlowCompose_WithFastWrites_KeepsWallClock()
     {
         var (fresh, repeated) = Simulate(composeMs: 80, writeMs: 2);
@@ -105,7 +126,7 @@ public class CaptureFramePacerTests
             }
 
             var start = now;
-            for (var i = 0; pacer.ContinueCatchUp(i, now - start); i++)
+            for (var i = 0; pacer.ContinueCatchUp(i, now - start, now); i++)
             {
                 now += write;
                 repeated++;
