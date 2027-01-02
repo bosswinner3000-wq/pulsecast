@@ -17,13 +17,13 @@ public sealed class HonestPreviewSurface : Panel
     public const string IdleStatusText =
         "Large honest preview — composed output plus short overlay list.\r\n"
         + "Cameras and UVC capture cards appear by plain name; modes are what the device reports.\r\n"
-        + "Your phone stays a placeholder until phone-as-a-source (3.3).\r\n"
+        + "Connect your phone with Use my phone.\r\n"
         + "Drag layers on the preview; crop/opacity live in the light inspector.";
 
     public const string IdleVerticalStatusText =
         "Portrait canvas — same sources, own crop and layout.\r\n"
         + "Also send to can publish this canvas to a second destination (Milestone 5.2).\r\n"
-        + "Save a copy still records the landscape canvas; a separate vertical file is not wired yet.";
+        + "To record this canvas, choose Record to this PC under Also send to.";
 
     public const string PrivacyCoverText = "Privacy off — preview cleared.";
 
@@ -62,7 +62,7 @@ public sealed class HonestPreviewSurface : Panel
         AccessibleDescription =
             "Shows the same letterboxed composition sent to the encoder, including overlays. "
             + "Vertical toggles the portrait canvas. Privacy off clears it immediately. "
-            + "Cameras and capture cards bind by plain name. Your phone stays a placeholder. Not Studio Mode.";
+            + "Cameras and capture cards bind by plain name. Connect your phone with Use my phone. Not Studio Mode.";
         ResizeRedraw = true;
         _slot.Changed += OnSlotChanged;
         _verticalSlot.Changed += OnSlotChanged;

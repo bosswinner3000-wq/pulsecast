@@ -13,7 +13,8 @@ public class BrandLogoTests
     [Fact]
     public void MainWindow_ShowsLogoAndIcon() => Sta.Run(() =>
     {
-        var w = new MainWindow();
+        using var rig = new Rig();
+        var w = new MainWindow(rig.Open());
         try
         {
             Assert.Same(BrandLogo.WindowIcon, w.Icon);

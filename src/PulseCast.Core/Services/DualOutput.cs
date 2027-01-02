@@ -31,17 +31,19 @@ public static class DualOutput
 
     /// <summary>
     /// Builds the also-send-to lane config: vertical canvas size, separate destination/URL/key.
-    /// Save a copy stays on the primary (landscape) lane.
+    /// Save a copy stays on the primary (landscape) lane. Record to this PC on this lane
+    /// writes the vertical canvas to its own file. The encoder is the one chosen for the session.
     /// </summary>
     public static StreamConfig BuildAlsoLaneConfig(StreamConfig primary, VerticalCanvas vertical)
     {
         ArgumentNullException.ThrowIfNull(primary);
         ArgumentNullException.ThrowIfNull(vertical);
 
+        var record = VerticalRecording.IsSelected(primary.AlsoSendTo);
         return new StreamConfig
         {
-            ServerUrl = primary.AlsoServerUrl,
-            StreamKey = primary.AlsoStreamKey,
+            ServerUrl = record ? string.Empty : primary.AlsoServerUrl,
+            StreamKey = record ? string.Empty : primary.AlsoStreamKey,
             Encoder = primary.Encoder,
             ResolvedFfmpegEncoder = primary.ResolvedFfmpegEncoder,
             CompositionMode = primary.CompositionMode,
@@ -58,8 +60,10 @@ public static class DualOutput
             Destination = string.IsNullOrWhiteSpace(primary.AlsoSendTo) ? Off : primary.AlsoSendTo.Trim(),
             Platform = OutputDestination.ToPlatform(
                 string.IsNullOrWhiteSpace(primary.AlsoSendTo) ? Off : primary.AlsoSendTo.Trim()),
-            RecordLocally = false,
-            LocalRecordingPath = null,
+            RecordLocally = record,
+            LocalRecordingPath = record
+                ? VerticalRecording.NewFilePath(primary.LocalRecordingPath, DateTime.Now)
+                : null,
             AlsoSendTo = Off,
             AlsoServerUrl = string.Empty,
             AlsoStreamKey = string.Empty,

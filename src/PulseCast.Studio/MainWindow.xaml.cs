@@ -1,7 +1,11 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
+using PulseCast.App.Capture.Wgc;
+using PulseCast.App.Services;
 using PulseCast.Studio.Theme;
 using PulseCast.Studio.ViewModels;
 
@@ -9,33 +13,94 @@ namespace PulseCast.Studio;
 
 public partial class MainWindow : Window
 {
-    public MainWindow() : this(new ShellViewModel())
-    {
-    }
+    private bool _discoverDevices;
+    private bool _shutdownDone;
 
-    public MainWindow(ShellViewModel viewModel)
+    public MainWindow()
     {
         InitializeComponent();
+        _discoverDevices = true;
+        Connect(new ShellViewModel(new StreamService(), CreateHost(this)));
+    }
+
+    internal MainWindow(ShellViewModel viewModel)
+    {
+        InitializeComponent();
+        Connect(viewModel);
+    }
+
+    public ShellViewModel ViewModel { get; private set; } = null!;
+
+    private static SessionHost CreateHost(MainWindow window) => new()
+    {
+        Post = action => window.Dispatcher.BeginInvoke(action),
+        PickSource = async () =>
+        {
+            var (selection, item) = await WgcSourcePicker.PickItemAsync(new WindowInteropHelper(window).Handle);
+            return new PickedSource(selection, item is null ? null : CaptureSourceChoice.FromItem(item));
+        }
+    };
+
+    private void Connect(ShellViewModel viewModel)
+    {
         var workArea = SystemParameters.WorkArea;
         Width = Math.Max(MinWidth, Math.Min(Width, workArea.Width));
         Height = Math.Max(MinHeight, Math.Min(Height, workArea.Height));
+
         ViewModel = viewModel;
+        KeyBox.Password = viewModel.StreamKey;
+        AlsoKeyBox.Password = viewModel.AlsoStreamKey;
         DataContext = viewModel;
         if (viewModel.IsLightTheme)
         {
             ThemeManager.Apply(Resources, true);
         }
 
+        Preview.Attach(viewModel.Preview);
         viewModel.PropertyChanged += OnViewModelChanged;
-        Closed += (_, _) => viewModel.PropertyChanged -= OnViewModelChanged;
+        Loaded += OnLoaded;
+        Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            viewModel.PropertyChanged -= OnViewModelChanged;
+            Preview.Detach();
+            _ = viewModel.ShutdownAsync();
+        };
     }
 
-    public ShellViewModel ViewModel { get; }
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (!_discoverDevices) return;
+        _discoverDevices = false;
+        await ViewModel.DiscoverDevicesAsync();
+    }
+
+    private async void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (_shutdownDone) return;
+        e.Cancel = true;
+        await ViewModel.ShutdownAsync();
+        if (_shutdownDone) return;
+        _shutdownDone = true;
+        _ = Dispatcher.BeginInvoke(Close);
+    }
+
+    // PasswordBox has no bindable password, so keys pass through here.
+    private void OnKeyChanged(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is null) return;
+        var box = (PasswordBox)sender;
+        if (box == KeyBox) ViewModel.StreamKey = box.Password;
+        else ViewModel.AlsoStreamKey = box.Password;
+    }
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
         switch (e.PropertyName)
         {
+            case nameof(ShellViewModel.IsHidden):
+                Preview.SetCovered(ViewModel.IsHidden);
+                break;
             case nameof(ShellViewModel.IsLightTheme):
                 ThemeManager.Apply(Resources, ViewModel.IsLightTheme);
                 break;

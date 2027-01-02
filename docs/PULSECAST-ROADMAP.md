@@ -543,6 +543,7 @@ Release 1.0 is the point where the approved scope below is done, not a date. The
 
 - Every done-when above for 1.x through 6.x is met, with honest PASS or NOT RUN where hardware evidence applies, subject to these amendments:
   - 1.3: the 30-minute final soak replaces the 60-minute sync run, and the drift limit is 33 ms
+  - 1.3 and 1.5: NOT RUN is not acceptable for the two required RTMP/RTMPS hardware checks below
   - 2.3: recording the vertical canvas on the second output meets the recording requirement
   - 5.3: the OS virtual camera output is excluded
   - 5.4: the local web remote meets the requirement
@@ -572,11 +573,26 @@ Release 1.0 is the point where the approved scope below is done, not a date. The
 - The extension API, built last in 6.2, meets the 6.2 done-when
 - The OBS benchmark method is written, and numbers are published only if it has been run
 
+### RTMP/RTMPS verification
+
+Colin approved this verification of the existing RTMP/RTMPS support on Jan 2, 2027.
+
+- A Windows CI test streams from the WPF app path through the bundled custom LGPL FFmpeg build to a local test server and verifies that video and audio arrive. The test is added after the WPF window is connected to the engine (PR #50) and the custom FFmpeg build lands (PR #54)
+- The same CI coverage includes reconnecting after a dropped connection, RTMPS rejecting a bad certificate, and two destinations streaming at once. CI uses local test servers only
+- If the bundled build has no storage yet, CI builds it in the same workflow and passes it to the test job without publishing it
+
+These two hardware checks are required during the final Dell pass. Each must PASS, and NOT RUN is not acceptable:
+
+- One successful live stream from the installed WPF app to a real platform
+- The 30-minute soak, run over RTMP
+
+Colin approved this one real-platform test. Ask him before using the Dell. He types his stream key into the app himself, and the key never goes in chat, logs, files, or evidence.
+
 ### Polish and final checks
 
 - The installer ships the new WPF interface, which replaces the WinForms window once it covers everything that window does
 - Developer options such as the MediaMTX destination are hidden, technical messages are rewritten in plain words, and the app has an icon
-- A full hardware pass on the installed WPF app covers themes, DPI, accessibility, and a 30-minute soak. Dell testing needs Colin's approval first
+- A full hardware pass on the installed WPF app covers themes, DPI, accessibility, and the required RTMP/RTMPS checks above, including the 30-minute soak over RTMP. Dell testing needs Colin's approval first
 - Colin has decided code signing, pricing, payments, and timing. Any payment code stays off behind a feature flag until he approves it
 - Both Windows CI runs pass on the release commit
 - The release notes and docs list the excluded items below as post-1.0 and not built
@@ -629,6 +645,7 @@ These are post-1.0 and not built. See Beyond 1.0.
 - Windows-first is a choice; it is also a limit
 - Importing every OBS collection, or running OBS plugins unchanged, is not a credible near-term promise
 - Release 1.0 has no OS virtual camera output and no native phone app; both are post-1.0 and not built. A second canvas adds encoder load
+- The browser phone camera sends at most 15 frames per second. It sends video only, with no phone microphone audio. PulseCast does not announce itself on the network, and the phone's camera can be flipped only on the phone
 
 Overpowering OBS, on this page, means becoming the better default for Windows streamers who want to go live with a clear picture and few decisions — and then earning performance and reliability with published evidence. It does not mean this app already matches OBS, or that every later feature gets a visible control.
 

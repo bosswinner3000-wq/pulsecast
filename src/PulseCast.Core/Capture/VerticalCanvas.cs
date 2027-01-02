@@ -11,7 +11,7 @@ public sealed class VerticalCanvas
         "Also send to routes this vertical canvas to a second destination; landscape stays on the primary. Live dual-destination receiver testing is still pending.";
 
     public const string RecordingHonesty =
-        "Save a copy records the landscape canvas beside Go live. Vertical publish uses Also send to (Milestone 5.2); a separate vertical file is optional via Record to this PC on that lane later.";
+        "Save a copy records the landscape canvas. To record a separate vertical file, choose Record to this PC under Also send to.";
 
     private readonly Dictionary<string, VerticalLayerPlacement> _placements = new(StringComparer.Ordinal);
     private readonly object _gate = new();

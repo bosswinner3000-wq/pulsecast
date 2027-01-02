@@ -176,6 +176,8 @@ public class ReplayBufferTests
     public void FfmpegMuxer_MissingMediaFoundation_ExplainsMediaFeaturePack()
     {
         Assert.Contains("Media Feature Pack", FfmpegReplayMp4Muxer.DescribeFailure("[h264_mf] could not find any MFT for the given media type"));
+        Assert.Contains("Media Feature Pack", FfmpegReplayMp4Muxer.DescribeFailure("[h264_mf] DLL mfplat.dll failed to open"));
+        Assert.Contains("Media Feature Pack", FfmpegReplayMp4Muxer.DescribeFailure("[h264_mf] could not initialize MediaFoundation"));
         Assert.DoesNotContain("Media Feature Pack", FfmpegReplayMp4Muxer.DescribeFailure("disk full"));
     }
 

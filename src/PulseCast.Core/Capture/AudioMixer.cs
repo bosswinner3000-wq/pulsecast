@@ -15,10 +15,13 @@ public sealed class AudioMixer
     {
         Microphone = new AudioMixerChannel(AudioMixerChannelId.Microphone, "Microphone");
         Desktop = new AudioMixerChannel(AudioMixerChannelId.Desktop, "Desktop audio");
+        Monitor = new HeadphoneMonitor(this, HeadphoneMonitor.CreateDefaultBackend());
     }
 
     public AudioMixerChannel Microphone { get; }
     public AudioMixerChannel Desktop { get; }
+    /// <summary>Local headphone playback of the sources marked for monitoring.</summary>
+    public HeadphoneMonitor Monitor { get; }
 
     /// <summary>
     /// Per-source routing beyond mic + desktop waits on richer 3.x source graphs.
@@ -26,11 +29,8 @@ public sealed class AudioMixer
     public string MultiSourceRoutingHonesty { get; } =
         "Mic and desktop only for now — multi-source audio routing comes later.";
 
-    /// <summary>
-    /// Monitor checkboxes store a per-source mark only. Headphone/speaker playback is not wired.
-    /// </summary>
     public string MonitoringHonesty { get; } =
-        "Monitor is a per-source mark only — headphone and speaker playback is not wired yet, so checking Monitor does not play audio locally.";
+        "Monitor plays a source in your headphones while capture runs. Listen on a different device from the one desktop audio records. If this PC has only one output device, turning Monitor on or off can briefly interrupt desktop audio for viewers. Use headphones so your microphone doesn't pick it up.";
 
     /// <summary>
     /// Meters show processed mix peaks from the capture session, not a simulated hardware loopback.

@@ -73,9 +73,10 @@ Read `docs/PROGRESS.md` and `docs/ARCHITECTURE.md` at session start, alongside t
 - **Never weaken timeouts, read deadlines, lockouts, or TLS checks just to make a flaky test pass.**
   Diagnose root cause systematically; if a root cause can't be confirmed from available logs,
   mark it `NEEDS CONFIRMATION` rather than inventing an explanation.
-- **FFmpeg is never downloaded or auto-installed by PulseCast.** Lookup order: configured path →
-  next to app → PATH. Use only a trusted `ffmpeg.exe`; verify license before bundling (legal
-  decision for Colin).
+- **FFmpeg is never downloaded or auto-installed by the PulseCast app.** Lookup order: configured path →
+  verified `ffmpeg\` bundle → next to app → PATH. Only installer packaging fetches the pinned LGPL
+  build (`docs/FFMPEG.md`). Never commit the binary or distribute it without its source archive.
+  FFmpeg license compliance remains Colin's decision.
 
 ## 5. Dell hardware, UI, and network test safety
 
@@ -92,8 +93,8 @@ Read `docs/PROGRESS.md` and `docs/ARCHITECTURE.md` at session start, alongside t
   against a real live production stream key. LAN servers (Remote, phone pairing) bind to local
   interfaces only, keep random pairing codes, expiry, per-client lockouts, read timeouts, and
   connection caps. **Never add port forwarding, UPnP exposure, WAN relaying, or public bind
-  (`0.0.0.0` exposure beyond LAN without auth) for Remote/phone features.** Local HTTPS remains
-  deferred unless Colin approves it.
+  (`0.0.0.0` exposure beyond LAN without auth) for Remote/phone features.** Colin approved local
+  HTTPS for the browser phone camera on Jan 2, 2027 (self-signed, DPAPI-protected key).
 - Record hardware results honestly as **PASS / FAIL / NOT RUN / BLOCKED** with commit hash and
   evidence path. Never claim a soak, sync, or DPI pass that wasn't actually run to completion.
 
@@ -140,7 +141,7 @@ These behaviors are already fixed and verified; protect them with tests when tou
 5. **Honest scope boundaries — never promised:** running OBS plugins unchanged, browser source,
    deep VST rack, wireless phone screen mirroring (AirPlay/Android cast), non-Windows OS support.
    Known unbuilt items (as of Dec 31, 2026 — verify in code): live Windows camera frames (in progress
-   on `feat/live-camera-capture`), WebRTC browser phone ingest + trusted local HTTPS, headphone
+   on `feat/live-camera-capture`), phone mic audio for the browser phone camera, headphone
    monitoring audio ("Monitor (mark only)" is mark-only), OS virtual camera driver, timed Fade,
    separate vertical recording, persisted layouts/sources, installer/updater/rollback, OBS import,
    payments/pricing.

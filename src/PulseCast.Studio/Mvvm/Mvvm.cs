@@ -26,6 +26,9 @@ public abstract class ObservableObject : INotifyPropertyChanged
 
 public sealed class RelayCommand(Action execute, Func<bool>? canExecute = null) : ICommand
 {
+    public static RelayCommand Async(Func<Task> execute, Func<bool>? canExecute = null) =>
+        new(() => _ = execute(), canExecute);
+
     public event EventHandler? CanExecuteChanged;
 
     public bool CanExecute(object? parameter) => canExecute?.Invoke() ?? true;

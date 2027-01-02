@@ -28,13 +28,22 @@
     <PackageReference Include="System.Drawing.Common" Version="10.0.16" />
     <!-- DPAPI for opt-in saved stream keys. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <!-- QR code for phone pairing (MIT). -->
+    <PackageReference Include="QRCoder" Version="1.10.0" />
     <!-- Installer hooks and updates. Keep in step with the vpk version in scripts/Build-Installer.ps1. -->
     <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Pinned FFmpeg inputs and their notices. scripts/ffmpeg/build-ffmpeg.sh reads the same files. -->
+    <EmbeddedResource Include="Licenses\*" LogicalName="Licenses.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="PulseCast.App" />
     <InternalsVisibleTo Include="PulseCast.App.Tests" />
     <InternalsVisibleTo Include="PulseCast.EnginePerf" />
+    <InternalsVisibleTo Include="PulseCast.Studio" />
+    <InternalsVisibleTo Include="PulseCast.Studio.Tests" />
   </ItemGroup>
 </Project>

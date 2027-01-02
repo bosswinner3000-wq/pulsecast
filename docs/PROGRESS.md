@@ -26,6 +26,17 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **6.1 phase 3: quiet updates (PR #36)** | **Merged** (`3699045`) |
 | **6.1 phase 5: local reports (PR #44)** | **In review on `cursor/local-reports-a6f9`** |
 
+## Browser phone camera with local HTTPS
+
+Colin approved local HTTPS on Jan 2, 2027. When no USB or Phone Link camera is listed, Use my phone starts an HTTPS listener on the PC's private network address and shows a QR code that pairs in one scan, with the address and pairing code as a fallback. The QR code is generated with QRCoder (MIT). The certificate is self-signed, created on the PC, reused across runs, and stored as DPAPI CurrentUser ciphertext. The user accepts the phone browser's certificate warning. The browser decides how long to remember that choice.
+
+- The page sends JPEG frames over HTTPS, up to 15 fps at 720p or 1080p, with flip camera. Frames reach the Your phone layer through the normal camera pump. This replaces the WebRTC transport named in the roadmap.
+- The pairing code keeps its 30-minute expiry and per-client lockout. It is exchanged for a random session token that expires after 30 idle minutes or 12 hours in total. One phone at a time. Read timeouts and the 16-connection cap match the remote, with at most 8 connections per device.
+- After 5 seconds without frames both sides show Reconnecting, and the feed resumes without pairing again. Privacy off drops phone frames and turns off the phone camera; the user taps Start camera again after the next Go live. The PC enforces this even if the phone was offline at the time.
+- Not built: phone microphone audio, network announcement, and flipping the camera from the PC. PulseCast Remote stays on HTTP with its own code.
+
+Desktop Edge on a cloud VM with a simulated camera, after clicking through the real certificate warning: **PASS** for decoding the QR code and pairing from its link, manual pairing, frames reaching the layer, flip, quality, reconnect, privacy blanking, reload, and stop. Automated test results are recorded on the PR. Real iPhone Safari and Android Chrome, Dell check, and frames reaching an encoder: **NOT RUN**. Public reports disagree on whether iOS Safari allows the camera after clicking through a self-signed certificate warning: **NEEDS CONFIRMATION**.
+
 ## Frame processing (PR #30)
 
 `CapturePipeBridge` reads back and composes only the newest screen frame in each output slot. `WgcCaptureSource` holds that frame until the slot and reuses its staging texture and frame buffers. `StreamService` skips the per-frame copy when replay, virtual camera, and studio are off. Privacy off discards the held frame. Automated tests: **PASS** in Windows CI on `5bff297`; results for the final head are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
@@ -50,11 +61,23 @@ Theme switching, panel collapse, and the Settings panel work. Every engine contr
 
 Approved default: after "Hide everything", the stream ends cleanly. This default was chosen on Jan 1, 2027 when Colin skipped the question, and he can change it. The go live slice will connect it here. The setup guide will open automatically on first launch once that slice is built.
 
-Next WPF slice: preview.
+Slice 2 connects `PulseCast.Studio` to `PulseCast.Core`: screen picking, preview while live, Go live and stop, Hide everything, status, click-only quality step-down, output settings, and opt-in saved keys. Destination, encoder discovery, sound device, and screen picker rules moved from `MainForm` into `OutputSettings.cs`, and both windows use them. `SessionEvents` delivers engine events to the UI thread and stops the session on close. Hide everything goes through `StreamSessionController.TurnPrivacyOff` (PR #37), which ends a starting or running stream. Settings save when the panel closes, and an unreadable settings file is left alone. Replay, studio mode, virtual camera, and hotkey values carry over unchanged. No licenses view yet, because its data is not on `main`. Local run with a stub encoder and fake capture: **PASS** (34 of 34). Real screen picker, real streaming, and Dell checks: **NOT RUN**.
+
+Next WPF slice: first-run guide. It and later screens use the `BrandLogo` control.
 
 ## Engine performance test in CI
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
+
+## 6.1 phase 4: LGPL FFmpeg and the Windows encoder
+
+Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. A follow-up adds a minimal LGPL FFmpeg build in CI with a matching source archive, installer bundling, and an **Open-source licenses** view. The build and its sources are stored in the `ffmpeg-9.0.2-pulsecast1` prerelease. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
+
+- Windows N and KN editions need the Media Feature Pack for `h264_mf`. Without it there is no fallback encoder and replay saving fails.
+- On busy synthetic content `h264_mf` produced more than a 500 kbps request. Real screen content: **NEEDS CONFIRMATION**.
+- Open for Colin: patent review.
+- CI results are recorded on PRs #43 and #54.
+- Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
 
 ## Background replay encoding
 
@@ -62,7 +85,15 @@ Live replay frames are copied into a one-frame slot and encoded on a background 
 
 ## Timed Fade
 
-In studio mode, choosing Fade makes Take blend from the last shown frame into the new layout over a fixed half second. `CapturePipeBridge` does the blend on the CPU for the landscape and vertical canvases, so the preview, stream, and replay show the same frames. Cut stays the default. Hide everything cancels any fade and drops its snapshot at once, and blended frames pass the same privacy checks as other frames. The WPF studio controls are not connected on this branch; a host that takes through `SessionCommandController.Take` gets Fade with no extra code. Automated tests with simulated frames: **PASS** (60 related tests locally); CI results are recorded on the PR. Dell hardware check and real UI: **NOT RUN**.
+In studio mode, choosing Fade makes Take blend from the last shown frame into the new layout over a fixed half second. `CapturePipeBridge` does the blend on the CPU for the landscape and vertical canvases, so the preview, stream, and replay show the same frames. Cut stays the default. Hide everything cancels any fade and drops its snapshot at once, and blended frames pass the same privacy checks as other frames. The WPF studio controls are not connected on this branch; a host that takes through `SessionCommandController.Take` gets Fade with no extra code. Automated tests with simulated frames: **PASS**; CI results are recorded on the PR. Dell hardware check and real UI: **NOT RUN**.
+
+## Separate vertical recording
+
+Choosing Record to this PC under Also send to records the vertical canvas to its own MP4. `VerticalRecording` in `PulseCast.Core` names a new `vertical-yyyyMMdd-HHmmss.mp4` file for each session in the same folder as the landscape recording. The lane uses the encoder chosen for the session and its own FFmpeg process. A failure stays on that lane. A recorder that blocks the shared capture loop for 15 seconds is ended so landscape output continues. The recorder is never relaunched over its file. On stop, FFmpeg finishes the file and the lane status shows where it was saved, or warns that it may be incomplete. Save a copy still records only the landscape canvas.
+
+This also fixes a startup deadlock in dual output with screen capture: `CapturePipeBridge` held back landscape video until the vertical encoder connected, but that encoder starts only after landscape audio connects, and FFmpeg opens audio only after reading video. When the primary stream reconnects while the second output is running, only the landscape pipes are replaced, so the vertical output continues.
+
+Automated tests: `tests/PulseCast.App.Tests/VerticalRecordingTests.cs`. A run with fake capture and real FFmpeg on a cloud VM produced two finished MP4 files. Dell hardware check: **NOT RUN**.
 
 ## Milestone 6.3
 
@@ -174,3 +205,9 @@ dotnet test .\tests\PulseCast.AvSkew.Tests\PulseCast.AvSkew.Tests.csproj -c Rele
 ## One-clock audio mixer (PR #38)
 
 `AudioMixPipeline` mixes mic and desktop audio on one clock, producing one 10 ms chunk for every 10 ms elapsed. Each source has its own buffer with a 20 ms cushion, and idle sources contribute silence. Audio captured before FFmpeg connects to the audio pipe is discarded. Automated tests: **PASS** in Windows CI on `835fbdb`; results for the final head are recorded on the PR. Dell hardware check and A/V sync measurement: **NOT RUN**.
+
+## Headphone monitoring
+
+**Monitor** on each mixer source now plays that source locally. It is off by default. `HeadphoneMonitor` in Core holds the device choice and status, and playback runs on its own thread behind a short queue, so a slow or failing device cannot stall or change the live mix. Privacy off and stop end playback.
+
+Monitoring plays on a device other than the one desktop audio records. Only when the PC has a single output device may it share that device: desktop capture then switches to Windows process loopback that leaves out PulseCast, and switches back when monitoring stops or another output device appears. Switching can briefly interrupt desktop audio. Otherwise, or where process loopback is unavailable (before Windows build 20348), monitoring stays silent on the recorded device and asks for another one. Automated test results are recorded on the PR for `cursor/headphone-monitoring-6f99`. Dell hardware check: **NOT RUN**.

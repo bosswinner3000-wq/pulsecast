@@ -66,6 +66,9 @@ public sealed class StreamService : IAsyncDisposable
     /// <summary>Pumps bound camera / capture-card frames onto preview layers during a session.</summary>
     public CameraLayerCapturePump CameraFrames { get; }
 
+    /// <summary>Browser phone camera over local HTTPS. Off until started.</summary>
+    internal PulseCast.App.Capture.Phone.PhoneCameraHost PhoneCamera { get; set; }
+
     /// <summary>Portrait second canvas (Milestone 2.3) — own crop/layout; not Studio Mode.</summary>
     public VerticalCanvas Vertical { get; } = new();
 
@@ -112,7 +115,10 @@ public sealed class StreamService : IAsyncDisposable
         _cameraFactory = cameraFactory ?? throw new ArgumentNullException(nameof(cameraFactory));
         Layouts = new LayoutSession(Layers, Cameras);
         Studio.Fade = Layers.Fade;
-        CameraFrames = new CameraLayerCapturePump(Layers, Cameras, _cameraFactory);
+        var phoneFeed = new PulseCast.App.Capture.Phone.PhoneCameraFeed();
+        PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(phoneFeed, Cameras);
+        CameraFrames = new CameraLayerCapturePump(
+            Layers, Cameras, new PulseCast.App.Capture.Phone.PhoneCameraSourceFactory(_cameraFactory, phoneFeed));
         Lanes.Changed += () => ReportRecorder?.ObserveLanes(Lanes.Primary.Status, Lanes.Also?.Status ?? StreamStatus.Stopped);
         _progressParser.ProgressUpdated += snapshot =>
         {
@@ -315,8 +321,7 @@ public sealed class StreamService : IAsyncDisposable
 
             if (!FfmpegLocator.TryResolve(FfmpegPath, out var resolvedFfmpeg))
             {
-                LastFailure =
-                    "FFmpeg was not found. Place ffmpeg.exe next to the app, set an absolute FfmpegPath, or add it to PATH. PulseCast never downloads FFmpeg.";
+                LastFailure = FfmpegLocator.DescribeMissing();
                 SetStatus(StreamStatus.Failed);
                 return;
             }
@@ -574,6 +579,7 @@ public sealed class StreamService : IAsyncDisposable
     public void PrivacyOff()
     {
         // Preview cover first so the UI never shows a stale composite after the click.
+        PhoneCamera.SetHidden(true);
         Preview.ShowPrivacyCover();
         VerticalPreview.ShowPrivacyCover();
         Studio.SetPrivacyCover(true);
@@ -604,6 +610,7 @@ public sealed class StreamService : IAsyncDisposable
         if (Preview.IsPrivacyCoverVisible) Preview.ClearPrivacyCover();
         if (VerticalPreview.IsPrivacyCoverVisible) VerticalPreview.ClearPrivacyCover();
         if (Studio.IsPrivacyCoverVisible) Studio.SetPrivacyCover(false);
+        PhoneCamera.SetHidden(false);
     }
 
     private void ThrowIfPrivacyEnding()
@@ -677,6 +684,11 @@ public sealed class StreamService : IAsyncDisposable
             Preview.ClearPrivacyCover();
             VerticalPreview.ClearPrivacyCover();
             Studio.SetPrivacyCover(false);
+            PhoneCamera.SetHidden(false);
+            if (_privacyEnding)
+            {
+                PhoneCamera.SetHidden(true);
+            }
         }
 
         AttachPreviewOutputs();
@@ -813,6 +825,7 @@ public sealed class StreamService : IAsyncDisposable
         }
 
         _disposed = true;
+        PhoneCamera.Stop();
         // Always take the gate via StopAsync so an in-flight Start cannot orphan a child.
         try
         {
@@ -1019,6 +1032,13 @@ public sealed class StreamService : IAsyncDisposable
                 if (!IsAlsoLaneActive())
                 {
                     await RecreateCaptureBridgeAsync(config, generation).ConfigureAwait(false);
+                }
+                else if (_captureBridge is { PublishesVertical: true } shared)
+                {
+                    // The old landscape pipes cannot accept a second client.
+                    shared.ReopenLandscapePipes();
+                    config.CaptureVideoPipePath = shared.VideoPipePath;
+                    config.CaptureAudioPipePath = shared.AudioPipePath;
                 }
             }
 
@@ -1512,6 +1532,9 @@ public sealed class StreamService : IAsyncDisposable
 
     private void PrepareLanes(StreamConfig config)
     {
+        LastVerticalRecordingPath = null;
+        _verticalStartFailed = false;
+        _verticalStalled = false;
         Lanes.DisableAlso();
         Lanes.Primary.DestinationLabel = config.Destination;
         Lanes.Primary.Reset(StreamStatus.Stopped);
@@ -1543,6 +1566,8 @@ public sealed class StreamService : IAsyncDisposable
            && (TransientDisconnectOverride?.Invoke(exitCode)
                ?? FfmpegExitMessage.IsTransientRtmpDisconnect(exitCode))
            && _alsoConfig is not null
+           // A relaunch would overwrite the vertical recording.
+           && !VerticalRecording.IsRecordingLane(_alsoConfig)
            && _resolvedFfmpegPath is not null
            && (_alsoConfig.InputKind != CaptureInputKind.WindowsCapture || _captureSession is not null);
 
@@ -1571,7 +1596,50 @@ public sealed class StreamService : IAsyncDisposable
 
         _alsoConfig = CloneConfig(also);
         _alsoStreamKey = also.StreamKey;
-        return await LaunchAlsoPublisherAsync(also, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+        if (!VerticalRecording.IsRecordingLane(also))
+        {
+            return await LaunchAlsoPublisherAsync(also, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+        }
+
+        LastVerticalRecordingPath = also.LocalRecordingPath;
+        try
+        {
+            VerticalRecording.PrepareFolder(also.LocalRecordingPath!);
+            var launched = await LaunchAlsoPublisherAsync(also, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+            _captureBridge?.WatchVerticalWrites(VerticalStallLimit, () =>
+            {
+                // Ending a stuck recorder releases the shared pumps. The exit observer fails only this lane.
+                _verticalStalled = true;
+                launched.process.Kill(entireProcessTree: true);
+            });
+            return launched;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Keep the failure on this lane: the exit observer marks only it as failed.
+            _verticalStartFailed = true;
+            LastAlsoStderrRedacted = DiagnosticRedactor.RedactException(ex, SessionSecrets(primary));
+            return (new Process(), Task.FromResult(-1));
+        }
+    }
+
+    private bool _verticalStartFailed;
+    private volatile bool _verticalStalled;
+
+    /// <summary>How long the vertical recorder may block a write. FFmpeg can pause one input for several seconds while probing.</summary>
+    internal TimeSpan VerticalStallLimit { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>File used by the latest vertical recording.</summary>
+    public string? LastVerticalRecordingPath { get; private set; }
+
+    private void NoteVerticalRecordingOutcome(bool finishedCleanly)
+    {
+        if (VerticalRecording.IsRecordingLane(_alsoConfig) && !_verticalStartFailed)
+        {
+            var path = _alsoConfig!.LocalRecordingPath!;
+            Lanes.Also?.SetRecordingNote(
+                VerticalRecording.DescribeOutcome(path, finishedCleanly, VerticalRecording.HasContent(path)));
+        }
     }
 
     private async Task<(Process process, Task<int> exited)> LaunchAlsoPublisherAsync(
@@ -1730,6 +1798,7 @@ public sealed class StreamService : IAsyncDisposable
                 _alsoProcess = null;
                 try { process.Dispose(); } catch { /* ignore */ }
                 primaryStillActive = IsPrimaryLaneActive();
+                NoteVerticalRecordingOutcome(code == 0);
 
                 if (code == 0)
                 {
@@ -1762,7 +1831,11 @@ public sealed class StreamService : IAsyncDisposable
 
                 if (!attemptRepublish)
                 {
-                    var failure = DiagnosticRedactor.Redact(FfmpegExitMessage.Describe(code), SessionSecrets(streamKey));
+                    var failure = _verticalStartFailed
+                        ? VerticalRecording.StartFailedMessage
+                        : _verticalStalled
+                        ? VerticalRecording.StalledMessage
+                        : DiagnosticRedactor.Redact(FfmpegExitMessage.Describe(code), SessionSecrets(streamKey));
                     Lanes.Also?.SetFailed(failure);
                     if (!primaryStillActive)
                     {
@@ -1948,6 +2021,7 @@ public sealed class StreamService : IAsyncDisposable
             return;
         }
 
+        var finishedCleanly = false;
         try
         {
             if (IsProcessAlive(process))
@@ -1965,19 +2039,41 @@ public sealed class StreamService : IAsyncDisposable
                     // Graceful quit is best-effort.
                 }
 
-                if (!await WaitForExitBoundedAsync(process, GracefulQuitDeadline).ConfigureAwait(false))
+                // Closing the capture pipes and 'q' both let FFmpeg finish the MP4.
+                if (await WaitForExitBoundedAsync(process, GracefulQuitDeadline).ConfigureAwait(false))
+                {
+                    finishedCleanly = ExitedCleanly(process);
+                }
+                else
                 {
                     try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
                     await WaitForExitBoundedAsync(process, ForcedExitDeadline).ConfigureAwait(false);
                 }
             }
+            else
+            {
+                finishedCleanly = ExitedCleanly(process);
+            }
         }
         finally
         {
+            NoteVerticalRecordingOutcome(finishedCleanly);
             await AwaitAlsoDrainsAsync(DrainDeadline).ConfigureAwait(false);
             try { process.Dispose(); } catch { /* ignore */ }
             _alsoStdoutDrainTask = null;
             _alsoStderrDrainTask = null;
+        }
+    }
+
+    private static bool ExitedCleanly(Process process)
+    {
+        try
+        {
+            return process.ExitCode == 0;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 

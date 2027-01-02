@@ -27,7 +27,7 @@ Add a second destination as **Also send to** (not a protocol class), route lands
 - **Live dual receiver proof** — publisher path unit-tested; both destinations receiver-proven is still outstanding soak evidence
 - **WindowsCapture dual reconnect** — shared capture bridge is not torn down when the peer lane is still active; landscape pipe recreate while also is live is limited (synthetic dual reconnect is covered)
 - **Also send to + Record to this PC** — rejected in validation for now (publish destinations only)
-- **Separate vertical recording file** — not wired; Save a copy stays on the landscape/primary lane
+- **Separate vertical recording file** — wired later: Record to this PC under Also send to writes its own MP4. Save a copy stays on the landscape/primary lane
 - Live dual-destination ingest, live SRT/WHIP servers, and Dell hardware — **NOT RUN** (deferred to the post-5.5 hardware/network pass)
 
 ## Acceptance matrix
