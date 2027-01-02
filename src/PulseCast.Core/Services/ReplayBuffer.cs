@@ -388,6 +388,13 @@ public sealed partial class ReplayBuffer : IDisposable
             return false;
         }
 
+        // Some Windows versions turn a device name into \\.\CON here, so check the name as given.
+        if (IsReservedDeviceName(Path.GetFileName(candidate)))
+        {
+            error = "Replay filename uses a reserved Windows device name.";
+            return false;
+        }
+
         var fileName = Path.GetFileName(fullPath);
         if (string.IsNullOrWhiteSpace(fileName)
             || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
@@ -420,7 +427,8 @@ public sealed partial class ReplayBuffer : IDisposable
 
     internal static bool IsReservedDeviceName(string fileName)
     {
-        var stem = Path.GetFileNameWithoutExtension(fileName);
+        // Windows treats CON.tar.mp4 and "CON .mp4" as the device too.
+        var stem = fileName.Split('.', 2)[0].TrimEnd(' ');
         return ReservedDeviceNames.Contains(stem);
     }
 
