@@ -182,3 +182,9 @@ dotnet test .\tests\PulseCast.AvSkew.Tests\PulseCast.AvSkew.Tests.csproj -c Rele
 ## One-clock audio mixer (PR #38)
 
 `AudioMixPipeline` mixes mic and desktop audio on one clock, producing one 10 ms chunk for every 10 ms elapsed. Each source has its own buffer with a 20 ms cushion, and idle sources contribute silence. Audio captured before FFmpeg connects to the audio pipe is discarded. Automated tests: **PASS** in Windows CI on `835fbdb`; results for the final head are recorded on the PR. Dell hardware check and A/V sync measurement: **NOT RUN**.
+
+## Headphone monitoring
+
+**Monitor** on each mixer source now plays that source locally. It is off by default. `HeadphoneMonitor` in Core holds the device choice and status, and playback runs on its own thread behind a short queue, so a slow or failing device cannot stall or change the live mix. Privacy off and stop end playback.
+
+Monitoring plays on a device other than the one desktop audio records. Only when the PC has a single output device may it share that device: desktop capture then switches to Windows process loopback that leaves out PulseCast, and switches back when monitoring stops or another output device appears. Switching can briefly interrupt desktop audio. Otherwise, or where process loopback is unavailable (before Windows build 20348), monitoring stays silent on the recorded device and asks for another one. Automated test results are recorded on the PR for `cursor/headphone-monitoring-6f99`. Dell hardware check: **NOT RUN**.
