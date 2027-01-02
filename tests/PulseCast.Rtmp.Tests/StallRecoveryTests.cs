@@ -108,6 +108,33 @@ public sealed class StallRecoveryTests : IAsyncLifetime
         Assert.True(started.Elapsed >= _service.OutputStallLimit, "FFmpeg exited before the watchdog could act.");
     }
 
+    [BundledFfmpegFact]
+    public async Task FrozenOutput_LeavesTheLocalCopyPlayable()
+    {
+        var first = Server();
+        var config = Dual(Config(first.Url), Server().Url);
+        config.RecordLocally = true;
+        config.LocalRecordingPath = Path.Combine(_dir, "copy.mp4");
+        _service.OutputStallLimit = TimeSpan.FromSeconds(4);
+        await Start(config);
+        // One fragment is written per keyframe, every 60 frames.
+        await Until(() => Publishers(first) is [{ VideoCount: >= 100 }, ..], "media before the stall");
+
+        Assert.Equal(0, NtSuspendProcess(_launches.First().Handle));
+        await Receiving(first, 1);
+
+        var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(_dir);
+        var source = await folder.GetFileAsync("copy.mp4");
+        var target = await folder.CreateFileAsync("check.mp4");
+        var profile = Windows.Media.MediaProperties.MediaEncodingProfile.CreateMp4(
+            Windows.Media.MediaProperties.VideoEncodingQuality.Vga);
+        var prepared = await new Windows.Media.Transcoding.MediaTranscoder().PrepareFileTranscodeAsync(source, target, profile);
+        Assert.True(prepared.CanTranscode, "Windows could not read the local copy: " + prepared.FailureReason);
+        await prepared.TranscodeAsync();
+        var properties = await target.Properties.GetVideoPropertiesAsync();
+        Assert.True(properties.Duration > TimeSpan.FromSeconds(1), $"The local copy lasts {properties.Duration}.");
+    }
+
     private static StreamConfig Config(string url) => new()
     {
         Destination = OutputDestination.CustomRtmp,

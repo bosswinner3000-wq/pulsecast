@@ -1349,7 +1349,7 @@ public sealed partial class StreamService : IAsyncDisposable
                 LocalRecordingPaths.EnsureParentDirectory(config.LocalRecordingPath);
             }
 
-            var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
+            var argumentList = KeepCopyPlayable(config, FfmpegCommandBuilder.BuildArgumentList(config));
             _primaryDelivered = false;
             _primaryLaunchedEncoder = config.ResolvedFfmpegEncoder;
             _primaryLaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
