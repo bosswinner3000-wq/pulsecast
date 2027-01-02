@@ -165,7 +165,7 @@ public class VerticalCanvasTests
         Assert.Contains("Save a copy", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("landscape", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Also send to", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("5.2", VerticalCanvas.RecordingHonesty, StringComparison.Ordinal);
+        Assert.Contains("Record to this PC", VerticalCanvas.RecordingHonesty, StringComparison.Ordinal);
         Assert.Contains("separate vertical file", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("preview/record", VerticalCanvas.DualDestinationHonesty, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("not merged", VerticalCanvas.RecordingHonesty, StringComparison.OrdinalIgnoreCase);

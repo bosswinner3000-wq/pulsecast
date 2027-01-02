@@ -102,9 +102,10 @@ public static class StreamConfigValidator
             return null;
         }
 
-        if (OutputDestination.IsRecordOnly(config.AlsoSendTo))
+        if (VerticalRecording.IsSelected(config.AlsoSendTo))
         {
-            return "Also send to does not support Record to this PC yet — pick a publish destination.";
+            // The vertical file name is generated when the session starts.
+            return null;
         }
 
         var protocol = OutputDestination.ResolveProtocol(config.AlsoSendTo);

@@ -28,6 +28,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private NamedPipeServerStream? _verticalVideoPipe;
     private NamedPipeServerStream? _verticalAudioPipe;
     private byte[]? _latestPortrait;
+    private long _portraitEpoch;
     private readonly CaptureFramePacer _pacer;
 
     public CapturePipeBridge(
@@ -118,20 +119,10 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         _videoTask = Task.Run(async () =>
         {
             var landscapeConnect = _videoPipe.WaitForConnectionAsync(token);
-            Task? verticalConnect = _verticalVideoPipe?.WaitForConnectionAsync(token);
+            // FFmpeg opens audio only after reading video, and the vertical encoder starts
+            // after the landscape one is connected. Waiting for it here would deadlock.
+            AcceptVertical(_verticalVideoPipe, token);
             await landscapeConnect.ConfigureAwait(false);
-            if (verticalConnect is not null)
-            {
-                // Vertical client may connect slightly later; do not block landscape forever.
-                try
-                {
-                    await verticalConnect.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                    // Landscape can still pump; vertical writes no-op until connected.
-                }
-            }
 
             await PumpVideoAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
@@ -139,22 +130,20 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         _audioTask = Task.Run(async () =>
         {
             var landscapeConnect = _audioPipe.WaitForConnectionAsync(token);
-            Task? verticalConnect = _verticalAudioPipe?.WaitForConnectionAsync(token);
+            // FFmpeg opens audio only after reading video, and the vertical encoder starts
+            // after the landscape one is connected. Waiting for it here would deadlock.
+            AcceptVertical(_verticalAudioPipe, token);
             await landscapeConnect.ConfigureAwait(false);
-            if (verticalConnect is not null)
-            {
-                try
-                {
-                    await verticalConnect.WaitAsync(TimeSpan.FromSeconds(15), token).ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                    // Same as video: landscape audio proceeds.
-                }
-            }
 
             await PumpAudioAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
+    }
+
+    private static void AcceptVertical(NamedPipeServerStream? pipe, CancellationToken token)
+    {
+        // The pumps check IsConnected, so a late vertical client joins on the next slot.
+        _ = pipe?.WaitForConnectionAsync(token).ContinueWith(
+            t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 
     /// <summary>
@@ -520,6 +509,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             return;
         }
 
+        // Privacy off may have arrived during the landscape write.
+        if (!_session.Privacy.TryAdmit() || _session.Privacy.Epoch != _portraitEpoch)
+        {
+            _latestPortrait = null;
+            return;
+        }
+
         try
         {
             await verticalPipe.WriteAsync(portrait, token).ConfigureAwait(false);
@@ -557,11 +553,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     {
         var vertical = _verticalCanvas;
         var layers = _layers;
-        if (vertical is null || layers is null || !vertical.Enabled)
+        // A published vertical lane keeps composing even if the preview toggle is off.
+        if (vertical is null || layers is null || (!vertical.Enabled && !_publishVertical))
         {
             return;
         }
 
+        var epoch = _session.Privacy.Epoch;
         try
         {
             // Copy base before landscape overlays mutate the shared compose buffer.
@@ -572,13 +570,15 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 VideoHeight,
                 layers,
                 vertical,
-                _compositor.Telemetry);
+                _compositor.Telemetry,
+                force: _publishVertical);
             if (portrait.Length == 0)
             {
                 return;
             }
 
             _latestPortrait = portrait;
+            _portraitEpoch = epoch;
             _verticalPreview?.Publish(portrait, vertical.Width, vertical.Height);
         }
         catch (Exception)

@@ -1898,16 +1898,18 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         var also = _alsoSendToBox.SelectedItem?.ToString() ?? DualOutput.Off;
         var enabled = DualOutput.IsEnabled(also);
         var editing = _platformBox.Enabled;
+        var publish = VerticalRecording.NeedsPublishDetails(also);
+        _alsoHonestyLabel.Text = VerticalRecording.DescribeChoice(also, _recordPathBox?.Text);
         _alsoHonestyLabel.Visible = enabled;
-        _alsoUrlLabel.Visible = enabled;
-        _alsoUrlBox.Visible = enabled;
-        _alsoKeyLabel.Visible = enabled;
-        _alsoKeyBox.Visible = enabled;
-        _saveAlsoStreamKeyToggle.Visible = enabled;
+        _alsoUrlLabel.Visible = publish;
+        _alsoUrlBox.Visible = publish;
+        _alsoKeyLabel.Visible = publish;
+        _alsoKeyBox.Visible = publish;
+        _saveAlsoStreamKeyToggle.Visible = publish;
         _alsoLaneStatusLabel.Visible = enabled;
-        _alsoUrlBox.Enabled = editing && enabled;
-        _alsoKeyBox.Enabled = editing && enabled;
-        _saveAlsoStreamKeyToggle.Enabled = editing && enabled;
+        _alsoUrlBox.Enabled = editing && publish;
+        _alsoKeyBox.Enabled = editing && publish;
+        _saveAlsoStreamKeyToggle.Enabled = editing && publish;
         if (enabled)
         {
             var protocol = OutputDestination.ProtocolLabel(also);
@@ -2451,7 +2453,12 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         };
         _encoderBox.SelectedIndexChanged += (_, _) => RefreshValidation();
         _bitrateBox.ValueChanged += (_, _) => RefreshValidation();
-        _recordPathBox.TextChanged += (_, _) => RefreshValidation();
+        _recordPathBox.TextChanged += (_, _) =>
+        {
+            _alsoHonestyLabel.Text = VerticalRecording.DescribeChoice(
+                _alsoSendToBox.SelectedItem?.ToString(), _recordPathBox.Text);
+            RefreshValidation();
+        };
         _recordToggle.CheckedChanged += (_, _) => RefreshValidation();
         _replayBufferToggle.CheckedChanged += (_, _) =>
         {

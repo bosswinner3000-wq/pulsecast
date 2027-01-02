@@ -47,6 +47,14 @@ Next WPF slice: preview.
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
+## Separate vertical recording
+
+Choosing Record to this PC under Also send to records the vertical canvas to its own MP4. `VerticalRecording` in `PulseCast.Core` names a new `vertical-yyyyMMdd-HHmmss.mp4` file for each session in the same folder as the landscape recording. The lane uses the encoder chosen for the session and its own FFmpeg process. A failure stays on that lane, and the recorder is never relaunched over its file. On stop, FFmpeg finishes the file and the lane status shows where it was saved, or warns that it may be incomplete. Save a copy still records only the landscape canvas.
+
+This also fixes a startup deadlock in dual output with screen capture: `CapturePipeBridge` held back landscape video until the vertical encoder connected, but that encoder starts only after landscape audio connects, and FFmpeg opens audio only after reading video.
+
+Automated tests: `tests/PulseCast.App.Tests/VerticalRecordingTests.cs`. A run with fake capture and real FFmpeg on a cloud VM produced two finished MP4 files. Dell hardware check: **NOT RUN**.
+
 ## Milestone 6.3
 
 The OBS comparison method is written in `docs/MILESTONE-6.3.md`. It covers dropped frames, encoder load, and the second canvas. Benchmark run: **NOT RUN**. No results exist. The run sheet and any Dell session need Colin's approval.

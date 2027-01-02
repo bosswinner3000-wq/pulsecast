@@ -23,7 +23,7 @@ public sealed class HonestPreviewSurface : Panel
     public const string IdleVerticalStatusText =
         "Portrait canvas — same sources, own crop and layout.\r\n"
         + "Also send to can publish this canvas to a second destination (Milestone 5.2).\r\n"
-        + "Save a copy still records the landscape canvas; a separate vertical file is not wired yet.";
+        + "To record this canvas, choose Record to this PC under Also send to.";
 
     public const string PrivacyCoverText = "Privacy off — preview cleared.";
 
