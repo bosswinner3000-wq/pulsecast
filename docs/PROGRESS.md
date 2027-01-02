@@ -51,11 +51,17 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 
 `CapturePipeBridge` reads back and composes only the newest screen frame in each output slot. `WgcCaptureSource` holds that frame until the slot and reuses its staging texture and frame buffers. `StreamService` skips the per-frame copy when replay, virtual camera, and studio are off. Privacy off discards the held frame. The held-frame test now changes frames from inside the pump's read, so a slow runner cannot miss the output slot (13 of 13 **PASS** in five local runs). Automated tests: **PASS** in Windows CI on `5bff297`; results for the final head are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
 
+## Stream keys stay with their server
+
+Changing the destination or the server (scheme, host, or port) sets the stream key aside in memory and clears both key boxes. Choosing that server again brings the key back. Saved ciphertext is never deleted by a switch. Saving a remembered key also saves its destination, and a small file beside the ciphertext records which server the key belongs to. The ciphertext format is unchanged, and keys from earlier versions load with the saved destination. One key per output is remembered on disk. A key whose server can't be determined stays aside. If an older key can't be pinned, only that output's destination is held back while other settings save. A key typed before its address is fixed to that server when the address field loses focus. Rollback keeps the destination that matches each saved key. Custom SRT and WHIP start with an empty address outside developer options. Real UI and installer rollback: **NOT RUN**.
+
 ## Engine timing and overload detection
 
 `CaptureFramePacer` keeps output slots on the wall clock. `CapturePipeBridge` fills missed slots by repeating the latest frame, up to 1 second per catch-up (skipped while the encoder reads too slowly), and repaints overlays on every slot so the camera keeps moving on a static screen. Frames from before privacy off are never repeated. `StreamHealthMonitor` scores the last 3 seconds, excludes repeated frames from the frame rate, and records trigger details in `pipeline-last.json`. Step-down stays click-only with the 500 kbps floor. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 Three intermittent engine test failures were addressed without longer timeouts or changed product behavior. The stall test turns off the slow-write cutoff through a test-only switch, the throwing preview sink test runs outside the parallel tests and reads only frames the pump began writing, and the simulated RTMP reconnect test uses a `cmd.exe` stub and reports its state on timeout. The cause of that reconnect timeout is **NEEDS CONFIRMATION**. Related tests: 30 of 30 **PASS** in five local runs.
+
+`StreamServiceLifecycleTests` and `StreamHealthServiceTests` now run outside the parallel tests, use `cmd.exe` stubs instead of PowerShell, and report launch count, status and redacted failure on timeout. Timeouts and product code are unchanged. `StopAsync_DuringReconnecting_DoesNotHang` had timed out twice in CI while other child-process tests were slow. Heavy CPU load reproduced that locally; what slowed the CI runner is **NEEDS CONFIRMATION**. Both classes: 18 of 18 **PASS** in five local runs, about 3 s in total.
 
 ### Startup alignment and repeated-frame warnings
 
@@ -109,13 +115,14 @@ The WPF app hides the "Local test (MediaMTX)" destination, the test pattern inpu
 
 ## 6.1 phase 4: LGPL FFmpeg and the Windows encoder
 
-Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. A follow-up adds a minimal LGPL FFmpeg build in CI with a matching source archive, installer bundling, and an **Open-source licenses** view. The build and its sources are stored in the `ffmpeg-9.0.2-pulsecast1` prerelease. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
+Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**, replaces `libx264` for Auto fallback, hardware-failure retry, replay saving, and blank, unknown, or old `x264` settings. A follow-up adds a minimal LGPL FFmpeg build in CI with a matching source archive, installer bundling, and an **Open-source licenses** view. The build and its sources are stored in the `ffmpeg-9.0.2-pulsecast2` prerelease. The probe now reads real `-encoders` flag columns such as `V....D`. The 10-sample overload warm-up is unchanged. Details: `docs/FFMPEG.md`.
 
 - Windows N and KN editions need the Media Feature Pack for `h264_mf`. Without it there is no fallback encoder, and replay saving works only through a hardware encoder.
 - On busy synthetic content `h264_mf` produced more than a 500 kbps request. Real screen content: **NEEDS CONFIRMATION**.
 - Open for Colin: patent review.
 - CI results are recorded on PRs #43 and #54.
-- Real Windows N edition, live network output, WHIP with `h264_mf`, and Dell hardware: **NOT RUN**.
+- WHIP failed with `9.0.2-pulsecast1` because FFmpeg's SChannel DTLS backend mishandles STUN packets and skips `use_srtp`. `9.0.2-pulsecast2` moves DTLS to OpenSSL, checks the receiver's certificate fingerprint, and keeps TLS on SChannel. On a Windows Server 2022 VM, WHIP to local MediaMTX, aiortc, and werift receivers, and rejection of a mismatched fingerprint: **PASS**.
+- Real Windows N edition, live network output, and Dell hardware with `9.0.2-pulsecast2`: **NOT RUN**.
 
 ## WPF remote, replay, studio mode, and app upkeep
 
@@ -231,6 +238,16 @@ Choosing Hide everything (still labeled "Privacy off" in the WinForms window; Re
 
 Automated tests with a stub encoder cover hiding first, ending the stream, graceful encoder quit while recording, and hiding during startup. CI results are recorded on the PR. Real recording and Dell hardware check: **NOT RUN**.
 
+## Remote lifetime, masking, and limits
+
+- Remote now lasts while it is used: each valid request extends it by 30 minutes, up to 12 hours in total. Lockouts are unchanged. The app updates the expiry time and shows "Remote expired" when it ends.
+- The remote page stops polling after a 403. Missing codes and codes from recent sessions are refused without counting toward a lockout.
+- Remote has a phone microphone mute, and the mute shortcut covers both microphones while the phone camera is on. Pressing it again restores only the microphones it muted. Slower commands report their final result in later status.
+- While live, the app hides the remote address and code and the phone QR code until the user chooses to show them after a warning.
+- Remote listens only on the local network address the phone camera would choose, accepts only local clients, and allows 8 connections per device.
+
+Regression tests failed before the fixes and **PASS** after them. CI results are recorded on the PR. Dell and real phone check: **NOT RUN**.
+
 ## Leftover saved-key and remote fixes
 
 - Saved keys: both restore notices (and an unreadable-preferences notice) are shown together. A failed re-save says the previously saved key will come back on the next launch, and that notice survives Go live. Key presence checks treat access errors as "may exist".
@@ -287,6 +304,10 @@ dotnet test .\tests\PulseCast.App.Tests\PulseCast.App.Tests.csproj -c Release
 dotnet test .\tests\PulseCast.AvSkew.Tests\PulseCast.AvSkew.Tests.csproj -c Release
 ```
 
+## Missing sound devices and channel handling
+
+Go live and recording now work on a PC with no microphone or no sound output. That source is left out and the status line says so. With neither device, the mixer still sends clocked silence to FFmpeg and can carry phone audio. If listing devices fails, PulseCast tries the chosen device, or the Windows default when none was chosen. A device lost after it was chosen still ends the session, and a capture fault during startup now ends the wait at once. Surround computer sound asks Windows to convert to stereo and otherwise downmixes center and surround channels itself. "Clearer voice" keeps separate filter state for left and right. Headphone monitoring reads the on/off request before the chosen device, which removes a brief open of the default device. Automated test results are recorded on the PR for `cursor/fix-audio-capture-c33d`. Dell hardware check: **NOT RUN**.
+
 ## One-clock audio mixer (PR #38)
 
 `AudioMixPipeline` mixes mic and desktop audio on one clock, producing one 10 ms chunk for every 10 ms elapsed. Each source has its own buffer with a 20 ms cushion, and idle sources contribute silence. Audio captured before FFmpeg connects to the audio pipe is discarded. Automated tests: **PASS** in Windows CI on `835fbdb`; results for the final head are recorded on the PR. Dell hardware check and A/V sync measurement: **NOT RUN**.
@@ -296,6 +317,10 @@ dotnet test .\tests\PulseCast.AvSkew.Tests\PulseCast.AvSkew.Tests.csproj -c Rele
 **Monitor** on each mixer source now plays that source locally. It is off by default. `HeadphoneMonitor` in Core holds the device choice and status, and playback runs on its own thread behind a short queue, so a slow or failing device cannot stall or change the live mix. Privacy off and stop end playback.
 
 Monitoring plays on a device other than the one desktop audio records. Only when the PC has a single output device may it share that device: desktop capture then switches to Windows process loopback that leaves out PulseCast, and switches back when monitoring stops or another output device appears. Switching can briefly interrupt desktop audio. Otherwise, or where process loopback is unavailable (before Windows build 20348), monitoring stays silent on the recorded device and asks for another one. Automated test results are recorded on the PR for `cursor/headphone-monitoring-6f99`. Dell hardware check: **NOT RUN**.
+
+## One app copy, update retries, and replay saving
+
+Only one copy of PulseCast can use a settings folder at a time, so a second copy with stale settings cannot delete a saved stream key. A second launch waits up to 5 seconds for a closing copy, then says PulseCast is already open. The staged update check and installer hooks run before this limit, and Velopack relaunches after the old copy exits. An update check that ends with an unexpected exit code is retried on later launches and skips that version only after three failures. Saving a replay with `h264_mf` gets twice the clip length, between 1 and 10 minutes. Reserved replay names such as `CON.mp4` are checked before Windows rewrites them. Automated tests with `PULSECAST_CAMERA_BACKEND=sim`: `AppUpkeepFixTests`. Installer test, real app launch, and Dell checks: **NOT RUN**.
 
 ## Milestone 6.2: update safety
 

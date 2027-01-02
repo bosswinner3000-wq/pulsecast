@@ -44,6 +44,12 @@ internal sealed partial class OutputSettings
             EncryptedServers.Add(Server(AlsoServerUrl));
     }
 
+    /// <summary>Whether a saved address of this server must carry the encryption requirement.</summary>
+    public bool SrtEncryptionToSave(string? url) =>
+        RequiresSrtEncryption(url)
+        || SrtEncryption.EncryptedElsewhere(url, Destination, ServerUrl)
+        || SrtEncryption.EncryptedElsewhere(url, AlsoSendTo, AlsoServerUrl);
+
     /// <summary>The user chose to send to this SRT server without encryption.</summary>
     public void StopRequiringSrtEncryption(bool also) =>
         EncryptedServers.Remove(Server(also ? AlsoServerUrl : ServerUrl));

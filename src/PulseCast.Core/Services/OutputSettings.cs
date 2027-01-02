@@ -9,8 +9,17 @@ namespace PulseCast.App.Services;
 internal static class OutputSettingsRules
 {
     /// <summary>Server address after the user picks a destination.</summary>
-    public static string ServerUrlAfterChange(string? destination, string current)
+    public static string ServerUrlAfterChange(string? destination, string current, bool developer = true)
     {
+        if (!developer && NeedsServerUrl(destination))
+        {
+            // SRT and WHIP start empty, and an address for another protocol is not carried over.
+            if (ShowsProtocolNote(destination)) return string.Empty;
+            var typed = current.Trim();
+            if (typed.StartsWith("srt:", StringComparison.OrdinalIgnoreCase)
+                || typed.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return string.Empty;
+        }
+
         var suggested = OutputDestination.SuggestedServerUrl(destination);
         if (!string.IsNullOrWhiteSpace(suggested)) return suggested;
         // Other platform starts empty unless the user typed the address.
@@ -20,8 +29,8 @@ internal static class OutputSettingsRules
     }
 
     /// <summary>Second server address after the user picks an Also send to destination.</summary>
-    public static string AlsoServerUrlAfterChange(string? also, string current) =>
-        ServerUrlAfterChange(also, current);
+    public static string AlsoServerUrlAfterChange(string? also, string current, bool developer = true) =>
+        ServerUrlAfterChange(also, current, developer);
 
     public static bool ShowsServerUrlHint(string? destination) =>
         destination == OutputDestination.CustomRtmp;
@@ -153,6 +162,9 @@ internal sealed partial class OutputSettings
         TlsCaFilePath = loaded.TlsCaFilePath ?? string.Empty;
     }
 
+    /// <summary>Fills in sample SRT and WHIP addresses.</summary>
+    public bool DeveloperDefaults { get; set; } = true;
+
     public string Destination { get; private set; }
     public string ServerUrl { get; set; }
     public string StreamKey { get; set; } = string.Empty;
@@ -172,14 +184,14 @@ internal sealed partial class OutputSettings
     public void ChangeDestination(string destination)
     {
         Destination = destination;
-        ServerUrl = OutputSettingsRules.ServerUrlAfterChange(destination, ServerUrl);
+        ServerUrl = OutputSettingsRules.ServerUrlAfterChange(destination, ServerUrl, DeveloperDefaults);
         SaveCopy = OutputSettingsRules.RecordsLocally(destination, SaveCopy);
     }
 
     public void ChangeAlsoSendTo(string also)
     {
         AlsoSendTo = also;
-        AlsoServerUrl = OutputSettingsRules.AlsoServerUrlAfterChange(also, AlsoServerUrl);
+        AlsoServerUrl = OutputSettingsRules.AlsoServerUrlAfterChange(also, AlsoServerUrl, DeveloperDefaults);
     }
 
     /// <summary>Builds a launch config. Settings this screen does not edit carry over unchanged.</summary>

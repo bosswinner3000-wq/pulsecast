@@ -29,7 +29,7 @@ public sealed partial class ShellViewModel
     private string? SaveOutputSettings()
     {
         _settings.RememberSrtEncryption();
-        var problem = PreferencesSession.TrySaveSettings(BuildConfig(), IsAdvancedOpen);
+        var problem = _preferences.SaveSettings(BuildConfig(), IsAdvancedOpen);
         // Saving can make a server require encryption on the other output.
         if (SrtEncryption.HasPassphrase(ServerUrl) || SrtEncryption.HasPassphrase(AlsoServerUrl)) RefreshReadiness();
         return problem;

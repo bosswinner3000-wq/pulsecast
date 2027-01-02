@@ -120,6 +120,7 @@ public class RecordingLocationTests
 
             vm.Destination = OutputDestination.CustomSrt;
             vm.ServerUrl = encrypted;
+            vm.StreamKey = Rig.Key;
             vm.AlsoSendTo = OutputDestination.CustomSrt;
             vm.AlsoServerUrl = encrypted;
             vm.AlsoStreamKey = Rig.Key;
@@ -178,6 +179,7 @@ public class RecordingLocationTests
         {
             if (start)
             {
+                vm.StreamKey = vm.AlsoStreamKey = Rig.Key;
                 Rig.Wait(vm.ToggleSessionAsync());
                 Assert.True(vm.IsRunning, vm.Status);
                 Rig.Wait(vm.ToggleSessionAsync());
@@ -221,6 +223,7 @@ public class RecordingLocationTests
         var vm = rig.OpenReady();
         vm.Destination = OutputDestination.CustomSrt;
         vm.ServerUrl = encrypted;
+        vm.StreamKey = Rig.Key;
         vm.AlsoSendTo = OutputDestination.CustomSrt;
         vm.AlsoServerUrl = server;
         vm.AlsoStreamKey = Rig.Key;
@@ -268,6 +271,7 @@ public class RecordingLocationTests
         Assert.Equal(Visibility.Visible, w.SendAlsoWithoutEncryptionButton.Visibility);
 
         vm.ServerUrl = encrypted;
+
         Rig.Pump();
         Assert.Equal(Visibility.Collapsed, w.SendWithoutEncryptionButton.Visibility);
         vm.ServerUrl = server;

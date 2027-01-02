@@ -36,6 +36,9 @@ internal sealed class HeadphoneMonitorSession
 
     internal int DefaultCheckMs { get; init; } = 1000;
 
+    /// <summary>Test seam between reading the two monitor settings.</summary>
+    internal Action? BetweenReads { get; init; }
+
     public void Start() => _thread.Start();
 
     /// <summary>Called on the mix thread with processed audio. Never modifies its inputs.</summary>
@@ -101,8 +104,10 @@ internal sealed class HeadphoneMonitorSession
 
     private void Tick(CancellationToken token)
     {
-        var device = _monitor.DeviceId;
-        if (!_monitor.IsRequested || _privacy.IsPrivacyOff)
+        // Read the request before the device, so a device chosen before turning on is seen.
+        var requested = _monitor.IsRequested;
+        BetweenReads?.Invoke();
+        if (!requested || _privacy.IsPrivacyOff)
         {
             if (_attempted)
             {
@@ -115,6 +120,7 @@ internal sealed class HeadphoneMonitorSession
             return;
         }
 
+        var device = _monitor.DeviceId;
         if (!_attempted || device != _attemptedDevice || DevicesChanged(device))
         {
             Close();

@@ -166,7 +166,7 @@ internal sealed class PhoneCameraHost : IDisposable
         return PngByteQRCodeHelper.GetQRCode(payload, QRCodeGenerator.ECCLevel.M, 8);
     }
 
-    private static IPAddress? FindLanAddress()
+    internal static IPAddress? FindLanAddress()
     {
         try
         {
