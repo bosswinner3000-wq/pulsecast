@@ -137,6 +137,10 @@
                                 </DockPanel>
                                 <TextBlock Text="Pairing code" Style="{DynamicResource FieldLabel}" Margin="0,10,0,0" />
                                 <TextBlock x:Name="CodeText" Text="{Binding Remote.Code}" FontSize="28" FontWeight="Bold" FontFamily="Consolas" Foreground="{DynamicResource AccentBrush}" />
+                                <TextBlock Text="{Binding Remote.MaskNote}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"
+                                           Visibility="{Binding Remote.CanReveal, Converter={StaticResource Show}}" />
+                                <Button x:Name="RevealButton" Content="{Binding Remote.RevealLabel}" Command="{Binding Remote.ToggleReveal}" HorizontalAlignment="Left" Margin="0,6,0,4"
+                                        AutomationProperties.Name="{Binding Remote.RevealLabel}" Visibility="{Binding Remote.CanReveal, Converter={StaticResource Show}}" />
                                 <TextBlock Text="{Binding Remote.Expiry}" Style="{DynamicResource MutedText}" Margin="0,4,0,6" />
                                 <TextBlock Style="{DynamicResource MutedText}"
                                            Text="Anyone with this address can control PulseCast, so keep it private. The connection on your Wi-Fi is not encrypted." />

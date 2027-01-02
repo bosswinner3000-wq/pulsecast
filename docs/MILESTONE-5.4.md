@@ -14,13 +14,13 @@ A local-network phone remote that controls PulseCast with live status, reusing 3
 - `ILocalControlSurface` / `LocalControlSurface` — reusable PC control API (Go live, Stop, mic/desktop mute, layout apply/switch, Save replay, Take, Privacy off, status snapshot); implements `ISessionCommands` for hotkeys
 - `RemoteSessionStatus` — streaming plain status, 1.6 health warning, 4.2 mic/desktop sync lines, layout, mute flags, privacy/replay/studio/virtual-camera/Also-send-to status
 - `PhonePairingSession.RemoteUrl` — same code/host as `/phone`, path `/remote`
-- Pairing codes from `RandomNumberGenerator`, 30-minute lifetime, revoke on Stop remote / app exit, constant-time compare
+- Pairing codes from `RandomNumberGenerator`, expires after 30 idle minutes or 12 hours in total, revoke on Stop remote / app exit, constant-time compare
 - `RemoteControlPage` — no-install remote HTML (layouts, mute, privacy, save replay, take, Go live/Stop, status) with keyboard focus, reduced-motion, and disconnected/error copy
 - `LocalLanControlRouter` — GET pages + GET `/api/remote/status` + POST `/api/remote/command` (pairing-code gated); unauthenticated `/health` only
 - `LocalLanHttpServer` — opt-in TcpListener, off until **PulseCast Remote** is tapped; Stop remote / form close / dispose shut the socket down
 - Each remote command and its status snapshot run together on the WinForms UI thread; stopping the remote releases any waiting request
 - Failed pairing attempts are rate-limited per client IP and expire after a 30-second window; valid polls do not clear them, and active lockouts are never evicted
-- The listener drops stalled requests after 5 seconds and caps simultaneous connections at 16
+- The listener drops stalled requests after 5 seconds and caps simultaneous connections at 16, with at most 8 per device; it binds one local address
 - Missing or spoofed Host/Origin, path traversal, oversized bodies, numeric layouts, and malformed JSON are rejected
 - Pairing codes and remote URLs are scrubbed by `DiagnosticRedactor`
 - MainForm **PulseCast Remote** button + pairing honesty label; settings keep M5.3 Advanced / Save a copy / TLS rows

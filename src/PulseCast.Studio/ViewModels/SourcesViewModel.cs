@@ -282,13 +282,15 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
     public string PhoneError => _phoneNote;
     public bool HasPhoneError => _phoneNote.Length > 0;
     public string PhoneButtonLabel => Controller.PhoneButtonText;
-    public string PhoneStatus => IsPhoneRunning ? Controller.DescribePhone() : string.Empty;
+    public string PhoneStatus => IsPhoneRunning ? ShownPhoneStatus : string.Empty;
     public System.Windows.Media.ImageSource? PhoneQr { get; private set; }
     public bool HasPhoneQr => PhoneQr is not null;
 
     private void RefreshPhoneQr()
     {
         var key = Controller.PhoneQrKey;
+        if (key != _revealedKey) _revealedKey = null;
+        if (IsPhoneMasked) key = null;
         if (key == _qrKey) return;
         _qrKey = key;
         PhoneQr = null;
