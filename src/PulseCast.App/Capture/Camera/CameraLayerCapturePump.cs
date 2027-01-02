@@ -63,7 +63,6 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         try
         {
             List<OpenCamera> closing;
-            List<Task> pending;
             lock (_gate)
             {
                 if (!_running && _open.Count == 0 && _pendingTeardown.Count == 0)
@@ -82,7 +81,6 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
                 _open.Clear();
                 _failed.Clear();
-                pending = _pendingTeardown.ToList();
             }
 
             try { _cts?.Cancel(); } catch { /* ignore */ }
@@ -91,10 +89,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                 await CloseOpenAsync(item).ConfigureAwait(false);
             }
 
-            foreach (var teardown in pending)
-            {
-                try { await teardown.ConfigureAwait(false); } catch { /* ignore */ }
-            }
+            await AwaitPendingTeardownAsync().ConfigureAwait(false);
 
             try { _cts?.Dispose(); } catch { /* ignore */ }
             _cts = null;

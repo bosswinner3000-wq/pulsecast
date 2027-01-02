@@ -415,6 +415,7 @@ public class CameraLayerCapturePumpTests
         var factory = new FakeCameraCaptureSourceFactory { CreateSource = (_, _) => source };
         await using var pump = new CameraLayerCapturePump(graph, hub, factory);
         await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+        source.TryEnqueue(11, 22, 33);
         Assert.True(await WaitUntilAsync(() => camera.HasLiveCapture));
 
         source.CloseSource();
