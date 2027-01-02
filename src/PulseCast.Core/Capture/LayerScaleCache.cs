@@ -65,6 +65,24 @@ internal sealed class LayerScaleCache
         get { lock (_gate) { return _scaled is not null; } }
     }
 
+    private (string Text, int Width, int Height, byte[] Glyphs)? _text;
+
+    /// <summary>Rendered glyphs, redrawn only when the text or size changes.</summary>
+    public byte[] GetText(string text, int width, int height, Func<string, int, int, byte[]> render)
+    {
+        lock (_gate)
+        {
+            if (_text is { } held && held.Width == width && held.Height == height && held.Text == text)
+            {
+                return held.Glyphs;
+            }
+
+            var glyphs = render(text, width, height);
+            _text = (text, width, height, glyphs);
+            return glyphs;
+        }
+    }
+
     public void Drop()
     {
         lock (_gate)

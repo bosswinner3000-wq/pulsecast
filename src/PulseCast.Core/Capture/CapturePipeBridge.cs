@@ -31,6 +31,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private NamedPipeServerStream? _verticalVideoPipe;
     private NamedPipeServerStream? _verticalAudioPipe;
     private byte[]? _latestPortrait;
+    private byte[]? _portraitCanvas;
     private CaptureFramePacer _pacer;
     private byte[]? _overlayCanvas;
     private readonly FrameCrossfade _fade = new();
@@ -471,6 +472,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
             baseFrame = null;
             latest = null;
             _latestPortrait = null;
+            _portraitCanvas = null;
             _previewHeld?.Dispose();
             _previewHeld = null;
             _session.HeldScreen = null;
@@ -951,11 +953,15 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 layers,
                 vertical,
                 _compositor.Telemetry,
-                force: _publishVertical);
+                force: _publishVertical,
+                reuse: _portraitCanvas);
             if (portrait.Length == 0)
             {
                 return null;
             }
+
+            // The previous write has finished and a pending fade has copied it.
+            _portraitCanvas = portrait;
 
             if (_verticalFade.IsActive)
             {
@@ -968,6 +974,13 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         catch (Exception)
         {
             // Vertical preview/telemetry faults must not kill the encode pipe.
+            // Never send a half-painted reused canvas.
+            if (_portraitCanvas is not null && ReferenceEquals(_latestPortrait, _portraitCanvas))
+            {
+                _latestPortrait = null;
+            }
+
+            _portraitCanvas = null;
             return null;
         }
     }
