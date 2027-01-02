@@ -428,6 +428,11 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
 
     internal bool BlocksUpdate => _session.BlocksUpdate || _commands.ReplaySaveInFlight;
 
+    /// <summary>Busy state from before closing stopped the session.</summary>
+    internal bool WasBusyAtClose { get; private set; }
+
+    internal StreamSessionController Session => _session;
+
     private bool _closeAfterStop;
     private bool _stopInProgress;
 
@@ -446,6 +451,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
 
         _stopInProgress = true;
+        WasBusyAtClose = BlocksUpdate;
         try
         {
             _savedLayouts?.Dispose();

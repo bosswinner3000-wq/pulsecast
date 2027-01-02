@@ -6,6 +6,7 @@ public static class CameraDeviceServices
     public static CameraDeviceHub CreateDefaultHub()
     {
         if (OperatingSystem.IsWindows()
+            && !Services.SafeMode.IsActive
             && !string.Equals(
                 Environment.GetEnvironmentVariable("PULSECAST_CAMERA_BACKEND"),
                 "sim",
@@ -30,6 +31,7 @@ public static class CameraDeviceServices
     public static ICameraCaptureSourceFactory CreateDefaultCaptureFactory()
     {
         if (OperatingSystem.IsWindows()
+            && !Services.SafeMode.IsActive
             && !string.Equals(
                 Environment.GetEnvironmentVariable("PULSECAST_CAMERA_BACKEND"),
                 "sim",
