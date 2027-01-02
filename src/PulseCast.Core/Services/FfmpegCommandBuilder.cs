@@ -11,7 +11,7 @@ public static class FfmpegCommandBuilder
     {
         ArgumentNullException.ThrowIfNull(config);
 
-        var (encoder, preset) = ResolveEncoder(config);
+        var encoder = ResolveEncoder(config);
         var protocol = config.Protocol;
         var recordOnly = config.IsRecordOnly;
         var recordWithPublish = config.RecordLocally && !recordOnly;
@@ -31,7 +31,7 @@ public static class FfmpegCommandBuilder
 
         if (config.InputKind == CaptureInputKind.WindowsCapture)
         {
-            AppendCaptureInputs(args, config);
+            AppendCaptureInputs(args, config, IsMediaFoundation(encoder));
         }
         else
         {
@@ -54,10 +54,11 @@ public static class FfmpegCommandBuilder
         args.Add("-c:v");
         args.Add(encoder);
 
-        if (preset is not null)
+        if (IsMediaFoundation(encoder) && protocol != OutputProtocol.Whip)
         {
-            args.Add("-preset");
-            args.Add(preset);
+            // h264_mf defaults to Baseline. WHIP keeps that default for WebRTC compatibility.
+            args.Add("-profile:v");
+            args.Add(MediaFoundationHighProfile);
         }
 
         if (protocol == OutputProtocol.Whip)
@@ -183,23 +184,32 @@ public static class FfmpegCommandBuilder
     internal static string BuildRecordingTeeSpec(StreamConfig config, string destination)
         => BuildRecordingTeeSpec(config, destination, OutputProtocol.Rtmp);
 
-    internal static (string EncoderId, string? Preset) ResolveEncoder(StreamConfig config)
+    // h264_mf accepts only the numeric profile id.
+    internal const string MediaFoundationHighProfile = "100";
+
+    // h264_mf rejects very small frames.
+    internal const string MediaFoundationPad = @",pad=max(iw\,64):max(ih\,64)";
+
+    private static bool IsMediaFoundation(string encoder)
+        => encoder.Equals(EncoderLabels.FallbackFfmpegId, StringComparison.OrdinalIgnoreCase);
+
+    internal static string ResolveEncoder(StreamConfig config)
     {
         if (!string.IsNullOrWhiteSpace(config.ResolvedFfmpegEncoder))
         {
             var id = config.ResolvedFfmpegEncoder.Trim();
+            // Retired encoder: LGPL FFmpeg builds do not include it.
             return id.Equals("libx264", StringComparison.OrdinalIgnoreCase)
-                ? (id, "veryfast")
-                : (id, null);
+                ? EncoderLabels.FallbackFfmpegId
+                : id;
         }
 
         return config.Encoder.Trim().ToLowerInvariant() switch
         {
-            "nvenc" => ("h264_nvenc", null),
-            "qsv" => ("h264_qsv", null),
-            "amf" => ("h264_amf", null),
-            "auto" => ("libx264", "veryfast"), // without a probe, Auto must not invent HW
-            _ => ("libx264", "veryfast")
+            "nvenc" => "h264_nvenc",
+            "qsv" => "h264_qsv",
+            "amf" => "h264_amf",
+            _ => EncoderLabels.FallbackFfmpegId // without a probe, Auto must not invent HW
         };
     }
 
@@ -399,7 +409,7 @@ public static class FfmpegCommandBuilder
         return builder.ToString();
     }
 
-    private static void AppendCaptureInputs(List<string> args, StreamConfig config)
+    private static void AppendCaptureInputs(List<string> args, StreamConfig config, bool mediaFoundation)
     {
         if (string.IsNullOrWhiteSpace(config.CaptureVideoPipePath) ||
             string.IsNullOrWhiteSpace(config.CaptureAudioPipePath))
@@ -445,7 +455,9 @@ public static class FfmpegCommandBuilder
 
         // Ensure even yuv420p geometry and light async resample for drift.
         args.Add("-vf");
-        args.Add("scale=trunc(iw/2)*2:trunc(ih/2)*2");
+        args.Add(mediaFoundation && (width < 64 || height < 64)
+            ? "scale=trunc(iw/2)*2:trunc(ih/2)*2" + MediaFoundationPad
+            : "scale=trunc(iw/2)*2:trunc(ih/2)*2");
         args.Add("-af");
         args.Add("aresample=async=1:first_pts=0");
     }

@@ -13,7 +13,9 @@ public sealed record RemoteControlPageModel(
 /// </summary>
 public static class RemoteControlPage
 {
-    public static string RenderHtml(RemoteControlPageModel model)
+    public static string RenderHtml(RemoteControlPageModel model) => PulseCast.App.Branding.BrandAssets.BrandPage(RenderPage(model));
+
+    private static string RenderPage(RemoteControlPageModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
         if (string.IsNullOrWhiteSpace(model.PairingCode))

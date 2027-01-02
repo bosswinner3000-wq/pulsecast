@@ -168,6 +168,7 @@ public static class AppTheme
 
     public static void ApplyForm(Form form, ThemeColors theme)
     {
+        form.Icon = BrandLogo.WindowIcon;
         form.BackColor = theme.Background;
         form.ForeColor = theme.Foreground;
         foreach (Control child in form.Controls)

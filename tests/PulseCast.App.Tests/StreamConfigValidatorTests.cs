@@ -50,7 +50,7 @@ public class StreamConfigValidatorTests
             Destination = PulseCast.App.Services.OutputDestination.CustomWhip,
             ServerUrl = "http://127.0.0.1:8080/whip",
             StreamKey = "local-token",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500
         };
 
@@ -82,7 +82,7 @@ public class StreamConfigValidatorTests
             LocalRecordingPath = @"C:\Videos\PulseCast\copy.mp4",
             ServerUrl = string.Empty,
             StreamKey = string.Empty,
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500
         };
 

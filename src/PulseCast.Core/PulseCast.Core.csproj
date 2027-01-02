@@ -11,6 +11,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Logo files shared by every UI. -->
+    <EmbeddedResource Include="..\..\assets\brand\pulsecast.ico" LogicalName="Brand.pulsecast.ico" Link="Branding\pulsecast.ico" />
+    <EmbeddedResource Include="..\..\assets\brand\pulsecast-mark.svg" LogicalName="Brand.pulsecast-mark.svg" Link="Branding\pulsecast-mark.svg" />
+    <EmbeddedResource Include="..\..\assets\brand\pulsecast-mark-small.svg" LogicalName="Brand.pulsecast-mark-small.svg" Link="Branding\pulsecast-mark-small.svg" />
+    <EmbeddedResource Include="..\..\assets\brand\png\pulsecast-mark-32.png" LogicalName="Brand.pulsecast-mark-32.png" Link="Branding\pulsecast-mark-32.png" />
+    <EmbeddedResource Include="..\..\assets\brand\png\pulsecast-mark-128.png" LogicalName="Brand.pulsecast-mark-128.png" Link="Branding\pulsecast-mark-128.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="System.Drawing" />
   </ItemGroup>
 

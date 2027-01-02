@@ -104,8 +104,8 @@ public class StreamServiceCameraIntegrationTests
     {
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
-        Encoder = EncoderLabels.X264,
-        ResolvedFfmpegEncoder = "libx264",
+        Encoder = EncoderLabels.Windows,
+        ResolvedFfmpegEncoder = "h264_mf",
         BitrateKbps = 2500,
         InputKind = CaptureInputKind.WindowsCapture,
         CaptureWidth = width,
@@ -182,11 +182,11 @@ public class StreamServiceCameraIntegrationTests
 
     private static async Task<byte[]> ReadUntilAsync(Stream client, Func<byte[], bool> predicate)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(4);
-        while (DateTime.UtcNow < deadline)
+        var budget = new PipeTestIo.ReadBudget(TimeSpan.FromSeconds(4));
+        while (true)
         {
             var frame = new byte[8 * 8 * 4];
-            var remaining = deadline - DateTime.UtcNow;
+            var remaining = budget.Next();
             if (remaining <= TimeSpan.Zero)
             {
                 break;

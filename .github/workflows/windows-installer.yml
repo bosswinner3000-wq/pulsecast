@@ -15,6 +15,7 @@ on:
       - .github/workflows/windows-installer.yml
       - scripts/Build-Installer.ps1
       - scripts/Test-Installer.ps1
+      - assets/brand/pulsecast.ico
       - src/PulseCast.App/Program.cs
       - src/PulseCast.App/PulseCast.App.csproj
       - src/PulseCast.Core/PulseCast.Core.csproj

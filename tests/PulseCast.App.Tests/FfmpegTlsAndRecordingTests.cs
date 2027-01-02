@@ -10,7 +10,7 @@ public class FfmpegTlsAndRecordingTests
     {
         ServerUrl = "rtmp://localhost/live",
         StreamKey = "unit-test-key",
-        Encoder = "x264",
+        Encoder = "Windows",
         BitrateKbps = 2500
     };
 
@@ -80,7 +80,7 @@ public class FfmpegTlsAndRecordingTests
         Assert.Equal("-y", args[0]);
         Assert.DoesNotContain("-nostdin", args);
         Assert.Equal(1, args.Count(a => a == "-c:v"));
-        Assert.Equal(1, args.Count(a => a == "libx264"));
+        Assert.Equal(1, args.Count(a => a == "h264_mf"));
         Assert.Equal(1, args.Count(a => a == "-b:v"));
         Assert.Equal(1, args.Count(a => a == "-c:a"));
 
