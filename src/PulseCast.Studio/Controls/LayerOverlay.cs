@@ -141,10 +141,10 @@ public sealed class LayerOverlay : FrameworkElement
         var idle = _preview is not { HasFrame: true };
         var accent = Brush("AccentBrush");
         var graph = _sources!.Graph;
-        foreach (var layer in graph.Layers)
+        foreach (var layer in _sources.PaintOrder())
         {
             var selected = ReferenceEquals(layer, graph.Selected);
-            if (!layer.Visible || (!idle && !selected)) continue;
+            if (!layer.Visible || (!idle && !selected) || _sources.IsReplacedSlot(layer)) continue;
             var b = _sources.BoxOf(layer);
             var r = new Rect(a.X + b.X * a.Width, a.Y + b.Y * a.Height, b.Width * a.Width, b.Height * a.Height);
             var picture = idle ? IdlePicture(layer, r) : null;

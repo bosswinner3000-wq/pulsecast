@@ -5,7 +5,7 @@ namespace PulseCast.App.Capture;
 /// its own crop of the base frame and its own per-layer layout. Not Studio Mode.
 /// Milestone 5.2 sends this canvas via Also send to when dual output is enabled.
 /// </summary>
-public sealed class VerticalCanvas
+public sealed partial class VerticalCanvas
 {
     public const string DualDestinationHonesty =
         "Also send to routes this vertical canvas to a second destination; landscape stays on the primary. Live dual-destination receiver testing is still pending.";
@@ -98,6 +98,7 @@ public sealed class VerticalCanvas
     public VerticalLayerPlacement EnsurePlacement(PreviewLayer layer)
     {
         ArgumentNullException.ThrowIfNull(layer);
+        if (IsBackdrop(layer)) return CameraOnlyPlacement(layer.Id);
         lock (_gate)
         {
             if (_placements.TryGetValue(layer.Id, out var existing))
@@ -117,6 +118,7 @@ public sealed class VerticalCanvas
         ArgumentException.ThrowIfNullOrWhiteSpace(layerId);
         ArgumentNullException.ThrowIfNull(placement);
         placement.Clamp();
+        if (TrySetCameraOnlyPlacement(layerId, placement)) return;
         lock (_gate)
         {
             _placements[layerId] = placement;

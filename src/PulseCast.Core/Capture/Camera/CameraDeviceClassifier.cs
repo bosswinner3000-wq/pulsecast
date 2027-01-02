@@ -26,6 +26,12 @@ public static class CameraDeviceClassifier
             return CameraDeviceKind.Phone;
         }
 
+        // Elgato's Facecam line is webcams.
+        if (IsFacecam(name))
+        {
+            return CameraDeviceKind.Webcam;
+        }
+
         if (ContainsAny(
                 name,
                 "elgato",
@@ -43,6 +49,8 @@ public static class CameraDeviceClassifier
 
         return CameraDeviceKind.Webcam;
     }
+
+    internal static bool IsFacecam(string? plainName) => ContainsAny(plainName ?? string.Empty, "facecam", "face cam");
 
     /// <summary>
     /// Heuristic: most Windows-listed USB video devices are UVC. Names that look like

@@ -665,7 +665,8 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                 var hasLayers = _layers is { HasVisibleLayers: true };
                 var hasVertical = _layers is not null && (_publishVertical || _verticalCanvas is { Enabled: true });
                 var hadLayers = latest is not null && !ReferenceEquals(latest, baseFrame);
-                repaint = fresh || hasLayers || hasVertical || hadLayers || _fade.IsActive;
+                var cameraOnly = _layers is not null && _verticalCanvas is { IsCameraOnly: true };
+                repaint = fresh || hasLayers || cameraOnly || hasVertical || hadLayers || _fade.IsActive;
                 if (repaint)
                 {
                     if (!IsCurrent(epoch))
@@ -680,11 +681,12 @@ public sealed partial class CapturePipeBridge : IAsyncDisposable
                     // Milestone 2.2: overlays (stub camera / image / text) on the same
                     // canvas the pipe and preview publish — receiver matches preview.
                     latest = baseFrame;
-                    if (hasLayers)
+                    if (hasLayers || cameraOnly)
                     {
                         _overlayCanvas ??= new byte[baseFrame.Length];
-                        baseFrame.CopyTo(_overlayCanvas, 0);
-                        LayerOverlayCompositor.Apply(_overlayCanvas, VideoWidth, VideoHeight, _layers!);
+                        if (cameraOnly) VerticalCanvas.FillBlack(_overlayCanvas);
+                        else baseFrame.CopyTo(_overlayCanvas, 0);
+                        LayerOverlayCompositor.Apply(_overlayCanvas, VideoWidth, VideoHeight, _layers!, cameraOnly ? _verticalCanvas!.StandIn() : null);
                         latest = _overlayCanvas;
                     }
 

@@ -12,6 +12,15 @@ namespace PulseCast.App.Capture;
 public static class LayerOverlayCompositor
 {
     public static void Apply(byte[] canvas, int canvasWidth, int canvasHeight, PreviewLayerGraph graph)
+        => Apply(canvas, canvasWidth, canvasHeight, graph, standIn: null);
+
+    /// <summary>Leaves out the empty camera slot and draws <paramref name="standIn"/> beneath overlays.</summary>
+    private static IEnumerable<PreviewLayerGraph.VisibleLayerPaint> WithStandIn(
+        PreviewLayerGraph.VisibleLayerPaint[] layers, PreviewLayer standIn) =>
+        layers.Where(p => p.Layer.Kind != PreviewLayerKind.CameraStub)
+            .OrderBy(p => ReferenceEquals(p.Layer, standIn) ? 0 : 1);
+
+    internal static void Apply(byte[] canvas, int canvasWidth, int canvasHeight, PreviewLayerGraph graph, PreviewLayer? standIn)
     {
         if (canvas is null)
         {
@@ -28,7 +37,8 @@ public static class LayerOverlayCompositor
             throw new ArgumentOutOfRangeException(nameof(canvasWidth));
         }
 
-        var layers = graph.SnapshotVisiblePaint();
+        var snapshot = graph.SnapshotVisiblePaint();
+        var layers = standIn is null ? snapshot : WithStandIn(snapshot, standIn);
         foreach (var paint in layers)
         {
             BlitLayer(
@@ -80,7 +90,14 @@ public static class LayerOverlayCompositor
             throw new ArgumentOutOfRangeException(nameof(canvasWidth));
         }
 
-        var layers = graph.SnapshotVisiblePaint();
+        var snapshot = graph.SnapshotVisiblePaint();
+        IEnumerable<PreviewLayerGraph.VisibleLayerPaint> layers = snapshot;
+        if (vertical.IsCameraOnly)
+        {
+            layers = vertical.StandIn() is { } standIn
+                ? WithStandIn(snapshot, standIn)
+                : snapshot.OrderBy(p => VerticalCanvas.IsBackdrop(p.Layer, null) ? 0 : 1);
+        }
         foreach (var paint in layers)
         {
             var placement = vertical.EnsurePlacement(paint.Layer);
@@ -98,7 +115,8 @@ public static class LayerOverlayCompositor
                 placement.CropTop,
                 placement.CropRight,
                 placement.CropBottom,
-                paint.Layer.VerticalScale);
+                paint.Layer.VerticalScale,
+                fill: placement.FillsBox);
         }
     }
 
@@ -116,7 +134,8 @@ public static class LayerOverlayCompositor
         float cropTop,
         float cropRight,
         float cropBottom,
-        LayerScaleCache cache)
+        LayerScaleCache cache,
+        bool fill = false)
     {
         var destX = (int)Math.Round(x * canvasWidth);
         var destY = (int)Math.Round(y * canvasHeight);
@@ -179,7 +198,8 @@ public static class LayerOverlayCompositor
                     cropTop,
                     cropRight,
                     cropBottom,
-                    cache);
+                    cache,
+                    fill);
                 break;
             case PreviewLayerKind.Text:
                 BlitText(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity, cache);
@@ -200,7 +220,8 @@ public static class LayerOverlayCompositor
         float cropTop,
         float cropRight,
         float cropBottom,
-        LayerScaleCache cache)
+        LayerScaleCache cache,
+        bool fill)
     {
         // Acquiring inside the cache lock means a concurrent ClearSource either hides
         // the frame here or drops this cache after the blit.
@@ -216,6 +237,7 @@ public static class LayerOverlayCompositor
             ReadOnlySpan<uint> scaled;
             try
             {
+                if (fill) VerticalCanvas.FillCrop(frame.Width, frame.Height, destW, destH, ref cropLeft, ref cropTop, ref cropRight, ref cropBottom);
                 scaled = cache.GetScaled(frame, destW, destH, cropLeft, cropTop, cropRight, cropBottom);
             }
             finally
