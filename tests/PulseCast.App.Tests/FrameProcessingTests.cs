@@ -324,10 +324,12 @@ public class FrameProcessingTests
 
         service.Replay.Enable(10);
         service.Preview.Publish(small, W, H);
+        Assert.True(service.Replay.WaitForPendingEncodes(TimeSpan.FromSeconds(10)));
         Assert.Equal(1, service.Replay.BufferedFrameCount);
 
         service.PrivacyOff();
         service.Preview.Publish(small, W, H);
+        Assert.True(service.Replay.WaitForPendingEncodes(TimeSpan.FromSeconds(10)));
         Assert.Equal(0, service.Replay.BufferedFrameCount);
     }
 
