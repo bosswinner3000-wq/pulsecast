@@ -50,7 +50,9 @@ Theme switching, panel collapse, and the Settings panel work. Every engine contr
 
 Approved default: after "Hide everything", the stream ends cleanly. This default was chosen on Jan 1, 2027 when Colin skipped the question, and he can change it. The go live slice will connect it here. The setup guide will open automatically on first launch once that slice is built.
 
-Next WPF slice: preview.
+Slice 2 connects `PulseCast.Studio` to `PulseCast.Core`: screen picking, preview while live, Go live and stop, Hide everything, status, click-only quality step-down, output settings, and opt-in saved keys. Destination, encoder discovery, sound device, and screen picker rules moved from `MainForm` into `OutputSettings.cs`, and both windows use them. `SessionEvents` delivers engine events to the UI thread and stops the session on close. Hide everything goes through `StreamSessionController.TurnPrivacyOff` (PR #37), which ends a starting or running stream. Settings save when the panel closes, and an unreadable settings file is left alone. Replay, studio mode, virtual camera, and hotkey values carry over unchanged. No licenses view yet, because its data is not on `main`. Local run with a stub encoder and fake capture: **PASS** (34 of 34). Real screen picker, real streaming, and Dell checks: **NOT RUN**.
+
+Next WPF slice: first-run guide. It and later screens use the `BrandLogo` control.
 
 ## Engine performance test in CI
 

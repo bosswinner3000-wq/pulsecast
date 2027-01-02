@@ -2,8 +2,8 @@ using PulseCast.Studio.Mvvm;
 
 namespace PulseCast.Studio.ViewModels;
 
-/// <summary>State for the main window shell. Engine features arrive in later slices.</summary>
-public sealed class ShellViewModel : ObservableObject
+/// <summary>State for the main window. Session behavior is in ShellViewModel.Session.cs.</summary>
+public sealed partial class ShellViewModel : ObservableObject
 {
     public const string HideEverythingLabel = "Hide everything";
     public const string ShowThisNowLabel = "Show this now";
@@ -15,19 +15,22 @@ public sealed class ShellViewModel : ObservableObject
     private bool _isAdvancedOpen;
     private bool _isStudioModeOn;
     private bool _isReplayOn;
-    private string _status = "Streaming is not connected yet.";
+    private string _status = string.Empty;
 
-    public ShellViewModel()
+    private void CreateShellCommands()
     {
         ToggleTheme = new RelayCommand(() => IsLightTheme = !IsLightTheme);
         ToggleSources = new RelayCommand(() => IsSourcesOpen = !IsSourcesOpen);
         ToggleDestination = new RelayCommand(() => IsDestinationOpen = !IsDestinationOpen);
         OpenSettings = new RelayCommand(() => IsSettingsOpen = true);
-        CloseSettings = new RelayCommand(() => IsSettingsOpen = false);
+        CloseSettings = new RelayCommand(() =>
+        {
+            if (!IsSettingsOpen) return;
+            IsSettingsOpen = false;
+            SaveSettings();
+        });
 
         var notConnected = new RelayCommand(() => { }, () => false);
-        GoLive = notConnected;
-        HideEverything = notConnected;
         ShowThisNow = notConnected;
         SaveReplay = notConnected;
         OpenSetupGuide = notConnected;
@@ -36,26 +39,21 @@ public sealed class ShellViewModel : ObservableObject
         ToggleMute = notConnected;
     }
 
-    public RelayCommand ToggleTheme { get; }
-    public RelayCommand ToggleSources { get; }
-    public RelayCommand ToggleDestination { get; }
-    public RelayCommand OpenSettings { get; }
-    public RelayCommand CloseSettings { get; }
-    public RelayCommand GoLive { get; }
-    public RelayCommand HideEverything { get; }
-    public RelayCommand ShowThisNow { get; }
-    public RelayCommand SaveReplay { get; }
-    public RelayCommand OpenSetupGuide { get; }
-    public RelayCommand OpenRemote { get; }
-    public RelayCommand EditSources { get; }
-    public RelayCommand ToggleMute { get; }
+    public RelayCommand ToggleTheme { get; private set; } = null!;
+    public RelayCommand ToggleSources { get; private set; } = null!;
+    public RelayCommand ToggleDestination { get; private set; } = null!;
+    public RelayCommand OpenSettings { get; private set; } = null!;
+    public RelayCommand CloseSettings { get; private set; } = null!;
+    public RelayCommand ShowThisNow { get; private set; } = null!;
+    public RelayCommand SaveReplay { get; private set; } = null!;
+    public RelayCommand OpenSetupGuide { get; private set; } = null!;
+    public RelayCommand OpenRemote { get; private set; } = null!;
+    public RelayCommand EditSources { get; private set; } = null!;
+    public RelayCommand ToggleMute { get; private set; } = null!;
 
+    /// <summary>Sources, mixer, replay, and studio mode arrive in later slices.</summary>
     public bool AreFeaturesConnected => false;
 
-    public IReadOnlyList<string> Layouts { get; } = ["Screen only", "Screen and camera", "Camera only"];
-    public IReadOnlyList<string> Sources { get; } = ["Your screen"];
-    public IReadOnlyList<string> Destinations { get; } = ["Twitch", "YouTube", "Custom", "Record to this PC"];
-    public IReadOnlyList<string> Qualities { get; } = ["Auto", "1080p", "720p", "480p"];
     public IReadOnlyList<MixerStrip> MixerStrips { get; } = [new("Microphone"), new("Computer sound")];
 
     public string Status
@@ -115,7 +113,14 @@ public sealed class ShellViewModel : ObservableObject
     public bool IsAdvancedOpen
     {
         get => _isAdvancedOpen;
-        set { if (Set(ref _isAdvancedOpen, value)) Raise(nameof(IsAdvancedClosed)); }
+        set
+        {
+            if (Set(ref _isAdvancedOpen, value))
+            {
+                Raise(nameof(IsAdvancedClosed));
+                Raise(nameof(IsServerUrlVisible));
+            }
+        }
     }
 
     public bool IsAdvancedClosed => !IsAdvancedOpen;
