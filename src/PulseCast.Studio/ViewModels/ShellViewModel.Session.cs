@@ -707,6 +707,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         if (_notice is not null) text = $"{PlainMessages.Notice(_notice)} {text}";
         Status = DiagnosticRedactor.Redact(text, StreamKey, AlsoStreamKey);
         RefreshRecordingSummary();
+        NoteErrorDetail();
         RefreshSrtEncryption();
     }
 

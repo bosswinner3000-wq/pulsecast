@@ -36,6 +36,7 @@ public sealed partial class ShellViewModel
     private void ConnectParity()
     {
         IsVerticalPreview = HasAlso;
+        ConnectRecordingSummary();
     }
 
     private EncoderSelectionResult? _notedEncoder;

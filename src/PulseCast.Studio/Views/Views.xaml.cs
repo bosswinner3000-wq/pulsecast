@@ -32,6 +32,11 @@ public partial class SourcesView : UserControl
     // The chosen entry disappears, so keep keyboard focus in the panel.
     private void OnAdded(object sender, RoutedEventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => AddButton.Focus());
+
+    // The button disappears once the camera works again.
+    private void OnRetried(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            ((UIElement?)LayerList.ItemContainerGenerator.ContainerFromItem(LayerList.SelectedItem) ?? LayerList).Focus());
 }
 
 public partial class SoundTimingView : UserControl

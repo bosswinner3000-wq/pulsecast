@@ -6,9 +6,9 @@ namespace PulseCast.Studio.ViewModels;
 
 /// <summary>
 /// Plain wording for engine messages shown in the window. The engine keeps its own wording
-/// for logs and reports. Unknown text passes through unchanged.
+/// for logs and reports. Unknown validation text passes through unchanged; unknown exceptions do not.
 /// </summary>
-internal static class PlainMessages
+internal static partial class PlainMessages
 {
     internal const string RepairNeeded = "PulseCast is missing some files it needs for video. Reinstall PulseCast to fix this.";
     internal const string VideoFailed = "PulseCast couldn't start its video engine. Restart PulseCast, or reinstall it if this keeps happening.";
@@ -163,7 +163,9 @@ internal static class PlainMessages
 
         if (text.StartsWith(ExitPrefix, StringComparison.Ordinal))
         {
-            var code = text[ExitPrefix.Length..].TrimEnd('.');
+            var code = text[ExitPrefix.Length..];
+            var end = code.IndexOf(". ", StringComparison.Ordinal);
+            code = (end >= 0 ? code[..end] : code).TrimEnd('.');
             return $"The video stopped unexpectedly. Check your settings and internet connection, then try again. (Error {code})";
         }
 
@@ -183,9 +185,9 @@ internal static class PlainMessages
             var detail = text[match.Length..];
             var inner = detail.IndexOf(" -> ", StringComparison.Ordinal);
             if (inner >= 0) detail = detail[..inner];
-            return detail.Length == 0 ? "Something went wrong." : Known(detail) ?? detail;
+            return detail.Length == 0 ? "Something went wrong." : Known(detail) ?? Unknown(match.Value[..^2], detail);
         }
 
-        return null;
+        return Failure(text);
     }
 }

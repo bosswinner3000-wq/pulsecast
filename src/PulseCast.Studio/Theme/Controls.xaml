@@ -199,12 +199,13 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
-                    <Border x:Name="Item" Background="Transparent" Padding="8,6">
+                    <Border x:Name="Item" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Padding="6,4">
                         <ContentPresenter />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="Item" Property="Background" Value="{DynamicResource ElevatedBrush}" />
+                            <Setter TargetName="Item" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />

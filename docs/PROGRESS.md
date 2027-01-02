@@ -91,6 +91,14 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 Picking a phone, capture card, or virtual camera no longer turns a webcam back on or swaps a chosen one. That device fills the camera slot, or gets its own layer when a chosen webcam holds the slot or a layer of its kind exists. Elgato Facecam counts as a webcam. A camera chosen this session is waited for when unplugged, and changing camera quality keeps a hidden camera hidden. In the Camera layout the vertical output shows the camera filling the frame over black, with no screen (approved Jan 2, 2027). Leaving that layout restores the user's vertical arrangement, and studio mode changes it only on Show this now. Dell hardware check: **NOT RUN**.
 
+## Recovery, accessibility, and small windows
+
+- A failed camera is marked "No video" in the source list and offers "Try again". Retry looks for devices again, is unavailable while everything is hidden, and keeps waiting for an unplugged chosen camera.
+- Pipe failures and unknown exceptions show plain wording. The redacted detail appears under Settings > Advanced and is kept in memory only.
+- Every live region in the window announces text changes, and highlighted dropdown items have an accent border.
+- The summary leads with the recording file name, gives the second destination its own line, and offers "Change folder" and "Open folder". Opened Add and Adjust sections scroll into view, the sound panel height is capped, and on very short screens the window fits the work area and scrolls above a fixed status bar.
+- Covered by automated tests only. Narrator, real displays, and real cameras are NOT RUN.
+
 ## Saved layouts and sources
 
 `SavedLayouts` in Core keeps the layout, layers, vertical placement, and camera choice in the versioned `pulsecast-layouts.json`, beside `pulsecast.json` so updates keep it. The file has no fields for stream keys or destinations. A missing camera is remembered until it is plugged in or the user picks another, including when it is unplugged mid-session. The camera picker shows the restored webcam. An unreadable file is set aside and defaults load. The screen or window is picked again after each launch. Image layers (approved Jan 2, 2027) load PNG, JPEG, BMP, GIF, and TIFF files, blend PNG transparency, keep their shape inside the box, and reach the preview and both outputs through the same compositor and privacy checks as other layers. The WPF Add list opens a Windows file picker, and saved layouts remember each file's location. A missing or unreadable file draws nothing and is explained in the Sources panel. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
