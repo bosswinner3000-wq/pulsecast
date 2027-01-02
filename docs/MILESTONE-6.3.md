@@ -52,12 +52,12 @@ Report Defaults on its own, because the settings differ.
 6. Keep failed runs. A crash, disconnect, or fallback to another encoder is a result.
 
 ## Measures
-Compare the apps only with measures taken the same way for both. Idle uses only the resource measures.
+Compare the apps only with measures taken the same way for both. Idle uses only the resource measures. If one app captures and previews while idle and the other does not, record that and do not treat Idle as a like-for-like comparison.
 
 | Measure | How it is taken |
 | --- | --- |
 | Delivered frame rate | Frames in the measured interval of the receiver recording divided by that interval's length |
-| Missed frames | Expected output frames in the measured interval minus the distinct source frames delivered in it. The source runs at the output frame rate and carries a frame counter inside every crop, so a repeated or absent frame counts once |
+| Missed frames | Expected output frames in the measured interval minus the distinct source frames delivered in it. The source runs at the output frame rate and carries a frame counter inside every crop that never repeats during the run, so a repeated or absent frame counts once |
 | Encoder load | CPU use and GPU video-encode use, sampled by one external tool |
 | Other resources | Memory and overall GPU use from the same tool |
 | Picture quality | Delivered bitrate, plus a comparison of delivered frames with the source |
