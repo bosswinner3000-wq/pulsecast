@@ -227,7 +227,8 @@ internal sealed class SessionCommandController
             return;
         }
 
-        if (!_service.Preview.IsPrivacyCoverVisible)
+        // A cover left from idle must not swallow a request to end a session that is starting.
+        if (!_service.Preview.IsPrivacyCoverVisible || _session.IsBusy)
         {
             _view.ShowActivity(_session.TurnPrivacyOff());
         }
