@@ -289,7 +289,7 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
     private void RefreshPhoneQr()
     {
         var key = Controller.PhoneQrKey;
-        if (key is null) _phoneRevealed = false;
+        if (key != _revealedKey) _revealedKey = null;
         if (IsPhoneMasked) key = null;
         if (key == _qrKey) return;
         _qrKey = key;

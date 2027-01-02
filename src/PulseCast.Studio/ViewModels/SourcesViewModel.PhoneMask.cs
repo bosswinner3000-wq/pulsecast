@@ -6,23 +6,25 @@ namespace PulseCast.Studio.ViewModels;
 public sealed partial class SourcesViewModel
 {
     private bool _live;
-    private bool _phoneRevealed;
+    // The reveal covers only the pairing it was granted for.
+    private string? _revealedKey;
     private RelayCommand? _togglePhoneReveal;
 
-    private bool IsPhoneMasked => _live && !_phoneRevealed && Controller.PhoneQrKey is not null;
+    private bool IsPhoneRevealed => _revealedKey is not null && _revealedKey == Controller.PhoneQrKey;
+    private bool IsPhoneMasked => _live && !IsPhoneRevealed && Controller.PhoneQrKey is not null;
 
     public bool CanRevealPhone => _live && Controller.PhoneQrKey is not null;
-    public string PhoneRevealLabel => _phoneRevealed ? "Hide QR code" : "Show QR code anyway";
+    public string PhoneRevealLabel => IsPhoneRevealed ? "Hide QR code" : "Show QR code anyway";
 
     public RelayCommand TogglePhoneReveal => _togglePhoneReveal ??= new RelayCommand(() =>
     {
-        _phoneRevealed = !_phoneRevealed;
+        _revealedKey = IsPhoneRevealed ? null : Controller.PhoneQrKey;
         Refresh();
     });
 
     private string ShownPhoneStatus => IsPhoneMasked
         ? "The QR code and address are hidden while you are live. If you share this screen, viewers could see them and try to connect."
-        : _live && _phoneRevealed && Controller.PhoneQrKey is not null
+        : _live && IsPhoneRevealed
             ? "Viewers may be able to see this now. " + Controller.DescribePhone()
             : Controller.DescribePhone();
 
@@ -30,7 +32,7 @@ public sealed partial class SourcesViewModel
     {
         if (_live == live) return;
         _live = live;
-        _phoneRevealed = false;
+        _revealedKey = null;
         Refresh();
     }
 }
