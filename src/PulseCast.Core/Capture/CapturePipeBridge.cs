@@ -112,6 +112,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
 
         var token = _cts.Token;
+        _session.VideoQueue.SetDeferredConsumer(true);
         // Start each pump as soon as its own pipe connects so FFmpeg can probe video
         // without waiting for the audio pipe handshake.
         _videoTask = Task.Run(async () =>
@@ -209,6 +210,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     public async Task StopAsync()
     {
         try { _cts?.Cancel(); } catch { /* ignore */ }
+        // Leave any held frame for a replacement bridge. Reading it here would let a
+        // stalled GPU readback block this bounded teardown.
+        _session.VideoQueue.SetDeferredConsumer(false);
 
         // WaitForConnectionAsync is not reliably cancelled on Windows, and disposing
         // the server while that wait is pending can deadlock. Connect a short-lived
@@ -339,7 +343,20 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 continue;
             }
 
-            if (_session.VideoQueue.TryDequeue(out var frame) && frame is not null)
+            // Claim the output slot first, so processing time counts toward its period,
+            // then read back and compose only the newest frame.
+            // Frames that arrive while waiting stay held for that slot.
+            var wait = _pacer.DelayUntilEmit(clock.Elapsed);
+            if (wait > TimeSpan.Zero)
+            {
+                var slice = wait > TimeSpan.FromMilliseconds(15) ? TimeSpan.FromMilliseconds(15) : wait;
+                await Task.Delay(slice, token).ConfigureAwait(false);
+                continue;
+            }
+
+            var epoch = _session.Privacy.Epoch;
+            _session.VideoQueue.PullDeferred();
+            if (_session.VideoQueue.TryDequeueNewest(out var frame) && frame is not null)
             {
                 try
                 {
@@ -371,15 +388,17 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
             if (latest is null)
             {
+                // Nothing to send yet; give the slot back so the first frame is not delayed.
+                _pacer.Reset();
                 await Task.Delay(2, token).ConfigureAwait(false);
                 continue;
             }
 
-            var wait = _pacer.DelayUntilEmit(clock.Elapsed);
-            if (wait > TimeSpan.Zero)
+            if (!_session.Privacy.TryAdmit() || _session.Privacy.Epoch != epoch)
             {
-                var slice = wait > TimeSpan.FromMilliseconds(15) ? TimeSpan.FromMilliseconds(15) : wait;
-                await Task.Delay(slice, token).ConfigureAwait(false);
+                // Privacy off arrived while this frame was being composed.
+                latest = null;
+                _pacer.Reset();
                 continue;
             }
 
