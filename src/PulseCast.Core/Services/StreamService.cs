@@ -118,9 +118,11 @@ public sealed class StreamService : IAsyncDisposable
         PhoneCamera = new PulseCast.App.Capture.Phone.PhoneCameraHost(phoneFeed, Cameras);
         CameraFrames = new CameraLayerCapturePump(
             Layers, Cameras, new PulseCast.App.Capture.Phone.PhoneCameraSourceFactory(_cameraFactory, phoneFeed));
+        Lanes.Changed += () => ReportRecorder?.ObserveLanes(Lanes.Primary.Status, Lanes.Also?.Status ?? StreamStatus.Stopped);
         _progressParser.ProgressUpdated += snapshot =>
         {
             LastProgress = snapshot;
+            ReportRecorder?.Observe(snapshot);
             ProgressChanged?.Invoke(snapshot);
             var update = _healthMonitor.Observe(snapshot);
             if (!update.Changed)
@@ -203,6 +205,9 @@ public sealed class StreamService : IAsyncDisposable
     public string? LastTelemetryReportPath { get; private set; }
 
     public event Action<StreamStatus>? StatusChanged;
+
+    /// <summary>Set by the app host. Null keeps tests and tools from writing reports.</summary>
+    internal SessionReportRecorder? ReportRecorder { get; set; }
 
     public event Action<FfmpegProgressSnapshot>? ProgressChanged;
 
@@ -341,6 +346,7 @@ public sealed class StreamService : IAsyncDisposable
             _rtmpRetryCount = 0;
             _alsoRtmpRetryCount = 0;
             PrepareLanes(config);
+            ReportRecorder?.Begin(config.StreamKey, config.AlsoStreamKey, config.ServerUrl, config.AlsoServerUrl);
             LastEncoderSelectionExplanation = null;
             LastEncoderSelection = null;
             LastHealthWarning = null;
@@ -681,6 +687,7 @@ public sealed class StreamService : IAsyncDisposable
         if (session is not null)
         {
             session.CaptureFaulted -= OnCaptureFaulted;
+            ReportRecorder?.CaptureFinished(bridge?.Compositor.Telemetry, session.Copies);
             LastCaptureBridgeSummary = session.Copies.SummarizeWith(bridge?.Compositor.Telemetry);
             try
             {
@@ -1331,6 +1338,7 @@ public sealed class StreamService : IAsyncDisposable
         _captureBridge = null;
         if (oldBridge is not null)
         {
+            ReportRecorder?.KeepLatency(oldBridge.Compositor.Telemetry);
             try { await oldBridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         }
 
@@ -2062,6 +2070,7 @@ public sealed class StreamService : IAsyncDisposable
 
     private async Task DrainStdoutAsync(Process process)
     {
+        ReportRecorder?.EncoderStarted();
         var remainder = string.Empty;
         var buffer = new char[1024];
         try
@@ -2257,6 +2266,7 @@ public sealed class StreamService : IAsyncDisposable
     private void SetStatus(StreamStatus status)
     {
         Status = status;
+        ReportRecorder?.OnStatus(status, LastEncoderSelection?.FfmpegId, _captureSession is not null);
         StatusChanged?.Invoke(status);
     }
 }
