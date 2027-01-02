@@ -2670,7 +2670,9 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             return;
         }
 
-        var readiness = _session.CheckReadiness(ReadConfigFromUi(), _selectedCaptureItem is not null);
+        var readiness = _session.CheckReadiness(
+            ReadConfigFromUi(),
+            _selectedCaptureItem is null ? null : CaptureSourceChoice.FromItem(_selectedCaptureItem));
         _startButton.Enabled = readiness.CanStart;
         _sessionStatus.Text = readiness.StatusText;
     }

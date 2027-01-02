@@ -53,8 +53,8 @@ public sealed class CaptureSession : IAsyncDisposable
     }
 
     public IVideoCaptureSource? Video { get; }
-    public IAudioCaptureSource? Microphone { get; }
-    public IAudioCaptureSource? Loopback { get; }
+    public IAudioCaptureSource? Microphone { get; private set; }
+    public IAudioCaptureSource? Loopback { get; private set; }
     /// <summary>Milestone 4.1 slim mixer shared with the UI strip.</summary>
     public AudioMixer Mixer { get; }
     public BoundedSampleQueue<VideoFrameSample> VideoQueue { get; }
@@ -94,6 +94,60 @@ public sealed class CaptureSession : IAsyncDisposable
             await Video.StartAsync(VideoQueue, Privacy, Copies, cancellationToken).ConfigureAwait(false);
         }
 
+        await StartAudioAsync(generation, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Starts video only, for the preview before going live. Sound stays off.</summary>
+    internal async Task StartPreviewAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Interlocked.Increment(ref _generation);
+        VideoQueue.Flush();
+        if (Video is not null)
+        {
+            await Video.StartAsync(VideoQueue, Privacy, Copies, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Swaps in the sound devices chosen at Go live. Call before <see cref="ContinueFromPreviewAsync"/>.</summary>
+    internal async Task ReplaceAudioAsync(IAudioCaptureSource? microphone, IAudioCaptureSource? loopback)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        foreach (var old in new[] { Microphone, Loopback })
+        {
+            if (old is null) continue;
+            old.DeviceLost -= OnCaptureFault;
+            await old.DisposeAsync().ConfigureAwait(false);
+        }
+
+        Microphone = microphone;
+        Loopback = loopback;
+        if (Microphone is not null) Microphone.DeviceLost += OnCaptureFault;
+        if (Loopback is not null) Loopback.DeviceLost += OnCaptureFault;
+    }
+
+    /// <summary>
+    /// Adds sound to a session whose video is already running. Unlike <see cref="StartAsync"/>,
+    /// this never re-enables capture, so a privacy off during the handover holds.
+    /// </summary>
+    internal async Task ContinueFromPreviewAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Copies.Reset();
+        MicrophoneQueue.Flush();
+        LoopbackQueue.Flush();
+        MixedAudioQueue.Flush();
+        await StartAudioAsync(Generation, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The output-less pump that keeps the preview moving until FFmpeg connects.</summary>
+    internal CapturePipeBridge? PreviewPump { get; set; }
+
+    /// <summary>Newest screen frame from the preview, so a static screen is not blank at Go live.</summary>
+    internal HeldScreenFrame? HeldScreen { get; set; }
+
+    private async Task StartAudioAsync(int generation, CancellationToken cancellationToken)
+    {
         if (Microphone is not null)
         {
             await Microphone.StartAsync(MicrophoneQueue, Privacy, Copies, cancellationToken).ConfigureAwait(false);
@@ -126,6 +180,7 @@ public sealed class CaptureSession : IAsyncDisposable
     public async Task StopAsync()
     {
         Interlocked.Increment(ref _generation);
+        HeldScreen = null;
         PrivacyOff();
         AudioPipeline.Stop();
         try { _mixCts?.Cancel(); } catch { /* ignore */ }
