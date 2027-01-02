@@ -39,6 +39,44 @@ public sealed class PipelineTelemetry
     private long _verticalCanvasFrames;
     private long _verticalComposeNanosTotal;
     private string? _lastReportPath;
+    private long _freshFrames;
+    private long _repeatedFrames;
+    private long _skippedFrames;
+    private readonly List<string> _healthEvents = new();
+
+    /// <summary>Output slots filled with a frame produced for that slot.</summary>
+    public long FreshFrames => Interlocked.Read(ref _freshFrames);
+
+    /// <summary>Missed slots filled by repeating the latest frame.</summary>
+    public long RepeatedFrames => Interlocked.Read(ref _repeatedFrames);
+
+    /// <summary>Missed slots given up beyond the catch-up cap.</summary>
+    public long SkippedFrames => Interlocked.Read(ref _skippedFrames);
+
+    public void RecordFreshFrame() => Interlocked.Increment(ref _freshFrames);
+
+    public void RecordRepeatedFrame() => Interlocked.Increment(ref _repeatedFrames);
+
+    public void RecordSkippedFrames(long count)
+    {
+        if (count > 0)
+        {
+            Interlocked.Add(ref _skippedFrames, count);
+        }
+    }
+
+    /// <summary>Keeps the trigger details of a health warning for the session report.</summary>
+    public void RecordHealthEvent(string detail)
+    {
+        var redacted = Services.DiagnosticRedactor.Redact(detail);
+        lock (_sampleGate)
+        {
+            if (_healthEvents.Count < 100)
+            {
+                _healthEvents.Add(redacted);
+            }
+        }
+    }
 
     public long ComposeSamples => Interlocked.Read(ref _composeSamples);
 
@@ -233,6 +271,10 @@ public sealed class PipelineTelemetry
             ["a_drop"] = aDrop,
             ["v_drop_rate"] = vTotal <= 0 ? 0.0 : vDrop / (double)vTotal,
             ["a_drop_rate"] = aTotal <= 0 ? 0.0 : aDrop / (double)aTotal,
+            ["v_fresh"] = FreshFrames,
+            ["v_repeat"] = RepeatedFrames,
+            ["v_skip"] = SkippedFrames,
+            ["health_events"] = HealthEventsSnapshot(),
             ["vertical_canvas_frames"] = VerticalCanvasFrames,
             ["vertical_canvas_compose_ms_mean"] = MeanVerticalComposeLatencyMs,
             ["targets"] = new Dictionary<string, object>
@@ -256,6 +298,9 @@ public sealed class PipelineTelemetry
 
     public void Reset()
     {
+        Interlocked.Exchange(ref _freshFrames, 0);
+        Interlocked.Exchange(ref _repeatedFrames, 0);
+        Interlocked.Exchange(ref _skippedFrames, 0);
         Interlocked.Exchange(ref _composeNanosTotal, 0);
         Interlocked.Exchange(ref _composeSamples, 0);
         Interlocked.Exchange(ref _lastComposeTimestamp100Ns, 0);
@@ -271,6 +316,7 @@ public sealed class PipelineTelemetry
         {
             _composeLatencyMs.Clear();
             _pipelineLatencyMs.Clear();
+            _healthEvents.Clear();
         }
     }
 
@@ -288,7 +334,22 @@ public sealed class PipelineTelemetry
                 $" vertical_n={vertical} vertical_ms_mean={MeanVerticalComposeLatencyMs:0.###}";
         }
 
+        var repeated = RepeatedFrames;
+        var skipped = SkippedFrames;
+        if (repeated > 0 || skipped > 0)
+        {
+            summary += $" v_fresh={FreshFrames} v_repeat={repeated} v_skip={skipped}";
+        }
+
         return summary;
+    }
+
+    private string[] HealthEventsSnapshot()
+    {
+        lock (_sampleGate)
+        {
+            return _healthEvents.ToArray();
+        }
     }
 
     private static void AppendCapped(List<double> samples, double value)

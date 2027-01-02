@@ -46,12 +46,12 @@ public class StreamServiceLayoutIntegrationTests
             Assert.Equal(frame[pip], preview[pip]);
 
             service.Layouts.Apply(NamedLayoutKind.Screen);
-            var deadline = DateTime.UtcNow.AddSeconds(3);
+            var budget = new PipeTestIo.ReadBudget(TimeSpan.FromSeconds(3));
             var hidden = false;
-            while (DateTime.UtcNow < deadline)
+            while (true)
             {
                 var next = new byte[8 * 8 * 4];
-                var remaining = deadline - DateTime.UtcNow;
+                var remaining = budget.Next();
                 if (remaining <= TimeSpan.Zero)
                 {
                     break;

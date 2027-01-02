@@ -96,7 +96,18 @@ internal sealed class DeferredFrameReadback<TFrame> : IDisposable where TFrame :
                 var before = _sink.DroppedCount;
                 try
                 {
-                    _sink.TryEnqueue(sample);
+                    // Privacy off may have flushed the queue while this frame was being read.
+                    lock (_privacy.TransitionLock)
+                    {
+                        if (IsAdmitted(_pendingEpoch))
+                        {
+                            _sink.TryEnqueue(sample);
+                        }
+                        else
+                        {
+                            sample.Dispose();
+                        }
+                    }
                 }
                 catch
                 {
@@ -107,12 +118,6 @@ internal sealed class DeferredFrameReadback<TFrame> : IDisposable where TFrame :
                 if (_sink.DroppedCount > before)
                 {
                     _copies.AddDroppedVideo();
-                }
-
-                // Privacy off may have flushed the queue while this frame was being read.
-                if (!IsAdmitted(_pendingEpoch))
-                {
-                    _sink.Flush();
                 }
             }
             catch

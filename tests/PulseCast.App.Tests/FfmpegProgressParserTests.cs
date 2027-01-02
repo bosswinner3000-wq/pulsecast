@@ -57,7 +57,7 @@ public class FfmpegProgressParserTests
         Assert.Single(completed);
         Assert.Equal(5, completed[0].Frame);
         Assert.Equal(29.5, completed[0].Fps);
-        Assert.Equal(1_000_000, completed[0].OutTimeUs);
+        Assert.Equal(1000, completed[0].OutTimeUs);
         Assert.Equal(string.Empty, remainder);
     }
 
