@@ -27,8 +27,13 @@
             <Button Content="Forward" Style="{StaticResource SmallButton}" Command="{Binding Forward}" AutomationProperties.Name="Move source forward" />
             <Button Content="Backward" Style="{StaticResource SmallButton}" Command="{Binding Backward}" AutomationProperties.Name="Move source backward" />
             <Button x:Name="AddButton" Content="Add" Style="{StaticResource SmallButton}" Command="{Binding ToggleAdd}" AutomationProperties.Name="Add source" />
-            <Button Content="Remove" Style="{StaticResource SmallButton}" Command="{Binding Remove}" AutomationProperties.Name="Remove source" />
+            <Button Content="Remove" Style="{StaticResource SmallButton}" Command="{Binding Remove}" AutomationProperties.Name="Remove source" Click="OnRemoved" />
         </UniformGrid>
+        <DockPanel Margin="2,4" Visibility="{Binding CanUndoRemove, Converter={StaticResource Show}}">
+            <Button x:Name="UndoRemoveButton" DockPanel.Dock="Right" Content="Undo" Style="{StaticResource SmallButton}" Command="{Binding UndoRemove}"
+                    AutomationProperties.Name="Undo removing source" AutomationProperties.HelpText="{Binding RemovedText}" Click="OnAdded" />
+            <TextBlock Text="{Binding RemovedText}" Style="{StaticResource MutedText}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
 
         <ItemsControl ItemsSource="{Binding AddChoices}" Focusable="False" Margin="2,4,2,0"
                       Visibility="{Binding IsAdding, Converter={StaticResource Show}}">

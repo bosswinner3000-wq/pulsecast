@@ -30,7 +30,9 @@ internal static class PlainMessages
         if (text.StartsWith(AlsoPrefix, StringComparison.Ordinal))
         {
             var inner = text[AlsoPrefix.Length..];
-            var plain = Known(inner);
+            var plain = inner == SrtEncryption.RequiredMessage
+                ? "This server used encryption before. Enter its passphrase in Settings under Advanced."
+                : Known(inner);
             return plain is null ? text : "Second destination: " + plain;
         }
 
@@ -84,7 +86,9 @@ internal static class PlainMessages
     {
         switch (text)
         {
-            case SrtEncryption.RequiredMessage or SrtEncryption.SpellingMessage:
+            case SrtEncryption.RequiredMessage:
+                return ShellViewModel.SrtRequiredText;
+            case SrtEncryption.SpellingMessage:
                 return text;
             case "Stream Key must not include leading or trailing whitespace.":
                 return "Remove the spaces at the start or end of your stream key.";

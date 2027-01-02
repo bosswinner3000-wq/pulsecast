@@ -11,7 +11,7 @@ Status: update safety and a small extension API are implemented in `PulseCast.Co
 
 ## Rollback
 - Before an update applies, `UpdateRollbackStore` keeps the installed package and a copy of every `*.json` file in the data folder, including `pulsecast.json` and `pulsecast-layouts.json`.
-- The **Go back** button appears only when there is something to go back to. One click reinstalls the previous version and relaunches it. That version restores the settings before reading them, so a failed downgrade changes nothing. If restoring fails, that launch runs in Safe Mode and the next launch tries again.
+- The **Restore previous version** button appears only when there is something to go back to. Confirming it reinstalls the previous version and relaunches it. That version restores the settings before reading them, so a failed downgrade changes nothing. If restoring fails, that launch runs in Safe Mode and the next launch tries again.
 - The version left behind is skipped until a newer one appears.
 - The previous version is kept until a clean session: the stream reached Running on every lane, never failed or reconnected, and the user stopped it. If another update arrives first, the way back to the last proven version is kept.
 - Saved-key ciphertext is never copied or changed. A key saved or forgotten after the update stays that way. If the current settings are missing, empty, or unreadable, every saved key is kept.

@@ -64,6 +64,7 @@ public partial class MainWindow : Window
         AddHandler(LostFocusEvent, new RoutedEventHandler(OnAddressLeft), true);
         AddHandler(LostKeyboardFocusEvent, new RoutedEventHandler(OnAddressLeft), true);
         ConnectAdvanced(viewModel);
+        ConnectSafety(viewModel, realApp: _discoverDevices);
         Loaded += OnLoaded;
         Closing += OnClosing;
         Closed += (_, _) =>
@@ -85,6 +86,7 @@ public partial class MainWindow : Window
     {
         if (_shutdownDone) return;
         e.Cancel = true;
+        if (ViewModel.HoldClose()) return;
         await ViewModel.ShutdownAsync();
         if (_shutdownDone) return;
         _shutdownDone = true;
@@ -105,8 +107,8 @@ public partial class MainWindow : Window
         if (e.OriginalSource is not TextBox box) return;
         switch (box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path?.Path)
         {
-            case nameof(ShellViewModel.ServerUrl): ViewModel.SettleServer(StreamKeySlot.Primary); break;
-            case nameof(ShellViewModel.AlsoServerUrl): ViewModel.SettleServer(StreamKeySlot.Also); break;
+            case nameof(ShellViewModel.ShownServerUrl): ViewModel.SettleServer(StreamKeySlot.Primary); break;
+            case nameof(ShellViewModel.ShownAlsoServerUrl): ViewModel.SettleServer(StreamKeySlot.Also); break;
         }
     }
 

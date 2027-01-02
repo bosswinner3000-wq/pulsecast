@@ -162,7 +162,8 @@ public class SourcesMixerTests
         s.Forward.Execute(null);
         Assert.Same(front, graph.Layers[1]);
         s.Remove.Execute(null);
-        Assert.Same(back, s.Selected!.Layer);
+        Assert.Null(s.Selected);
+        graph.Select(back.Id);
 
         s.LayerText = "Hello ";
         Assert.Equal("Hello ", s.LayerText);

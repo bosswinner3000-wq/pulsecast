@@ -124,14 +124,22 @@ try {
         Set-Content $config '{"FirstRunCompleted":true,"SaveKeyForReuse":true,"BitrateKbps":2345}' -Encoding ascii
         Set-Content $layouts '{"Version":1,"Layout":"Screen","Layers":[{"Kind":"Text","Text":"changed"}]}' -Encoding ascii
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-        function Invoke-Rollback($window) {
+        function Invoke-Button($window, [string[]]$labels) {
             $root = [Windows.Automation.AutomationElement]::FromHandle($window)
-            $names = [Windows.Automation.OrCondition]::new(
-                [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Go back to the previous version'),
-                [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Go back'))
-            $button = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $names)
-            if (-not $button -or $button.Current.IsOffscreen) { return $false }
-            $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            foreach ($label in $labels) {
+                $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $label)
+                $button = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $name)
+                if (-not $button -or $button.Current.IsOffscreen) { continue }
+                $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return $true
+            }
+            return $false
+        }
+        # Older builds roll back in one click. Newer ones ask to confirm.
+        function Invoke-Rollback($window) {
+            if (Invoke-Button $window @('Go back to the previous version', 'Go back')) { return $true }
+            if (-not (Invoke-Button $window @('Restore previous version'))) { return $false }
+            Wait-Until { Invoke-Button $window @('Restore and restart') } 'the rollback confirmation' 20
             return $true
         }
         $app = Start-Process $updatedExe -PassThru

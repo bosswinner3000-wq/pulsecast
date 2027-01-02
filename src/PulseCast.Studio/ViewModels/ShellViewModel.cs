@@ -94,7 +94,7 @@ public sealed partial class ShellViewModel : ObservableObject
         set { if (Set(ref _isSettingsOpen, value)) Raise(nameof(IsShellEnabled)); }
     }
 
-    public bool IsShellEnabled => !IsSettingsOpen && !IsOverlayOpen && Guide is not { IsOpen: true };
+    public bool IsShellEnabled => !IsSettingsOpen && !IsOverlayOpen && !Confirmation.IsOpen && Guide is not { IsOpen: true };
 
     public bool IsAdvancedOpen
     {

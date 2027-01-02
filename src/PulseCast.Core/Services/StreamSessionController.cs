@@ -468,6 +468,7 @@ internal sealed partial class StreamSessionController
     /// </summary>
     public string TurnPrivacyOff()
     {
+        _hides++;
         if (EndStreamOnPrivacyOff && IsBusy)
         {
             _privacyEnded = true;

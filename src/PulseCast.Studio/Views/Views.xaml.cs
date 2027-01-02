@@ -32,6 +32,10 @@ public partial class SourcesView : UserControl
     // The chosen entry disappears, so keep keyboard focus in the panel.
     private void OnAdded(object sender, RoutedEventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => AddButton.Focus());
+
+    // Remove turns itself off, so focus moves to Undo.
+    private void OnRemoved(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => UndoRemoveButton.Focus());
 }
 
 public partial class SoundTimingView : UserControl

@@ -31,7 +31,7 @@ A local-network phone remote that controls PulseCast with live status, reusing 3
 - **Native store app** — separate product; this milestone ships the LAN control page + PC surface
 - **Trusted local HTTPS listener soak** — this build serves local HTTP on the Wi-Fi; production TLS host soak is deferred
 - **Use my phone camera QR** — USB / Phone Link stay the live camera path; browser camera ingest remains partial
-- **Privacy resume from the phone** — Privacy off is immediate; capture resumes on the next Go live, matching the PC button
+- **Privacy resume from the phone** — Privacy off is immediate; from the phone, capture resumes only on the next Go live (the PC also offers "Show preview again")
 - Live Dell / phone over real LAN / Windows Firewall prompts — **NOT RUN** (deferred to the post-5.5 lump-sum hardware pass)
 
 ## Acceptance matrix

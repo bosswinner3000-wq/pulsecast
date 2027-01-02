@@ -44,8 +44,17 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 - Recordings never replace an earlier file. The default name gets the date and time (`recording-20270102-030405.mp4`). A custom name is used while free and gets the date and time after that. Each reconnect writes a new file. The saved setting is unchanged, and the main window shows the file in use.
 - "Save a copy" works when the recording path has an apostrophe.
 - RTMP stream keys keep a `?query` suffix. Diagnostics mask both parts.
-- Settings remember that an SRT server used a passphrase, without the passphrase. After a restart, Go live waits until the address with its passphrase is entered again or the user clicks "Send without encryption".
+- Settings remember that an SRT server used a passphrase, without the passphrase. After a restart, Go live waits until the passphrase is entered again or the user clicks "Stop requiring encryption".
 - Automated tests only. Real UI, Dell, and live servers: **NOT RUN**.
+
+## Safer hiding, stopping, and removal
+
+- While live the hide button reads "Hide and end stream" ("Hide and end recording" when recording) and sits apart from the other buttons. Hiding is still instant and still ends the stream. Once everything has stopped, "Show preview again" on the PC (approved by Colin on Jan 2, 2027) starts a fresh local preview. It starts no stream, restores no earlier frames or replay, and has no remote command. Its note appears on hover and keyboard focus.
+- Closing the window during a session asks first, with "Keep streaming" as the default. Rollback, a crash, and Windows shutdown skip the question. The window's Stop button ignores clicks for 1.5 seconds after a start and stays reachable when the right panel is collapsed. Shortcuts and Remote stop at once.
+- "Restore previous version" asks before rolling back. Removing a source clears the selection and offers Undo until the layout, camera choice, other sources, or hiding changes.
+- SRT destinations have a masked Passphrase box that is never saved. "Stop requiring encryption" offers Undo, and the main panel links to the second destination's passphrase.
+
+Automated tests with simulated capture cover these. Real UI and Dell checks: **NOT RUN**.
 
 ## Frame processing (PR #30)
 
@@ -81,7 +90,7 @@ The WASAPI capture loops and the FFmpeg stdout and stderr reads block for a whol
 
 ## Preview before going live
 
-Choosing a screen or window starts capture for the preview only. `StreamService.StartPreviewAsync` runs the screen and every bound camera, including phone cameras, through the same compositor with no FFmpeg, pipes, sound, or replay. `Status`, the lanes, `IsBusy`, and `BlocksUpdate` stay idle. Go live continues the same session with the cameras still open, adds sound, and keeps the preview moving until FFmpeg connects. Hiding everything in preview releases the devices and stays hidden until the next Go live. The preview returns after a stream ends, and closing the app releases the devices. Hosts opt in with `StreamSessionController.CheckReadiness(config, source)`; both the WinForms and WPF windows use it. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
+Choosing a screen or window starts capture for the preview only. `StreamService.StartPreviewAsync` runs the screen and every bound camera, including phone cameras, through the same compositor with no FFmpeg, pipes, sound, or replay. `Status`, the lanes, `IsBusy`, and `BlocksUpdate` stay idle. Go live continues the same session with the cameras still open, adds sound, and keeps the preview moving until FFmpeg connects. Hiding everything in preview releases the devices and stays hidden until the next Go live or "Show preview again". The preview returns after a stream ends, and closing the app releases the devices. Hosts opt in with `StreamSessionController.CheckReadiness(config, source)`; both the WinForms and WPF windows use it. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## Engine separation
 
@@ -239,7 +248,7 @@ PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a ba
 
 ## Hide everything ends the stream
 
-Choosing Hide everything (still labeled "Privacy off" in the WinForms window; Remote now says "Hide everything") hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live. The controller refuses a new start until any stop in progress has finished on the UI thread.
+Choosing Hide everything (still labeled "Privacy off" in the WinForms window; Remote now says "Hide everything") hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live or "Show preview again" on the PC. The controller refuses a new start until any stop in progress has finished on the UI thread.
 
 **Default decision:** ending the stream was chosen as the default on Jan 1, 2027, when Colin skipped the question. Colin can change it. Setting `StreamSessionController.EndStreamOnPrivacyOff` to `false` restores the earlier behavior, where the stream keeps running while hidden.
 

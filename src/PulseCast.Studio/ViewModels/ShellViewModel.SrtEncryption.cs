@@ -22,6 +22,7 @@ public sealed partial class ShellViewModel
     {
         if (IsRunning || !(also ? AlsoNeedsSrtPassphrase : NeedsSrtPassphrase)) return;
         _settings.StopRequiringSrtEncryption(also);
+        if (also) _alsoDroppedFor = AlsoServerUrl; else _droppedFor = ServerUrl;
         Edited(also ? nameof(AlsoNeedsSrtPassphrase) : nameof(NeedsSrtPassphrase));
         SaveSettings();
     }
@@ -37,9 +38,13 @@ public sealed partial class ShellViewModel
         var config = _settings.BuildConfig();
         var main = SrtEncryption.Blocks(config.Destination, config.ServerUrl, config.SrtEncryptionRequired);
         var also = SrtEncryption.Blocks(config.AlsoSendTo, config.AlsoServerUrl, config.AlsoSrtEncryptionRequired);
-        if (main == NeedsSrtPassphrase && also == AlsoNeedsSrtPassphrase) return;
-        NeedsSrtPassphrase = main;
-        AlsoNeedsSrtPassphrase = also;
-        RaiseAll(nameof(NeedsSrtPassphrase), nameof(AlsoNeedsSrtPassphrase));
+        if (main != NeedsSrtPassphrase || also != AlsoNeedsSrtPassphrase)
+        {
+            NeedsSrtPassphrase = main;
+            AlsoNeedsSrtPassphrase = also;
+            RaiseAll(nameof(NeedsSrtPassphrase), nameof(AlsoNeedsSrtPassphrase));
+        }
+
+        RefreshSrtFields();
     }
 }
