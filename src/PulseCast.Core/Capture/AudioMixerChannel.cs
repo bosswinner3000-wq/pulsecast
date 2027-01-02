@@ -67,7 +67,7 @@ public sealed class AudioMixerChannel
     }
 
     /// <summary>
-    /// Optional headphone monitoring, off until the user asks. It never changes program audio.
+    /// Optional headphone monitoring, off until the user asks. The mixer never changes program audio for it.
     /// </summary>
     public bool MonitoringEnabled
     {

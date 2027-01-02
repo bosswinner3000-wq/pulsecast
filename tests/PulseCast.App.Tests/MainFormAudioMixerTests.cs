@@ -42,7 +42,7 @@ public class MainFormAudioMixerTests
             Assert.NotNull(honesty);
             Assert.Contains("later", honesty!.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("headphones", honesty.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("same mix", honesty.Text, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("different device", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("zero", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("live speaker", honesty.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(360, honesty.MaximumSize.Width);

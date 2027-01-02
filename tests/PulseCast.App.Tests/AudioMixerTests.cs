@@ -107,7 +107,7 @@ public class AudioMixerTests
         Assert.True(mixer.Microphone.MonitoringEnabled);
         Assert.False(mixer.Desktop.MonitoringEnabled);
         Assert.Contains("headphones", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("same mix", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("different device", mixer.MonitoringHonesty, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

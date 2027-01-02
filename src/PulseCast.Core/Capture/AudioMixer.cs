@@ -30,7 +30,7 @@ public sealed class AudioMixer
         "Mic and desktop only for now — multi-source audio routing comes later.";
 
     public string MonitoringHonesty { get; } =
-        "Monitor plays a source in your headphones while capture runs, and viewers hear the same mix. Use headphones so your microphone doesn't pick it up.";
+        "Monitor plays a source in your headphones while capture runs. Listen on a different device from the one desktop audio records. If this PC has only one output device, turning Monitor on or off can briefly interrupt desktop audio for viewers. Use headphones so your microphone doesn't pick it up.";
 
     /// <summary>
     /// Meters show processed mix peaks from the capture session, not a simulated hardware loopback.

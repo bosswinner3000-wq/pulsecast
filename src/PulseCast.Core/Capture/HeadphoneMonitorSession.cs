@@ -19,6 +19,7 @@ internal sealed class HeadphoneMonitorSession
 
     private IMonitorOutput? _output;
     private bool _needsExclusion;
+    private bool _sharedRequested;
     private bool _attempted;
     private string? _attemptedDevice;
     private string? _resolvedDevice;
@@ -33,7 +34,7 @@ internal sealed class HeadphoneMonitorSession
         _thread = new Thread(Run) { IsBackground = true, Name = "PulseCast monitor" };
     }
 
-    internal int DefaultCheckMs { get; init; } = 2000;
+    internal int DefaultCheckMs { get; init; } = 1000;
 
     public void Start() => _thread.Start();
 
@@ -109,12 +110,13 @@ internal sealed class HeadphoneMonitorSession
             return;
         }
 
-        if (!_attempted || device != _attemptedDevice || DefaultChanged(device))
+        if (!_attempted || device != _attemptedDevice || DevicesChanged(device))
         {
             Close();
             _attempted = true;
             _attemptedDevice = device;
             _resolvedDevice = null;
+            _sharedRequested = false;
             _nextDefaultCheck = Environment.TickCount64 + DefaultCheckMs;
             try
             {
@@ -166,22 +168,34 @@ internal sealed class HeadphoneMonitorSession
         }
     }
 
-    private bool DefaultChanged(string? requested)
+    /// <summary>
+    /// Whether to reopen: the default moved, a missing device returned, or a second
+    /// output appeared while sharing one. Reopening reruns every feedback check.
+    /// </summary>
+    private bool DevicesChanged(string? requested)
     {
-        if (requested is not null || Environment.TickCount64 < _nextDefaultCheck)
+        var watch = requested is null || _resolvedDevice is null || _sharedRequested;
+        if (!watch || Environment.TickCount64 < _nextDefaultCheck)
         {
             return false;
         }
 
         _nextDefaultCheck = Environment.TickCount64 + DefaultCheckMs;
-        var current = HeadphoneMonitor.ChooseDevice(_monitor.ListDevices(), null)?.Id;
-        return !string.Equals(current, _resolvedDevice, StringComparison.OrdinalIgnoreCase);
+        var outputs = _monitor.ListDevices();
+        var current = HeadphoneMonitor.ChooseDevice(outputs, requested)?.Id;
+        if (!string.Equals(current, _resolvedDevice, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return _needsExclusion && _resolvedDevice is not null && !HeadphoneMonitor.IsOnlyOutput(outputs, _resolvedDevice);
     }
 
     private void Open(string? requested, CancellationToken token)
     {
         var backend = _monitor.Backend;
-        var device = HeadphoneMonitor.ChooseDevice(backend.ListOutputs(), requested);
+        var outputs = backend.ListOutputs();
+        var device = HeadphoneMonitor.ChooseDevice(outputs, requested);
         if (device is null)
         {
             SetStatus(HeadphoneMonitor.NoDeviceStatus);
@@ -191,9 +205,23 @@ internal sealed class HeadphoneMonitorSession
         _resolvedDevice = device.Id;
         if (HeadphoneMonitor.WouldFeedBack(device.Id, _loopback?.Endpoint))
         {
+            if (!HeadphoneMonitor.IsOnlyOutput(outputs, device.Id))
+            {
+                SetStatus(HeadphoneMonitor.NeedsSecondDeviceStatus);
+                return;
+            }
+
             // Exclusion must be confirmed before any sound reaches the captured device.
+            _sharedRequested = true;
             _needsExclusion = true;
             if (_loopback is not ISelfExcludingLoopback exclusion || !exclusion.SetExcludeSelf(true, token))
+            {
+                Close();
+                SetStatus(HeadphoneMonitor.SharedUnavailableStatus);
+                return;
+            }
+
+            if (!HeadphoneMonitor.IsOnlyOutput(backend.ListOutputs(), device.Id))
             {
                 Close();
                 SetStatus(HeadphoneMonitor.NeedsSecondDeviceStatus);

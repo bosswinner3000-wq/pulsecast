@@ -40,12 +40,13 @@ public class HeadphoneMonitorTests
     }
 
     [Fact]
-    public void CapturedDevice_StaysSilent_WhenExclusionIsUnavailable()
+    public void CapturedDevice_StaysSilent_WhenAnotherOutputExists()
     {
-        using var rig = new Rig(captured: "phones", canExclude: false);
+        using var rig = new Rig(captured: "phones");
         rig.Mixer.Microphone.MonitoringEnabled = true;
         Until(() => rig.Mixer.Monitor.Status == HeadphoneMonitor.NeedsSecondDeviceStatus);
         Assert.Empty(rig.Backend.Opened);
+        Assert.False(rig.Loopback.IsExcludingSelf);
 
         rig.Mixer.Monitor.DeviceId = "speakers";
         rig.PlayUntilHeard(Pcm(500), null, 500);
@@ -53,9 +54,43 @@ public class HeadphoneMonitorTests
     }
 
     [Fact]
-    public void CapturedDevice_PlaysOnlyWhileExcluded()
+    public void OnlyDevice_StaysSilent_WhenExclusionIsUnavailable()
     {
-        using var rig = new Rig(captured: "phones");
+        using var rig = new Rig(captured: "phones", canExclude: false, single: true);
+        rig.Mixer.Microphone.MonitoringEnabled = true;
+        Until(() => rig.Mixer.Monitor.Status == HeadphoneMonitor.SharedUnavailableStatus);
+        Assert.Empty(rig.Backend.Opened);
+    }
+
+    [Fact]
+    public void OnlyDevice_StopsWhenAnotherOutputAppears()
+    {
+        using var rig = new Rig(captured: "phones", single: true);
+        rig.Mixer.Monitor.DeviceId = "phones";
+        rig.Mixer.Microphone.MonitoringEnabled = true;
+        rig.PlayUntilHeard(Pcm(500), null, 500);
+        rig.Backend.Single = false;
+        Until(() => rig.Mixer.Monitor.Status == HeadphoneMonitor.NeedsSecondDeviceStatus);
+        Assert.Equal(1, rig.Backend.Closed);
+        Assert.False(rig.Loopback.IsExcludingSelf);
+    }
+
+    [Fact]
+    public void MissingChosenDevice_PlaysWhenItReturns()
+    {
+        using var rig = new Rig(captured: "phones", single: true);
+        rig.Mixer.Monitor.DeviceId = "speakers";
+        rig.Mixer.Microphone.MonitoringEnabled = true;
+        Until(() => rig.Mixer.Monitor.Status == HeadphoneMonitor.NoDeviceStatus);
+        rig.Backend.Single = false;
+        rig.PlayUntilHeard(Pcm(500), null, 500);
+        Assert.Equal("speakers", Assert.Single(rig.Backend.Opened));
+    }
+
+    [Fact]
+    public void OnlyDevice_PlaysOnlyWhileExcluded()
+    {
+        using var rig = new Rig(captured: "phones", single: true);
         rig.Backend.OnOpen = () => Assert.True(rig.Loopback.IsExcludingSelf);
         rig.Mixer.Microphone.MonitoringEnabled = true;
         rig.PlayUntilHeard(Pcm(500), null, 500);
@@ -69,7 +104,7 @@ public class HeadphoneMonitorTests
     [Fact]
     public void TurningOff_RestoresNormalCapture()
     {
-        using var rig = new Rig(captured: "phones");
+        using var rig = new Rig(captured: "phones", single: true);
         rig.Mixer.Microphone.MonitoringEnabled = true;
         rig.PlayUntilHeard(Pcm(500), null, 500);
         rig.Mixer.Microphone.MonitoringEnabled = false;
@@ -102,8 +137,9 @@ public class HeadphoneMonitorTests
         rig.Mixer.Microphone.MonitoringEnabled = true;
         rig.PlayUntilHeard(Pcm(500), null, 500);
         rig.Backend.DefaultId = "speakers";
-        Until(() => rig.Backend.Opened.Contains("speakers"));
-        Assert.True(rig.Loopback.IsExcludingSelf);
+        Until(() => rig.Mixer.Monitor.Status == HeadphoneMonitor.NeedsSecondDeviceStatus);
+        Assert.Equal(1, rig.Backend.Closed);
+        Assert.Equal("phones", Assert.Single(rig.Backend.Opened));
     }
 
     [Fact]
@@ -189,7 +225,8 @@ public class HeadphoneMonitorTests
                 session.MixedAudioQueue.Flush();
                 return backend.Writes > 0;
             });
-            session.AudioPipeline.Stop(); // Returns even though the device is stuck.
+            // Returns even though the device stays stuck.
+            await Task.Run(session.AudioPipeline.Stop).WaitAsync(Wait);
             Assert.Equal(HeadphoneMonitor.WaitingStatus, mixer.Monitor.Status);
         }
         finally
@@ -218,8 +255,9 @@ public class HeadphoneMonitorTests
 
     private sealed class Rig : IDisposable
     {
-        public Rig(string captured = "speakers", bool canExclude = true)
+        public Rig(string captured = "speakers", bool canExclude = true, bool single = false)
         {
+            Backend.Single = single;
             Mixer.Monitor.Backend = Backend;
             Loopback = new FakeSource(Device(captured)) { CanExclude = canExclude };
             Session = new HeadphoneMonitorSession(Mixer, Loopback, Privacy) { DefaultCheckMs = 10 };
@@ -259,7 +297,9 @@ public class HeadphoneMonitorTests
         public volatile string DefaultId = "phones";
 
         public IReadOnlyList<AudioEndpointInfo> ListOutputs()
-            => [Device("speakers", DefaultId == "speakers"), Device("phones", DefaultId == "phones")];
+            => Single ? [Device("phones", true)] : [Device("speakers", DefaultId == "speakers"), Device("phones", DefaultId == "phones")];
+
+        public volatile bool Single;
 
         public IMonitorOutput? Open(string deviceId)
         {
@@ -273,7 +313,7 @@ public class HeadphoneMonitorTests
             public bool Write(ReadOnlySpan<byte> pcm)
             {
                 owner.Writes++;
-                owner.Stall?.Wait(TimeSpan.FromSeconds(20));
+                owner.Stall?.Wait(TimeSpan.FromSeconds(25));
                 if (owner.FailWrites)
                 {
                     throw new InvalidOperationException("device failed");

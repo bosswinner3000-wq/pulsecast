@@ -40,6 +40,8 @@ public sealed class HeadphoneMonitor
     internal const string WaitingStatus = "You'll hear monitored audio once capture starts.";
     internal const string NeedsSecondDeviceStatus =
         "Monitoring is silent: desktop audio records this device. Choose another device under Listen on.";
+    internal const string SharedUnavailableStatus =
+        "Monitoring is silent: this PC can't keep monitored audio out of desktop audio. Connect a second output device and choose it under Listen on.";
     internal const string NoDeviceStatus = "Monitoring is silent: that playback device isn't available.";
     internal const string FailedStatus = "Monitoring stopped: the playback device couldn't play. Turn Monitor off for both sources, then on again to retry.";
 
@@ -68,7 +70,7 @@ public sealed class HeadphoneMonitor
     public string Status => !IsRequested ? IdleStatus : Volatile.Read(ref _sessionStatus) ?? WaitingStatus;
 
     public static string DescribeToggle(string sourceName)
-        => $"Play {sourceName} in your headphones. Viewers hear the same mix either way.";
+        => $"Play {sourceName} in your headphones. Use a different device from the one desktop audio records.";
 
     /// <summary>Output devices the user can listen on. Empty when none can be listed.</summary>
     public IReadOnlyList<AudioEndpointInfo> ListDevices()
@@ -126,6 +128,13 @@ public sealed class HeadphoneMonitor
            && (string.IsNullOrWhiteSpace(captured.Id)
                || captured.Id.StartsWith("@default/", StringComparison.OrdinalIgnoreCase)
                || SameDevice(outputId, captured.Id));
+
+    /// <summary>
+    /// Exclusion captures apps on every output, so it is allowed only when
+    /// <paramref name="outputId"/> is the single active output device.
+    /// </summary>
+    internal static bool IsOnlyOutput(IReadOnlyList<AudioEndpointInfo> outputs, string outputId)
+        => outputs.Count == 1 && SameDevice(outputs[0].Id, outputId);
 
     private static bool SameDevice(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }

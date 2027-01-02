@@ -6,7 +6,7 @@ namespace PulseCast.App.Capture.Wasapi;
 [SupportedOSPlatform("windows10.0.19041")]
 internal sealed class WasapiMonitorBackend : IMonitorOutputBackend
 {
-    public IReadOnlyList<AudioEndpointInfo> ListOutputs() => WasapiEndpointEnumerator.EnumerateLoopbackRenderDevices();
+    public IReadOnlyList<AudioEndpointInfo> ListOutputs() => WasapiEndpointEnumerator.EnumerateAllRenderDevices();
 
     public IMonitorOutput? Open(string deviceId) => WasapiCaptureSource.MonitorOutput.TryOpen(deviceId);
 }
