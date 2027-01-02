@@ -63,8 +63,17 @@ public sealed class AudioMixerChannel
     public bool IsMuted
     {
         get => Volatile.Read(ref _muted) != 0;
-        set => Volatile.Write(ref _muted, value ? 1 : 0);
+        set
+        {
+            var next = value ? 1 : 0;
+            if (Interlocked.Exchange(ref _muted, next) != next) Interlocked.Increment(ref _muteChanges);
+        }
     }
+
+    private int _muteChanges;
+
+    /// <summary>Counts mute changes, so the hotkey can tell when someone else changed this channel.</summary>
+    internal int MuteChanges => Volatile.Read(ref _muteChanges);
 
     /// <summary>
     /// Optional headphone monitoring, off until the user asks. The mixer never changes program audio for it.
