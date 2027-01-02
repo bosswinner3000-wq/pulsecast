@@ -54,6 +54,16 @@ public class MainFormStartStopTests
                 Pump(() => start.Enabled && status.Text == "Ready", status);
                 Assert.False(stop.Enabled);
                 Assert.True(Find<TextBox>("serverUrlTextBox").Enabled);
+
+                start.PerformClick();
+                Pump(() => activity.Text.StartsWith("Launch args:", StringComparison.Ordinal)
+                    && status.Text.StartsWith("Running", StringComparison.Ordinal), status);
+                Find<Button>("privacyOffButton").PerformClick();
+                Assert.True(service.Preview.IsPrivacyCoverVisible);
+                Pump(() => start.Enabled && status.Text.StartsWith("Stream ended", StringComparison.Ordinal), status);
+                Assert.False(stop.Enabled);
+                Assert.Equal(StreamStatus.Stopped, service.Status);
+                Assert.True(service.Preview.IsPrivacyCoverVisible);
             }
             catch (Exception ex)
             {

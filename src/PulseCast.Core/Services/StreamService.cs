@@ -360,6 +360,7 @@ public sealed class StreamService : IAsyncDisposable
             try
             {
                 sessionToken.ThrowIfCancellationRequested();
+                ThrowIfPrivacyEnding();
 
                 // Hardware runtime probes are up to three sequential 12s encodes. Do not hold
                 // the non-reentrant _gate across them, or Stop cannot cancel a stuck probe.
@@ -401,6 +402,7 @@ public sealed class StreamService : IAsyncDisposable
                     _activeConfig.Encoder = config.Encoder;
                 }
 
+                ThrowIfPrivacyEnding();
                 if (config.InputKind == CaptureInputKind.WindowsCapture)
                 {
                     await AttachCaptureAsync(config, captureSession!, ownsCaptureSession, sessionToken)
@@ -412,6 +414,7 @@ public sealed class StreamService : IAsyncDisposable
                     _activeConfig.CaptureHeight = config.CaptureHeight;
                 }
 
+                ThrowIfPrivacyEnding();
                 launched = await LaunchPublisherWithOptionalHwFallbackAsync(
                         config,
                         resolvedFfmpeg,
@@ -553,6 +556,36 @@ public sealed class StreamService : IAsyncDisposable
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
     }
 
+    private volatile bool _privacyEnding;
+
+    /// <summary>
+    /// Hides everything now and keeps it hidden through teardown, including a start still in progress.
+    /// The caller then stops the session with <see cref="StopAsync"/>.
+    /// </summary>
+    internal void PrivacyOffForStop()
+    {
+        _privacyEnding = true;
+        PrivacyOff();
+    }
+
+    /// <summary>Lifts the cover left by <see cref="PrivacyOffForStop"/> before the next start.</summary>
+    internal void ReleasePrivacyCover()
+    {
+        _privacyEnding = false;
+        Preview.ClearPrivacyCover();
+        VerticalPreview.ClearPrivacyCover();
+        Studio.SetPrivacyCover(false);
+    }
+
+    private void ThrowIfPrivacyEnding()
+    {
+        if (_privacyEnding)
+        {
+            PrivacyOff();
+            throw new OperationCanceledException("Start was canceled by privacy off.");
+        }
+    }
+
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -610,9 +643,13 @@ public sealed class StreamService : IAsyncDisposable
         config.CaptureHeight = height;
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
-        Preview.ClearPrivacyCover();
-        VerticalPreview.ClearPrivacyCover();
-        Studio.SetPrivacyCover(false);
+        if (!_privacyEnding)
+        {
+            Preview.ClearPrivacyCover();
+            VerticalPreview.ClearPrivacyCover();
+            Studio.SetPrivacyCover(false);
+        }
+
         AttachPreviewOutputs();
         var bridge = new CapturePipeBridge(
             captureSession,
@@ -632,6 +669,7 @@ public sealed class StreamService : IAsyncDisposable
 
         captureSession.CaptureFaulted += OnCaptureFaulted;
         await captureSession.StartAsync(sessionToken).ConfigureAwait(false);
+        ThrowIfPrivacyEnding();
         _cameraPump = CameraFrames;
         await CameraFrames.StartAsync(captureSession.Privacy, captureSession.Copies, sessionToken)
             .ConfigureAwait(false);
@@ -702,8 +740,18 @@ public sealed class StreamService : IAsyncDisposable
             try { await bridge.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         }
 
-        Preview.ResetIdle();
-        VerticalPreview.ResetIdle();
+        if (_privacyEnding)
+        {
+            Preview.ShowPrivacyCover();
+            VerticalPreview.ShowPrivacyCover();
+            Studio.SetPrivacyCover(true);
+            Replay.Flush();
+        }
+        else
+        {
+            Preview.ResetIdle();
+            VerticalPreview.ResetIdle();
+        }
 
         if (session is not null)
         {
@@ -1329,9 +1377,13 @@ public sealed class StreamService : IAsyncDisposable
             config.CaptureHeight > 0 ? config.CaptureHeight : Math.Max(2, session.Video?.Height ?? 720));
 
         var frameRate = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30;
-        Preview.ClearPrivacyCover();
-        VerticalPreview.ClearPrivacyCover();
-        Studio.SetPrivacyCover(false);
+        if (!_privacyEnding)
+        {
+            Preview.ClearPrivacyCover();
+            VerticalPreview.ClearPrivacyCover();
+            Studio.SetPrivacyCover(false);
+        }
+
         AttachPreviewOutputs();
         var bridge = new CapturePipeBridge(
             session,

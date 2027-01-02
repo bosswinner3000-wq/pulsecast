@@ -26,6 +26,14 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
 
+## Hide everything ends the stream
+
+Choosing Hide everything (still labeled "Privacy off" in the WinForms window and on Remote) hides output and flushes capture and replay immediately. `StreamSessionController.TurnPrivacyOff` then ends any starting or running session through the normal stop, which asks FFmpeg to quit gracefully so a recording is finished. Status reads "Stream ended. Everything is hidden." ("Recording ended. Everything is hidden." for Record to this PC), and the cover stays until the next Go live.
+
+**Default decision:** ending the stream was chosen as the default on Jan 1, 2027, when Colin skipped the question. Colin can change it. Setting `StreamSessionController.EndStreamOnPrivacyOff` to `false` restores the earlier behavior, where the stream keeps running while hidden.
+
+Automated tests with a stub encoder cover hiding first, ending the stream, graceful encoder quit while recording, and hiding during startup. CI results are recorded on the PR. Real recording and Dell hardware check: **NOT RUN**.
+
 ## Camera mode probe fix
 
 The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was found but reported no modes. Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-20270101-211707`. `NoMoreTypes` held `0xC00D36B3` (`MF_E_INVALIDSTREAMNUMBER`) instead of `0xC00D36B9` (`MF_E_NO_MORE_TYPES`), so every mode listing threw at the end. A test now checks the value against a real source reader. Retest on the Dell with only the constant changed on `dd109bc`: **PASS** (3 of 3). Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-fix-20270101-212058`.

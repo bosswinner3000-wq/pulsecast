@@ -60,11 +60,20 @@ internal sealed class StreamSessionController
 {
     internal const string PickSourceMessage = "Pick a display or window before starting Windows Capture.";
     internal const string AlreadyRunningMessage = "Stream is already starting or running.";
+    internal const string PrivacyEndedMessage = "Stream ended. Everything is hidden.";
+    internal const string PrivacyRecordingEndedMessage = "Recording ended. Everything is hidden.";
+
+    /// <summary>Default chosen Jan 1, 2027: hiding everything also ends the stream. Set false to keep it running.</summary>
+    internal static readonly bool EndStreamOnPrivacyOff = true;
 
     private readonly StreamService _service;
     private readonly PreferencesSession _preferences;
     private readonly IStreamSessionView _view;
     private readonly Func<bool> _captureSupported;
+    private bool _privacyEnded;
+    private bool _privacyStopping;
+    private string? _privacyStopError;
+    private bool _recordOnly;
 
     public StreamSessionController(
         StreamService service,
@@ -90,7 +99,7 @@ internal sealed class StreamSessionController
     public bool IsActive => IsActiveStatus(_service.Status);
 
     /// <summary>True while a start is pending or any lane is busy.</summary>
-    public bool IsBusy => StartRequested || IsActive || _service.Lanes.AnyBusy;
+    public bool IsBusy => StartRequested || IsActive || _service.Lanes.AnyBusy || _privacyStopping;
 
     public SessionReadiness CheckReadiness(StreamConfig config, bool hasCaptureSource)
     {
@@ -115,7 +124,7 @@ internal sealed class StreamSessionController
         return new SessionReadiness(true,
             _service.Status == StreamStatus.Failed && !string.IsNullOrWhiteSpace(_service.LastFailure)
                 ? DiagnosticRedactor.Redact(_service.LastFailure, config.StreamKey, config.AlsoStreamKey)
-                : "Ready");
+                : _privacyEnded ? PrivacyEndText : "Ready");
     }
 
     public async Task StartAsync(StreamConfig config, CaptureSourceChoice? source, StartSaveOptions saveOptions)
@@ -155,6 +164,14 @@ internal sealed class StreamSessionController
             }
         }
 
+        if (_privacyEnded)
+        {
+            _privacyEnded = false;
+            _privacyStopError = null;
+            _service.ReleasePrivacyCover();
+        }
+
+        _recordOnly = config.IsRecordOnly;
         StartRequested = true;
         var generation = ++Generation;
         _view.SetEditingEnabled(false);
@@ -221,7 +238,7 @@ internal sealed class StreamSessionController
     {
         var generation = ++Generation;
         _view.SetStopEnabled(false);
-        _view.ShowStatusText("Stopping…");
+        _view.ShowStatusText(_privacyEnded ? "Everything is hidden. Ending…" : "Stopping…");
 
         try
         {
@@ -230,10 +247,13 @@ internal sealed class StreamSessionController
         catch (Exception ex)
         {
             if (generation != Generation) return;
-            _view.ShowStatusText(DiagnosticRedactor.RedactException(
-                ex, _view.CurrentStreamKey, _view.CurrentAlsoStreamKey));
+            var error = DiagnosticRedactor.RedactException(
+                ex, _view.CurrentStreamKey, _view.CurrentAlsoStreamKey);
+            if (_privacyEnded) _privacyStopError = error;
+            _view.ShowStatusText(error);
         }
 
+        _privacyStopping = false;
         if (generation != Generation) return;
         _view.ShowStatus(DescribeStatus(StreamStatus.Stopped, _view.CurrentStreamKey));
     }
@@ -250,7 +270,7 @@ internal sealed class StreamSessionController
                     : " · " + _service.LastCaptureBridgeSummary) + ".",
             StreamStatus.Failed => string.IsNullOrWhiteSpace(failure) ? "Failed" : $"Failed: {failure}",
             StreamStatus.Reconnecting => "Reconnecting…",
-            _ => "Stopped"
+            _ => _privacyEnded ? PrivacyEndText : "Stopped"
         };
         var badge = status switch
         {
@@ -339,9 +359,34 @@ internal sealed class StreamSessionController
             : new LaneStatusView(primary, "Also send to (Vertical): Off", false);
     }
 
-    /// <summary>Covers output and flushes capture and replay. Returns the notice to show.</summary>
+    private string PrivacyEndText => _privacyStopError is not null
+        ? "Everything is hidden, but stopping failed: " + _privacyStopError
+        : _recordOnly ? PrivacyRecordingEndedMessage : PrivacyEndedMessage;
+
+    /// <summary>
+    /// Covers output and flushes capture and replay, then ends any running session through the
+    /// normal stop, which also finishes a recording. <see cref="StopInFlight"/> tracks that stop.
+    /// Returns the notice to show.
+    /// </summary>
     public string TurnPrivacyOff()
     {
+        if (EndStreamOnPrivacyOff && IsBusy)
+        {
+            var alreadyStopping = _privacyStopping;
+            _privacyEnded = true;
+            _privacyStopping = true;
+            _privacyStopError = null;
+            _service.PrivacyOffForStop();
+            var summary = _service.LastCaptureBridgeSummary;
+            if (!alreadyStopping)
+            {
+                _ = StopAsync();
+            }
+
+            return "Privacy off — everything is hidden and replay is cleared."
+                + (string.IsNullOrWhiteSpace(summary) ? string.Empty : " " + summary);
+        }
+
         _service.PrivacyOff();
         return "Privacy off — capture queues flushed; preview cleared."
             + (string.IsNullOrWhiteSpace(_service.LastCaptureBridgeSummary)
