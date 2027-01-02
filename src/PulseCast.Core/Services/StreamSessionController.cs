@@ -183,12 +183,10 @@ internal sealed class StreamSessionController
             }
         }
 
-        if (_privacyEnded)
-        {
-            _privacyEnded = false;
-            _privacyStopError = null;
-            _service.ReleasePrivacyCover();
-        }
+        // Every accepted start lifts an earlier cover, including one set while idle.
+        _privacyEnded = false;
+        _privacyStopError = null;
+        _service.ReleasePrivacyCover();
 
         _recordOnly = config.IsRecordOnly;
         StartRequested = true;

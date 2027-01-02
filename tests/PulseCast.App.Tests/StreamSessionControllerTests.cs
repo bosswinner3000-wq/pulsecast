@@ -396,7 +396,58 @@ public class StreamSessionControllerTests : IAsyncLifetime
         }
     }
 
-    private sealed class HeldProbe : IProcessOutputRunner
+    [Theory(Timeout = 20000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrivacyOff_DuringLaunch_CancelsWithoutFallback(bool failLaunch)
+    {
+        var launches = 0;
+        var launching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        StreamSessionController? session = null;
+        var service = new StreamService(_ =>
+        {
+            Interlocked.Increment(ref launches);
+            launching.TrySetResult();
+            if (failLaunch)
+            {
+                session!.TurnPrivacyOff();
+                throw new InvalidOperationException("simulated NVENC init failure");
+            }
+
+            return MockHardwareHarness.CreateIdleProcess();
+        })
+        {
+            FfmpegPath = Path.Combine(_dir, "ffmpeg.exe"),
+            AllowEncoderFallback = true,
+            GracefulQuitDeadline = TimeSpan.FromMilliseconds(200)
+        };
+        try
+        {
+            session = new StreamSessionController(service, new PreferencesSession(), _view, () => true);
+            var source = new CaptureSourceChoice(8, 8, (_, _) =>
+                new CaptureSession(new FakeVideoCaptureSource(8, 8, 1, 2, 3), null, null));
+            var config = MockHardwareHarness.CaptureConfig(8, 8);
+            config.ResolvedFfmpegEncoder = "h264_nvenc";
+            var start = session.StartAsync(config, source, default);
+            await launching.Task;
+            if (!failLaunch) session.TurnPrivacyOff();
+
+            // Well under the 15 second pipe-connect wait.
+            await start.WaitAsync(TimeSpan.FromSeconds(8));
+            await session.StopInFlight;
+
+            Assert.Equal(1, launches);
+            Assert.Equal(StreamStatus.Stopped, service.Status);
+            Assert.True(service.Preview.IsPrivacyCoverVisible);
+            Assert.Equal(StreamSessionController.PrivacyEndedMessage, _view.Status!.StatusText);
+        }
+        finally
+        {
+            await MockHardwareHarness.DisposeQuietly(service);
+        }
+    }
+
+    internal sealed class HeldProbe : IProcessOutputRunner
     {
         private readonly FakeFfmpegProbeRunner _inner = new(["libx264"]);
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -414,22 +414,33 @@ public sealed class StreamService : IAsyncDisposable
                     _activeConfig.CaptureHeight = config.CaptureHeight;
                 }
 
-                ThrowIfPrivacyEnding();
-                launched = await LaunchPublisherWithOptionalHwFallbackAsync(
-                        config,
-                        resolvedFfmpeg,
-                        sessionToken,
-                        generation)
-                    .ConfigureAwait(false);
-                _process = launched.Value.process;
-                Lanes.Primary.SetStatus(StreamStatus.Running);
-
-                if (config.HasAlsoSendTo)
+                // Only the launch waits use this token, so a publisher already running still quits gracefully.
+                using var launchCts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
+                Interlocked.Exchange(ref _launchCts, launchCts);
+                try
                 {
-                    alsoLaunched = await LaunchAlsoLaneAsync(config, resolvedFfmpeg, sessionToken, generation)
+                    ThrowIfPrivacyEnding();
+                    launched = await LaunchPublisherWithOptionalHwFallbackAsync(
+                            config,
+                            resolvedFfmpeg,
+                            launchCts.Token,
+                            generation)
                         .ConfigureAwait(false);
-                    _alsoProcess = alsoLaunched.Value.process;
-                    Lanes.Also?.SetStatus(StreamStatus.Running);
+                    _process = launched.Value.process;
+                    Lanes.Primary.SetStatus(StreamStatus.Running);
+
+                    if (config.HasAlsoSendTo)
+                    {
+                        ThrowIfPrivacyEnding();
+                        alsoLaunched = await LaunchAlsoLaneAsync(config, resolvedFfmpeg, launchCts.Token, generation)
+                            .ConfigureAwait(false);
+                        _alsoProcess = alsoLaunched.Value.process;
+                        Lanes.Also?.SetStatus(StreamStatus.Running);
+                    }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _launchCts, null);
                 }
 
                 PublishAggregateStatus();
@@ -557,6 +568,7 @@ public sealed class StreamService : IAsyncDisposable
     }
 
     private volatile bool _privacyEnding;
+    private CancellationTokenSource? _launchCts;
 
     /// <summary>
     /// Hides everything now and keeps it hidden through teardown, including a start still in progress.
@@ -566,15 +578,16 @@ public sealed class StreamService : IAsyncDisposable
     {
         _privacyEnding = true;
         PrivacyOff();
+        try { Volatile.Read(ref _launchCts)?.Cancel(); } catch (ObjectDisposedException) { /* launch finished */ }
     }
 
-    /// <summary>Lifts the cover left by <see cref="PrivacyOffForStop"/> before the next start.</summary>
+    /// <summary>Lifts any privacy cover before the next start.</summary>
     internal void ReleasePrivacyCover()
     {
         _privacyEnding = false;
-        Preview.ClearPrivacyCover();
-        VerticalPreview.ClearPrivacyCover();
-        Studio.SetPrivacyCover(false);
+        if (Preview.IsPrivacyCoverVisible) Preview.ClearPrivacyCover();
+        if (VerticalPreview.IsPrivacyCoverVisible) VerticalPreview.ClearPrivacyCover();
+        if (Studio.IsPrivacyCoverVisible) Studio.SetPrivacyCover(false);
     }
 
     private void ThrowIfPrivacyEnding()
@@ -1164,6 +1177,7 @@ public sealed class StreamService : IAsyncDisposable
         }
         catch (Exception ex) when (ShouldRetryLaunchWithX264(config, ex))
         {
+            ThrowIfPrivacyEnding();
             var softOk = LastEncoderSelection?.Capabilities
                 .FirstOrDefault(c => string.Equals(c.Label, EncoderLabels.X264, StringComparison.OrdinalIgnoreCase))
                 ?.Available
@@ -1202,6 +1216,7 @@ public sealed class StreamService : IAsyncDisposable
                 await RecreateCaptureBridgeUnderHeldGateAsync(config, generation).ConfigureAwait(false);
             }
 
+            ThrowIfPrivacyEnding();
             return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
         }
     }
