@@ -453,7 +453,9 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
         _service.Vertical.NotifyMutated();
     }
 
-    public string CropHeading => _editVertical ? "Crop for the whole vertical picture" : "Crop";
+    public string CropHeading => !_editVertical ? "Crop"
+        : _service.Vertical.IsCameraOnly ? "Crop the camera in the vertical picture"
+        : "Crop for the whole vertical picture";
 
     internal bool IsCovered
     {
@@ -493,12 +495,28 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
         {
             var c = ReadCrop();
             c[index] = (float)(value / 100);
-            if (_editVertical) _service.Vertical.SetCrop(c[0], c[1], c[2], c[3]);
+            if (_editVertical && _service.Vertical.IsCameraOnly)
+            {
+                if (VerticalCamera() is not { } camera) return;
+                var p = _service.Vertical.EnsurePlacement(camera);
+                (p.CropLeft, p.CropTop, p.CropRight, p.CropBottom) = (c[0], c[1], c[2], c[3]);
+                _service.Vertical.SetPlacement(camera.Id, p);
+            }
+            else if (_editVertical) _service.Vertical.SetCrop(c[0], c[1], c[2], c[3]);
             else WithSelected(l => _graph.SetCrop(l.Id, c[0], c[1], c[2], c[3]));
         });
 
+    private PreviewLayer? VerticalCamera() => _graph.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub);
+
     private float[] ReadCrop()
     {
+        if (_editVertical && _service.Vertical.IsCameraOnly)
+        {
+            if (VerticalCamera() is not { } camera) return [0, 0, 0, 0];
+            var p = _service.Vertical.EnsurePlacement(camera);
+            return [p.CropLeft, p.CropTop, p.CropRight, p.CropBottom];
+        }
+
         if (_editVertical)
         {
             _service.Vertical.CopyCrop(out var left, out var top, out var right, out var bottom);

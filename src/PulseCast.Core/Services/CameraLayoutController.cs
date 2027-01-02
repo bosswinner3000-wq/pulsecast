@@ -34,6 +34,7 @@ internal sealed class CameraLayoutController
     private bool _bindBrowserPhone;
     private string? _chosenCameraId;
     private bool _awaitingChosenCamera;
+    private bool _usingPhoneOnScreen;
 
     public CameraLayoutController(StreamService service) => _service = service;
 
@@ -120,7 +121,7 @@ internal sealed class CameraLayoutController
         if (previous is null or { AwaitingDevices: true } || (_awaitingChosenCamera && previousNone))
         {
             previousId = _chosenCameraId;
-            previousNone = _service.Layouts.CameraExplicitlyUnbound;
+            previousNone = _service.Layouts.CameraExplicitlyUnbound && _chosenCameraId is null;
         }
 
         var index = CameraPickerSelection.DeviceIndexAfterRefresh(previousNone, previousId, deviceIds);
@@ -152,28 +153,50 @@ internal sealed class CameraLayoutController
     public bool ApplyCamera(string? deviceId, CameraCaptureMode? mode)
     {
         var device = Find(deviceId);
+        var layouts = _service.Layouts;
+        var reapplied = layouts.Current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera;
+        // Changing only the quality of the device in use is not a new camera choice.
+        var modeOnly = device is not null && mode is not null
+            && (_chosenCameraId is null || _chosenCameraId == device.Id)
+            && _service.Layers.Layers.Any(l => l.BoundDeviceId == device.Id
+                && l.BoundModeKey is not null && l.BoundModeKey != mode.IdentityKey);
         _chosenCameraId = device?.Id;
-        // Changing the mode of a restored webcam is not a new camera choice.
-        var sameRestored = device is { Kind: CameraDeviceKind.Webcam }
-            && _service.Layouts.HoldsRestoredWebcam
-            && device.Id == _service.Layouts.PreferredWebcamId;
-        _awaitingChosenCamera = sameRestored;
-        _service.Layouts.CameraExplicitlyUnbound = device is null;
+        _awaitingChosenCamera = device is not null;
+        PreviewLayer? ownLayer = null;
         if (device is null)
         {
+            layouts.CameraExplicitlyUnbound = true;
+            layouts.PreferredWebcamId = null;
             _phoneLayersExplicitlyUnbound = true;
         }
-        else if (device.Kind == CameraDeviceKind.Phone)
+        else if (device.Kind == CameraDeviceKind.Webcam)
         {
-            _phoneLayersExplicitlyUnbound = false;
+            layouts.HoldChosenCamera(device.Id);
         }
-
-        // Picking a phone or card leaves a restored webcam as it is.
-        if (!sameRestored
-            && (device is null or { Kind: CameraDeviceKind.Webcam } || !_service.Layouts.HoldsRestoredWebcam))
+        else
         {
-            _service.Layouts.PreferredWebcamId =
-                device?.Kind == CameraDeviceKind.Webcam ? device.Id : null;
+            if (device.Kind == CameraDeviceKind.Phone)
+            {
+                _phoneLayersExplicitlyUnbound = false;
+            }
+
+            // A phone or card never turns a webcam on or replaces a chosen one.
+            var ownKind = LayerKindFor(device.Kind);
+            ownLayer = _service.Layers.Layers.FirstOrDefault(l => l.Kind == ownKind);
+            var holdsSlot = layouts.HoldsChosenCamera && layouts.PreferredWebcamId == device.Id;
+            if (!holdsSlot && (modeOnly || ownLayer is not null || _usingPhoneOnScreen
+                || (layouts.HoldsChosenCamera && !layouts.OtherDeviceInSlot)))
+            {
+                if (ownLayer is null && reapplied && !modeOnly)
+                {
+                    ownLayer = _service.Layers.AddFromCatalog(ownKind);
+                }
+            }
+            else
+            {
+                layouts.HoldChosenCamera(device.Id, otherDevice: true);
+                ownLayer = null;
+            }
         }
 
         if (device is not null && mode is not null)
@@ -183,10 +206,15 @@ internal sealed class CameraLayoutController
 
         CameraLayerBinder.ApplyPickerSelection(_service.Layers, device, mode);
 
-        var reapplied = _service.Layouts.Current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera;
         if (reapplied)
         {
-            _service.Layouts.Apply(_service.Layouts.Current);
+            if (modeOnly || ownLayer is not null) layouts.ReapplyKeepingCameraState();
+            else layouts.Apply(layouts.Current);
+            if (ownLayer is not null)
+            {
+                if (!modeOnly) _service.Layers.SetVisible(ownLayer.Id, true);
+                _service.Layers.Select(ownLayer.Id);
+            }
             // Re-apply preferred device/mode after layout bind.
             if (device is not null)
             {
@@ -252,12 +280,14 @@ internal sealed class CameraLayoutController
 
         var device = result.Device;
         _phoneLayersExplicitlyUnbound = false;
-        selectDevice(device.Id);
+        // In the Screen layout the phone needs its own layer to appear now.
+        _usingPhoneOnScreen = _service.Layouts.Current == NamedLayoutKind.Screen;
+        try { selectDevice(device.Id); }
+        finally { _usingPhoneOnScreen = false; }
         EnsurePhoneLayerBound(device);
         PhoneChosen?.Invoke(device);
         var live = _service.Layers.Layers.Any(layer =>
-            layer.Kind == PreviewLayerKind.PhoneStub
-            && string.Equals(layer.BoundDeviceId, device.Id, StringComparison.Ordinal)
+            string.Equals(layer.BoundDeviceId, device.Id, StringComparison.Ordinal)
             && layer.HasLiveCapture);
         return live
             ? new PhoneUseView(
@@ -333,15 +363,38 @@ internal sealed class CameraLayoutController
         string.IsNullOrEmpty(deviceId) ? null : _service.Cameras.FindById(deviceId);
 
     private PreviewLayer? FindPhoneLayer() =>
-        _service.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub);
+        _service.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub)
+        ?? _service.Layers.Layers.FirstOrDefault(l =>
+            l.Kind == PreviewLayerKind.CameraStub && Find(l.BoundDeviceId)?.Kind == CameraDeviceKind.Phone);
+
+    private static PreviewLayerKind LayerKindFor(CameraDeviceKind kind) => kind switch
+    {
+        CameraDeviceKind.Phone => PreviewLayerKind.PhoneStub,
+        CameraDeviceKind.CaptureCard => PreviewLayerKind.CaptureCardStub,
+        CameraDeviceKind.VirtualCamera => PreviewLayerKind.VirtualCameraStub,
+        _ => PreviewLayerKind.CameraStub
+    };
 
     private void EnsurePhoneLayerBound(CameraDeviceInfo device)
     {
-        var layer = FindPhoneLayer() ?? _service.Layers.AddFromSource(SourceKind.YourPhone);
-        CameraLayerBinder.BindListedDevice(
-            layer,
-            device,
-            device.Modes.Count == 0 ? null : CameraCaptureMode.AutoPick(device.Modes));
+        var layouts = _service.Layouts;
+        // The phone already fills the camera slot, so a second layer would repeat it.
+        var layer = layouts.OtherDeviceInSlot && layouts.PreferredWebcamId == device.Id
+            ? _service.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub)
+            : null;
+        if (layer is not null)
+        {
+            CameraLayerBinder.BindListedDevice(layer, device, layouts.ResolvePreferredMode(device));
+        }
+        else
+        {
+            layer = _service.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub)
+                ?? _service.Layers.AddFromSource(SourceKind.YourPhone);
+            CameraLayerBinder.BindListedDevice(
+                layer,
+                device,
+                device.Modes.Count == 0 ? null : CameraCaptureMode.AutoPick(device.Modes));
+        }
 
         _service.Layers.SetVisible(layer.Id, true);
         _service.Layers.Select(layer.Id);

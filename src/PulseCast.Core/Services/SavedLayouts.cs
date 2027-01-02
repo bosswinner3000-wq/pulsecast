@@ -15,6 +15,8 @@ internal sealed class SavedLayoutFile
     public NamedLayoutKind Layout { get; set; }
     public string? CameraId { get; set; }
     public string? PreferredWebcamId { get; set; }
+    /// <summary>Set when <see cref="PreferredWebcamId"/> is a phone, capture card, or virtual camera.</summary>
+    public bool? OtherDeviceAsCamera { get; set; }
     public bool CameraOff { get; set; }
     public bool PhoneOff { get; set; }
     public List<SavedCameraMode> CameraModes { get; set; } = [];
@@ -315,8 +317,10 @@ internal sealed class SavedLayouts : IDisposable
         {
             foreach (var layer in layers)
             {
-                if (chosen is null || CameraLayerBinder.KindForLayer(layer.Kind) == chosen.Kind) _pendingModes.Remove(layer.Id);
-                if (chosen is null || layer.IsBoundToDevice || CameraLayerBinder.KindForLayer(layer.Kind) == chosen.Kind)
+                var replaced = chosen is null || CameraLayerBinder.KindForLayer(layer.Kind) == chosen.Kind
+                    || (layer.Kind == PreviewLayerKind.CameraStub && chosen.Id == _service.Layouts.PreferredWebcamId);
+                if (replaced) _pendingModes.Remove(layer.Id);
+                if (replaced || layer.IsBoundToDevice)
                 {
                     _missing.Remove(layer.Id);
                 }
@@ -446,7 +450,9 @@ internal sealed class SavedLayouts : IDisposable
                 });
             }
 
-            if (!file.CameraOff && !string.IsNullOrWhiteSpace(saved.DeviceId)
+            // CameraOff beside a chosen phone or card keeps only the camera slot empty.
+            if ((!file.CameraOff || (saved.Kind != PreviewLayerKind.CameraStub && !string.IsNullOrWhiteSpace(file.CameraId)))
+                && !string.IsNullOrWhiteSpace(saved.DeviceId)
                 && CameraLayerBinder.KindForLayer(saved.Kind) is not null
                 && !TryBind(layer, saved.DeviceId, saved.Mode))
             {
@@ -484,9 +490,9 @@ internal sealed class SavedLayouts : IDisposable
             modes[preferred] = layerMode;
         }
 
-        _service.Layouts.ImportState(new LayoutSession.State(file.Layout, preferred, file.CameraOff, modes, placements, hidden));
+        _service.Layouts.ImportState(new LayoutSession.State(file.Layout, preferred, file.CameraOff, modes, placements, hidden, file.OtherDeviceAsCamera == true));
         foreach (var layer in graph.Layers.Where(l => l.IsBoundToDevice)) _missing.Remove(layer.Id);
-        var chosen = file.CameraOff ? null : string.IsNullOrWhiteSpace(file.CameraId) ? preferred : file.CameraId;
+        var chosen = !string.IsNullOrWhiteSpace(file.CameraId) ? file.CameraId : file.CameraOff ? null : preferred;
         _cameras.RestoreCameraChoice(chosen, file.PhoneOff);
         graph.NotifyMutated();
     }
@@ -494,7 +500,7 @@ internal sealed class SavedLayouts : IDisposable
     private bool TryBind(PreviewLayer layer, string deviceId, string? modeKey)
     {
         if (_service.Cameras.FindById(deviceId) is not { } device
-            || CameraLayerBinder.KindForLayer(layer.Kind) != device.Kind)
+            || !CanBind(layer.Kind, device))
         {
             return false;
         }
@@ -511,6 +517,13 @@ internal sealed class SavedLayouts : IDisposable
         return true;
     }
 
+    // The camera slot takes any chosen device. Facecams were once saved as capture cards.
+    private static bool CanBind(PreviewLayerKind kind, CameraDeviceInfo device) =>
+        kind == PreviewLayerKind.CameraStub
+        || CameraLayerBinder.KindForLayer(kind) == device.Kind
+        || (kind == PreviewLayerKind.CaptureCardStub && device.Kind == CameraDeviceKind.Webcam
+            && CameraDeviceClassifier.IsFacecam(device.PlainName));
+
     private SavedLayoutFile Capture()
     {
         var state = _service.Layouts.ExportState();
@@ -522,6 +535,7 @@ internal sealed class SavedLayouts : IDisposable
             Layout = state.Current,
             CameraId = SafeId(_cameras.ChosenCameraId),
             PreferredWebcamId = SafeId(state.PreferredWebcamId),
+            OtherDeviceAsCamera = state.OtherDeviceInSlot ? true : null,
             CameraOff = state.CameraExplicitlyUnbound,
             PhoneOff = _cameras.PhoneLayersExplicitlyUnbound,
             VerticalCrop = new SavedCrop { Left = left, Top = top, Right = right, Bottom = bottom },

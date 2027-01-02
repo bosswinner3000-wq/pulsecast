@@ -98,7 +98,8 @@ public static class LayerOverlayCompositor
                 placement.CropTop,
                 placement.CropRight,
                 placement.CropBottom,
-                paint.Layer.VerticalScale);
+                paint.Layer.VerticalScale,
+                fill: placement.FillsBox);
         }
     }
 
@@ -116,7 +117,8 @@ public static class LayerOverlayCompositor
         float cropTop,
         float cropRight,
         float cropBottom,
-        LayerScaleCache cache)
+        LayerScaleCache cache,
+        bool fill = false)
     {
         var destX = (int)Math.Round(x * canvasWidth);
         var destY = (int)Math.Round(y * canvasHeight);
@@ -179,7 +181,8 @@ public static class LayerOverlayCompositor
                     cropTop,
                     cropRight,
                     cropBottom,
-                    cache);
+                    cache,
+                    fill);
                 break;
             case PreviewLayerKind.Text:
                 BlitText(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity, cache);
@@ -200,7 +203,8 @@ public static class LayerOverlayCompositor
         float cropTop,
         float cropRight,
         float cropBottom,
-        LayerScaleCache cache)
+        LayerScaleCache cache,
+        bool fill)
     {
         // Acquiring inside the cache lock means a concurrent ClearSource either hides
         // the frame here or drops this cache after the blit.
@@ -216,6 +220,7 @@ public static class LayerOverlayCompositor
             ReadOnlySpan<uint> scaled;
             try
             {
+                if (fill) VerticalCanvas.FillCrop(frame.Width, frame.Height, destW, destH, ref cropLeft, ref cropTop, ref cropRight, ref cropBottom);
                 scaled = cache.GetScaled(frame, destW, destH, cropLeft, cropTop, cropRight, cropBottom);
             }
             finally
