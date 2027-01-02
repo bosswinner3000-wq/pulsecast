@@ -23,9 +23,10 @@ Open real webcam / capture-card frames through an asynchronous Media Foundation 
 - Device IDs are always MF symbolic links; a failed listing keeps the last MF list
 
 ## Honesty / deferrals
-- Live Dell webcam / capture-card test — **NOT RUN** (needs Colin's confirmation)
+- Live Dell webcam tests — **PASS** (3 of 3) on `dd109bc` with the `MF_E_NO_MORE_TYPES` fix. Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-fix-20270101-212058`
+- Camera in the app UI and capture-card test — **NOT RUN**
 - `PULSECAST_LIVE_CAMERA_TEST=1` hardware tests exist and stay off in CI
 - Hardware / DPI / soak — batched hardware pass after the Dell live camera test
 
 ## Exact next step
-Colin-approved Dell live camera test, then the batched hardware pass.
+Colin-approved camera check in the app UI, then the batched hardware pass.
