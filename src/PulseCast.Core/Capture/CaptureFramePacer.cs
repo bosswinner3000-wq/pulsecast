@@ -54,5 +54,8 @@ public sealed class CaptureFramePacer
         return _next - now;
     }
 
+    /// <summary>Time left before the next slot, without claiming it.</summary>
+    public TimeSpan TimeUntilDue(TimeSpan now) => _started && now < _next ? _next - now : TimeSpan.Zero;
+
     public void Reset() => _started = false;
 }

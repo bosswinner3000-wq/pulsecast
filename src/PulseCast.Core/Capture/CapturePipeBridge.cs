@@ -112,6 +112,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
 
         var token = _cts.Token;
+        _session.VideoQueue.SetDeferredConsumer(true);
         // Start each pump as soon as its own pipe connects so FFmpeg can probe video
         // without waiting for the audio pipe handshake.
         _videoTask = Task.Run(async () =>
@@ -208,6 +209,9 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     public async Task StopAsync()
     {
         try { _cts?.Cancel(); } catch { /* ignore */ }
+        _session.VideoQueue.SetDeferredConsumer(false);
+        // Hand back any held frame so a later reader of the queue still gets it.
+        _session.VideoQueue.PullDeferred();
 
         // WaitForConnectionAsync is not reliably cancelled on Windows, and disposing
         // the server while that wait is pending can deadlock. Connect a short-lived
@@ -337,7 +341,19 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 continue;
             }
 
-            if (_session.VideoQueue.TryDequeue(out var frame) && frame is not null)
+            // Wait for the output slot first, then read back and compose only the newest frame.
+            // Frames that arrive while waiting stay held for that slot.
+            var wait = _pacer.TimeUntilDue(clock.Elapsed);
+            if (wait > TimeSpan.Zero)
+            {
+                var slice = wait > TimeSpan.FromMilliseconds(15) ? TimeSpan.FromMilliseconds(15) : wait;
+                await Task.Delay(slice, token).ConfigureAwait(false);
+                continue;
+            }
+
+            var epoch = _session.Privacy.Epoch;
+            _session.VideoQueue.PullDeferred();
+            if (_session.VideoQueue.TryDequeueNewest(out var frame) && frame is not null)
             {
                 try
                 {
@@ -373,13 +389,15 @@ public sealed class CapturePipeBridge : IAsyncDisposable
                 continue;
             }
 
-            var wait = _pacer.DelayUntilEmit(clock.Elapsed);
-            if (wait > TimeSpan.Zero)
+            if (!_session.Privacy.TryAdmit() || _session.Privacy.Epoch != epoch)
             {
-                var slice = wait > TimeSpan.FromMilliseconds(15) ? TimeSpan.FromMilliseconds(15) : wait;
-                await Task.Delay(slice, token).ConfigureAwait(false);
+                // Privacy off arrived while this frame was being composed.
+                latest = null;
+                _pacer.Reset();
                 continue;
             }
+
+            _pacer.DelayUntilEmit(clock.Elapsed);
 
             try
             {

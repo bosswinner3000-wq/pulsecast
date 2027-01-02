@@ -16,6 +16,10 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **6.1 phase 2: installer (PR #25)** | **Merged** (`dce15d7c8541e9c66054e0b858a9cdfa43f5b70c`) |
 | **Engine separation, slice 1: `PulseCast.Core`** | **In review on `cursor/core-separation-8a28`** |
 
+## Frame processing
+
+`CapturePipeBridge` reads back and composes only the newest screen frame in each output slot. `WgcCaptureSource` holds that frame until the slot and reuses its staging texture and frame buffers. `StreamService` skips the per-frame copy when replay, virtual camera, and studio are off. Privacy off discards the held frame. CI results are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
+
 ## Engine separation
 
 Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free `src/PulseCast.Core` library. `HotkeyKey` replaces WinForms `Keys` with the same names and values, and `UiThreadDispatcher` implements `IUiThreadDispatcher`. `MainForm` behavior moves in later slices, starting with preferences and saved keys. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
