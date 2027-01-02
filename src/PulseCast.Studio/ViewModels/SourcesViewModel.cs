@@ -1,0 +1,568 @@
+using System.Collections.ObjectModel;
+using PulseCast.App.Capture;
+using PulseCast.App.Capture.Camera;
+using PulseCast.App.Services;
+using PulseCast.Studio.Mvvm;
+
+namespace PulseCast.Studio.ViewModels;
+
+public sealed class LayerItem : ObservableObject
+{
+    internal LayerItem(PreviewLayer layer) => Layer = layer;
+
+    internal PreviewLayer Layer { get; }
+    public string Name => Layer.DisplayName;
+    public string Label => Layer.Visible ? Name : $"{Name} (hidden)";
+    public override string ToString() => Label;
+    internal void Refresh() => Raise(string.Empty);
+}
+
+public sealed class CameraChoice
+{
+    internal CameraChoice(CameraDeviceItem item)
+    {
+        Item = item;
+        Label = item.AwaitingDevices ? "Looking for cameras…" : item.Id is null ? "No camera" : item.Label;
+    }
+
+    internal CameraDeviceItem Item { get; }
+    public string Label { get; }
+    public override string ToString() => Label;
+}
+
+public sealed class CameraModeChoice
+{
+    internal CameraModeChoice(CameraModeItem item) => Item = item;
+    internal CameraModeItem Item { get; }
+    public override string ToString() => Item.Label;
+}
+
+/// <summary>One adjustable percentage of the selected source.</summary>
+public sealed class LayerSlider(string label, double min, double max, Func<double> read, Action<double> write) : ObservableObject
+{
+    public string Label => label;
+    public double Minimum => min;
+    public double Maximum => max;
+    public string ValueText => $"{Math.Round(read())}%";
+
+    public double Value
+    {
+        get => Math.Clamp(read(), min, max);
+        set
+        {
+            // The slider echoes values back while it rebinds; only real changes count.
+            if (Math.Abs(value - Value) < 0.5) return;
+            write(Math.Round(value));
+            Refresh();
+        }
+    }
+
+    internal void Refresh()
+    {
+        Raise(nameof(Value));
+        Raise(nameof(ValueText));
+    }
+}
+
+/// <summary>Layouts, cameras, and layers over the engine's layer graph.</summary>
+public sealed class SourcesViewModel : ObservableObject, IDisposable
+{
+    private readonly StreamService _service;
+    private readonly PreviewLayerGraph _graph;
+    private readonly Action<Action> _post;
+    private readonly int _uiThread = Environment.CurrentManagedThreadId;
+    private readonly List<PreviewLayer> _watched = [];
+    private NamedLayoutCatalog.Entry? _staged;
+    private CameraChoice? _camera;
+    private CameraModeChoice? _mode;
+    private bool _filling;
+    private bool _refreshing;
+    private bool _adding;
+    private bool _adjusting;
+    private bool _editVertical;
+    private bool _hasVertical;
+    private bool _covered;
+    private bool _disposed;
+    private int _pending;
+    private string? _textLayer;
+    private string _text = string.Empty;
+    private string _phoneNote = string.Empty;
+    private CameraDeviceItem? _lastCamera;
+    private string? _qrKey;
+
+    internal SourcesViewModel(StreamService service, CameraLayoutController controller, Action<Action> post)
+    {
+        _service = service;
+        _graph = service.Layers;
+        Controller = controller;
+        _post = post;
+
+        Forward = new RelayCommand(() => WithSelected(l => _graph.MoveLater(l.Id)), () => SelectedIndex > 0);
+        Backward = new RelayCommand(() => WithSelected(l => _graph.MoveEarlier(l.Id)),
+            () => SelectedIndex >= 0 && SelectedIndex < Layers.Count - 1);
+        Remove = new RelayCommand(() => WithSelected(l =>
+        {
+            _graph.Remove(l.Id);
+            _service.Vertical.RemovePlacement(l.Id);
+        }), () => _graph.Selected is not null);
+        ToggleAdd = new RelayCommand(() => Set(ref _adding, !_adding, nameof(IsAdding)));
+        ToggleAdjust = new RelayCommand(() => Set(ref _adjusting, !_adjusting, nameof(IsAdjusting)));
+        UseMyPhone = new RelayCommand(ConnectPhone);
+
+        // Image is left out: nothing in the engine loads a picture file for it yet.
+        AddChoices = SourceCatalog.Addable.Where(e => e.Kind != SourceKind.Image)
+            .Select(e => new AddChoice(e.DisplayName, new RelayCommand(() => Add(e.Kind)))).ToList();
+
+        Placement =
+        [
+            Geometry("Across", 0, 100, 0),
+            Geometry("Down", 0, 100, 1),
+            Geometry("Width", 5, 100, 2),
+            Geometry("Height", 5, 100, 3)
+        ];
+        Crop = [CropSlider("Crop left", 0), CropSlider("Crop top", 1), CropSlider("Crop right", 2), CropSlider("Crop bottom", 3)];
+
+        _graph.Changed += OnChanged;
+        _service.Layouts.Changed += OnChanged;
+        _service.Vertical.Changed += OnChanged;
+        _service.Cameras.Changed += OnCamerasChanged;
+        _service.PhoneCamera.Changed += OnChanged;
+        RefreshCameras();
+        Refresh();
+    }
+
+    public sealed record AddChoice(string Label, RelayCommand Add)
+    {
+        public string Name => $"Add {Label.ToLowerInvariant()}";
+    }
+
+    internal CameraLayoutController Controller { get; }
+    internal PreviewLayerGraph Graph => _graph;
+    internal event Action? Refreshed;
+
+    public RelayCommand Forward { get; }
+    public RelayCommand Backward { get; }
+    public RelayCommand Remove { get; }
+    public RelayCommand ToggleAdd { get; }
+    public RelayCommand ToggleAdjust { get; }
+    public RelayCommand UseMyPhone { get; }
+    public IReadOnlyList<AddChoice> AddChoices { get; }
+    public IReadOnlyList<LayerSlider> Placement { get; }
+    public IReadOnlyList<LayerSlider> Crop { get; }
+
+    /// <summary>Front to back, the reverse of the engine's paint order.</summary>
+    public ObservableCollection<LayerItem> Layers { get; } = [];
+    public bool IsEmpty => Layers.Count == 0;
+    public bool IsAdding => _adding;
+    public bool IsAdjusting => _adjusting;
+
+    // Layout and camera
+
+    public IReadOnlyList<NamedLayoutCatalog.Entry> Layouts => NamedLayoutCatalog.Entries;
+
+    public NamedLayoutCatalog.Entry Layout
+    {
+        get => _staged is not null && _service.Studio.IsEnabled ? _staged : NamedLayoutCatalog.Get(_service.Layouts.Current);
+        set
+        {
+            if (value is null || value == Layout) return;
+            _staged = Controller.ChooseLayout(value, _service.Studio.IsEnabled) ? value : null;
+            Refresh();
+        }
+    }
+
+    public string LayoutNote
+    {
+        get
+        {
+            if (_staged is not null && _service.Studio.IsEnabled && _staged.Kind != _service.Layouts.Current)
+                return "Viewers see this layout after you click Show this now.";
+            return _service.Layouts.HonestyNote is LayoutSession.ScreenAndCameraWaitingHonesty or LayoutSession.CameraWaitingHonesty
+                ? "Plug in a camera or choose one below."
+                : string.Empty;
+        }
+    }
+
+    public bool HasLayoutNote => LayoutNote.Length > 0;
+
+    public IReadOnlyList<CameraChoice> Cameras { get; private set; } = [];
+    public IReadOnlyList<CameraModeChoice> CameraModes { get; private set; } = [];
+    public bool HasCameraModes => _mode?.Item.Mode is not null;
+
+    public CameraChoice? Camera
+    {
+        get => _camera;
+        set
+        {
+            if (_filling || value is null || ReferenceEquals(value, _camera) || value.Item.AwaitingDevices) return;
+            _camera = value;
+            _lastCamera = value.Item;
+            FillModes();
+            Controller.ApplyCamera(value.Item.Id, _mode?.Item.Mode);
+            Refresh();
+        }
+    }
+
+    public CameraModeChoice? CameraMode
+    {
+        get => _mode;
+        set
+        {
+            if (_filling || value is null || ReferenceEquals(value, _mode) || value.Item.Mode is null) return;
+            _mode = value;
+            Controller.ApplyCamera(_camera?.Item.Id, value.Item.Mode);
+            Refresh();
+        }
+    }
+
+    private void RefreshCameras()
+    {
+        var choices = Controller.ListDevices(_lastCamera);
+        var picked = choices.Items[choices.SelectedIndex];
+        // An unplugged camera stays remembered, so it is picked again when it returns.
+        if (picked.Id is not null || _lastCamera?.Id is null) _lastCamera = picked;
+        Fill(() =>
+        {
+            Cameras = choices.Items.Select(i => new CameraChoice(i)).ToList();
+            _camera = Cameras[choices.SelectedIndex];
+            Raise(nameof(Cameras));
+            Raise(nameof(Camera));
+        });
+        FillModes();
+    }
+
+    private void FillModes()
+    {
+        var choices = Controller.ListModes(_camera?.Item.Id);
+        Fill(() =>
+        {
+            CameraModes = choices.Items.Select(i => new CameraModeChoice(i)).ToList();
+            _mode = CameraModes[choices.SelectedIndex];
+            Raise(nameof(CameraModes));
+            Raise(nameof(CameraMode));
+            Raise(nameof(HasCameraModes));
+        });
+    }
+
+    private void Fill(Action fill)
+    {
+        _filling = true;
+        try { fill(); }
+        finally { _filling = false; }
+    }
+
+    private void ConnectPhone()
+    {
+        var stopping = IsPhoneRunning && !_service.PhoneCamera.NeedsNewCode;
+        var found = false;
+        var view = Controller.UseMyPhone(id =>
+        {
+            found = true;
+            Camera = Cameras.FirstOrDefault(c => c.Item.Id == id);
+        });
+        _phoneNote = found || stopping || IsPhoneRunning ? string.Empty : view.Activity;
+        Refresh();
+    }
+
+    // Browser phone camera. The pairing text and QR code hold the code, so they stay in this panel.
+    public bool IsPhoneRunning => _service.PhoneCamera.IsRunning;
+    public bool ShowPhoneControls => IsPhone || IsPhoneRunning;
+    public string PhoneButtonLabel => Controller.PhoneButtonText;
+    public string PhoneStatus => IsPhoneRunning ? Controller.DescribePhone() : string.Empty;
+    public System.Windows.Media.ImageSource? PhoneQr { get; private set; }
+    public bool HasPhoneQr => PhoneQr is not null;
+
+    private void RefreshPhoneQr()
+    {
+        var key = Controller.PhoneQrKey;
+        if (key == _qrKey) return;
+        _qrKey = key;
+        PhoneQr = null;
+        if (key is null || Controller.CreatePhoneQrPng() is not { } png) return;
+        using var stream = new System.IO.MemoryStream(png);
+        var image = new System.Windows.Media.Imaging.BitmapImage();
+        image.BeginInit();
+        image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+        image.StreamSource = stream;
+        image.EndInit();
+        image.Freeze();
+        PhoneQr = image;
+    }
+
+    // Layers
+
+    internal void Add(SourceKind kind)
+    {
+        var layer = _graph.AddFromSource(kind);
+        if (CameraLayerBinder.KindForLayer(layer.Kind) is { } deviceKind)
+        {
+            var chosen = _camera?.Item.Id is { } id ? _service.Cameras.FindById(id) : null;
+            if (chosen?.Kind == deviceKind) CameraLayerBinder.BindListedDevice(layer, chosen, _mode?.Item.Mode);
+            else CameraLayerBinder.TryBindFromHub(layer, _service.Cameras, deviceKind);
+            _graph.NotifyMutated();
+        }
+
+        _phoneNote = string.Empty;
+        Set(ref _adding, false, nameof(IsAdding));
+        Refresh();
+    }
+
+    private int SelectedIndex
+    {
+        get
+        {
+            var selected = _graph.Selected;
+            for (var i = 0; i < Layers.Count; i++)
+                if (ReferenceEquals(Layers[i].Layer, selected)) return i;
+            return -1;
+        }
+    }
+
+    public LayerItem? Selected
+    {
+        get => SelectedIndex is var i and >= 0 ? Layers[i] : null;
+        set
+        {
+            if (_refreshing || value is null || ReferenceEquals(value.Layer, _graph.Selected)) return;
+            _phoneNote = string.Empty;
+            _graph.Select(value.Layer.Id);
+        }
+    }
+
+    public bool HasSelection => _graph.Selected is not null;
+    public bool CanAdjust => HasSelection || HasVertical;
+    public bool IsText => _graph.Selected?.Kind == PreviewLayerKind.Text;
+    public bool IsPhone => _graph.Selected?.Kind == PreviewLayerKind.PhoneStub;
+
+    public bool IsLayerVisible
+    {
+        get => _graph.Selected?.Visible ?? false;
+        set => WithSelected(l => { if (l.Visible != value) _graph.SetVisible(l.Id, value); });
+    }
+
+    public string LayerText
+    {
+        get => _text;
+        set
+        {
+            if (!IsText || value == _text) return;
+            // The engine trims text, so the box keeps its own copy while typing.
+            _text = value ?? string.Empty;
+            _graph.SetText(_graph.Selected!.Id, _text);
+            Raise();
+        }
+    }
+
+    public double Opacity
+    {
+        get => Math.Round((_graph.Selected?.Opacity ?? 1f) * 100);
+        set => WithSelected(l => { if (Math.Abs(value - Opacity) >= 0.5) _graph.SetOpacity(l.Id, (float)(Math.Round(value) / 100)); });
+    }
+
+    public string OpacityText => $"{Opacity}%";
+
+    public string LayerNote
+    {
+        get
+        {
+            if (_graph.Selected is not { } layer) return string.Empty;
+            if (layer.Kind == PreviewLayerKind.Image) return "This source shows a plain color block.";
+            if (CameraLayerBinder.KindForLayer(layer.Kind) is null) return string.Empty;
+            if (layer.Kind == PreviewLayerKind.PhoneStub && IsPhoneRunning) return string.Empty;
+            if (layer.Kind == PreviewLayerKind.PhoneStub && _phoneNote.Length > 0) return _phoneNote;
+            var vendor = string.IsNullOrWhiteSpace(layer.BoundVendorHonesty) ? string.Empty : " " + layer.BoundVendorHonesty;
+            if (!layer.IsBoundToDevice)
+            {
+                return layer.Kind switch
+                {
+                    PreviewLayerKind.PhoneStub => "Click Use my phone to connect it.",
+                    PreviewLayerKind.CaptureCardStub => "Plug in a capture card or choose one above.",
+                    PreviewLayerKind.VirtualCameraStub => "Start a virtual camera app or choose one above.",
+                    _ => "Plug in a camera or choose one above."
+                } + " Until then viewers see a plain color block.";
+            }
+
+            if (layer.CaptureIssue is { Length: > 0 } issue) return issue + vendor;
+            return (layer.HasLiveCapture ? "Video is coming in." : "Viewers see a plain color block until video comes in.") + vendor;
+        }
+    }
+
+    public bool HasLayerNote => LayerNote.Length > 0;
+
+    // Vertical output
+
+    public bool HasVertical
+    {
+        get => _hasVertical;
+        internal set
+        {
+            if (!Set(ref _hasVertical, value)) return;
+            if (!value) _editVertical = false;
+            Refresh();
+        }
+    }
+
+    public bool EditVertical
+    {
+        get => _editVertical;
+        set { if (Set(ref _editVertical, value && _hasVertical)) Refresh(); }
+    }
+
+    public string CropHeading => _editVertical ? "Crop for the whole vertical picture" : "Crop";
+
+    internal bool IsCovered
+    {
+        get => _covered;
+        set { if (_covered != value) { _covered = value; Refreshed?.Invoke(); } }
+    }
+
+    private LayerSlider Geometry(string label, double min, double max, int index) => new(label, min, max,
+        () => ReadGeometry()[index] * 100,
+        value => WithSelected(l =>
+        {
+            var g = ReadGeometry();
+            g[index] = (float)(value / 100);
+            if (_editVertical)
+            {
+                var p = _service.Vertical.EnsurePlacement(l);
+                (p.X, p.Y, p.Width, p.Height) = (g[0], g[1], g[2], g[3]);
+                _service.Vertical.SetPlacement(l.Id, p);
+            }
+            else
+            {
+                _graph.SetGeometry(l.Id, g[0], g[1], g[2], g[3]);
+            }
+        }));
+
+    private float[] ReadGeometry()
+    {
+        if (_graph.Selected is not { } l) return [0, 0, 0.05f, 0.05f];
+        if (!_editVertical) return [l.X, l.Y, l.Width, l.Height];
+        var p = _service.Vertical.EnsurePlacement(l);
+        return [p.X, p.Y, p.Width, p.Height];
+    }
+
+    private LayerSlider CropSlider(string label, int index) => new(label, 0, 90,
+        () => ReadCrop()[index] * 100,
+        value =>
+        {
+            var c = ReadCrop();
+            c[index] = (float)(value / 100);
+            if (_editVertical) _service.Vertical.SetCrop(c[0], c[1], c[2], c[3]);
+            else WithSelected(l => _graph.SetCrop(l.Id, c[0], c[1], c[2], c[3]));
+        });
+
+    private float[] ReadCrop()
+    {
+        if (_editVertical)
+        {
+            _service.Vertical.CopyCrop(out var left, out var top, out var right, out var bottom);
+            return [left, top, right, bottom];
+        }
+
+        return _graph.Selected is { } l ? [l.CropLeft, l.CropTop, l.CropRight, l.CropBottom] : [0, 0, 0, 0];
+    }
+
+    // Refresh
+
+    private void WithSelected(Action<PreviewLayer> act)
+    {
+        if (_graph.Selected is { } layer) act(layer);
+    }
+
+    private void OnCamerasChanged() => _post(() =>
+    {
+        if (_disposed) return;
+        RefreshCameras();
+        Controller.RefreshPhoneBindings();
+        Refresh();
+    });
+
+    private void OnChanged()
+    {
+        if (Environment.CurrentManagedThreadId == _uiThread)
+        {
+            Refresh();
+        }
+        else if (Interlocked.Exchange(ref _pending, 1) == 0)
+        {
+            _post(() =>
+            {
+                Interlocked.Exchange(ref _pending, 0);
+                Refresh();
+            });
+        }
+    }
+
+    internal void Refresh()
+    {
+        if (_disposed || _refreshing) return;
+        _refreshing = true;
+        try
+        {
+            RefreshPhoneQr();
+            var layers = _graph.Layers;
+            if (!_watched.SequenceEqual(layers)) Sync(layers);
+            foreach (var item in Layers) item.Refresh();
+
+            var selected = _graph.Selected;
+            var text = selected?.Kind == PreviewLayerKind.Text ? selected.TextContent : string.Empty;
+            var shown = string.IsNullOrWhiteSpace(_text) ? "Text" : _text.Trim();
+            if (selected?.Id != _textLayer || (IsText && shown != text))
+            {
+                _textLayer = selected?.Id;
+                _text = text;
+            }
+
+            if (_staged is not null && (!_service.Studio.IsEnabled || _staged.Kind == _service.Layouts.Current)) _staged = null;
+            Raise(string.Empty);
+            foreach (var slider in Placement.Concat(Crop)) slider.Refresh();
+            Forward.RaiseCanExecuteChanged();
+            Backward.RaiseCanExecuteChanged();
+            Remove.RaiseCanExecuteChanged();
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+
+        Refreshed?.Invoke();
+    }
+
+    private void Sync(IReadOnlyList<PreviewLayer> layers)
+    {
+        foreach (var layer in _watched) layer.CaptureIssueChanged -= OnChanged;
+        _watched.Clear();
+        foreach (var layer in layers)
+        {
+            layer.CaptureIssueChanged += OnChanged;
+            _watched.Add(layer);
+        }
+
+        _service.Vertical.PrunePlacements(layers.Select(l => l.Id));
+
+        // Reuse items so keyboard focus survives a reorder.
+        var wanted = layers.Reverse().Select(l => Layers.FirstOrDefault(i => ReferenceEquals(i.Layer, l)) ?? new LayerItem(l)).ToList();
+        for (var i = Layers.Count - 1; i >= 0; i--)
+            if (!wanted.Contains(Layers[i])) Layers.RemoveAt(i);
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            var at = Layers.IndexOf(wanted[i]);
+            if (at < 0) Layers.Insert(i, wanted[i]);
+            else if (at != i) Layers.Move(at, i);
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _graph.Changed -= OnChanged;
+        _service.Layouts.Changed -= OnChanged;
+        _service.Vertical.Changed -= OnChanged;
+        _service.Cameras.Changed -= OnCamerasChanged;
+        _service.PhoneCamera.Changed -= OnChanged;
+        _service.PhoneCamera.Stop();
+        foreach (var layer in _watched) layer.CaptureIssueChanged -= OnChanged;
+        _watched.Clear();
+    }
+}

@@ -39,25 +39,47 @@ public class FrameProcessingTests
     public async Task Pump_HoldsFramesBetweenSlots_AndShowsFinalFrame()
     {
         await using var session = new CaptureSession(null, null, null);
+        const int fps = 2;
         var reads = 0;
-        using var source = Source(session.VideoQueue, session.Privacy, session.Copies, () => Interlocked.Increment(ref reads));
-        await using var bridge = new CapturePipeBridge(session, W, H, frameRate: 2);
+        var frames = new[] { new FakeFrame(20), new FakeFrame(30), new FakeFrame(40) };
+        var finalHeld = false;
+        DeferredFrameReadback<FakeFrame>? source = null;
+        source = Source(session.VideoQueue, session.Privacy, session.Copies, () =>
+        {
+            if (Interlocked.Increment(ref reads) != 1)
+            {
+                return;
+            }
+
+            // The screen changes three times and then stays static. Offering from the
+            // pump's own read puts the changes before the next slot however slow the runner is.
+            foreach (var frame in frames)
+            {
+                source!.Offer(frame);
+            }
+
+            finalHeld = !frames[2].Disposed;
+        });
+        using var owned = source;
+        await using var bridge = new CapturePipeBridge(session, W, H, frameRate: fps);
         bridge.BeginAccept();
         using var client = PipeTestIo.Connect(bridge.VideoPipePath);
 
         source.Offer(new FakeFrame(10));
         Assert.Equal(10, await ReadAsync(client));
-
-        // The screen changes three times and then stays static.
-        var frames = new[] { new FakeFrame(20), new FakeFrame(30), new FakeFrame(40) };
-        foreach (var frame in frames)
-        {
-            source.Offer(frame);
-        }
-
         Assert.True(frames[0].Disposed);
         Assert.True(frames[1].Disposed);
-        Assert.Equal(40, await ReadAsync(client));
+        Assert.True(finalHeld, "The newest frame should wait for the next slot.");
+
+        // A late pump first fills missed slots with the old frame, up to this limit.
+        var next = await ReadAsync(client);
+        var maxRepeats = new CaptureFramePacer(fps).MaxCatchUpFrames;
+        for (var i = 0; i < maxRepeats && next == 10; i++)
+        {
+            next = await ReadAsync(client);
+        }
+
+        Assert.Equal(40, next);
         Assert.Equal(40, await ReadAsync(client));
         Assert.Equal(2, Volatile.Read(ref reads));
         Assert.Equal(2, bridge.Compositor.Telemetry.ComposeSamples);
