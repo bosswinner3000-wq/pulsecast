@@ -208,6 +208,7 @@
                                     <StackPanel x:Name="KeyFields" Visibility="{Binding IsStreaming, Converter={StaticResource Show}}">
                                         <TextBlock Text="{Binding KeyLabel}" Style="{StaticResource FieldLabel}" />
                                         <PasswordBox x:Name="KeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding KeyLabel}" PasswordChanged="OnKeyChanged" />
+                                        <v:KeyNoteView DataContext="{Binding KeyNote}" />
                                         <CheckBox x:Name="RememberKeyBox" Content="Remember my key" IsChecked="{Binding RememberKey}" HorizontalAlignment="Left" />
                                     </StackPanel>
                                     <TextBlock Text="Video quality" Style="{StaticResource FieldLabel}" Margin="0,8,0,3" />
@@ -250,8 +251,16 @@
                 <c:Region Padding="0" AutomationProperties.Name="Settings">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Text="Settings" Style="{StaticResource Heading}" FontSize="18" Margin="0,0,0,8" />
-                        <Button x:Name="CloseSettingsButton" DockPanel.Dock="Bottom" Content="Done" Style="{StaticResource PrimaryButton}"
-                                Command="{Binding CloseSettings}" HorizontalAlignment="Right" MinWidth="80" Margin="4,16,4,4" />
+                        <StackPanel DockPanel.Dock="Bottom">
+                            <TextBlock Text="{Binding SettingsHeldNote}" TextWrapping="Wrap" Margin="4,12,4,0" AutomationProperties.LiveSetting="Assertive"
+                                       Visibility="{Binding IsSettingsHeld, Converter={StaticResource Show}}" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Undo invalid bitrate" Command="{Binding UndoBitrate}" Margin="4,16,4,4"
+                                        Visibility="{Binding IsSettingsHeld, Converter={StaticResource Show}}" />
+                                <Button x:Name="CloseSettingsButton" Content="Done" Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding CloseSettings}" MinWidth="80" Margin="4,16,4,4" />
+                            </StackPanel>
+                        </StackPanel>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4">
                             <StackPanel>
                                 <CheckBox x:Name="AdvancedToggle" Content="Advanced" IsChecked="{Binding IsAdvancedOpen}" HorizontalAlignment="Left" />
@@ -259,12 +268,14 @@
                                            Text="PulseCast picks the best settings for you. Turn on Advanced for more options."
                                            Visibility="{Binding IsAdvancedClosed, Converter={StaticResource Show}}" />
                                 <StackPanel x:Name="AdvancedSection" Visibility="{Binding IsAdvancedOpen, Converter={StaticResource Show}}">
+                                    <TextBlock Text="{Binding SettingsLockedNote}" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding IsRunning, Converter={StaticResource Show}}" />
                                     <StackPanel IsEnabled="{Binding IsEditing}">
 <TextBlock Text="Video" Style="{StaticResource SubHeading}" />
 <TextBlock Text="Encoder" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Encoders}" SelectedItem="{Binding Encoder}" Margin="0,0,0,8" AutomationProperties.Name="Encoder" />
 <TextBlock Text="Bitrate (kbps)" Style="{StaticResource FieldLabel}" />
-<TextBox Text="{Binding BitrateText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Bitrate (kbps)" />
+<TextBox Text="{Binding BitrateText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Bitrate (kbps)" AutomationProperties.HelpText="{Binding BitrateError}" />
+<TextBlock Text="{Binding BitrateError}" TextWrapping="Wrap" Margin="0,-4,0,8" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasBitrateError, Converter={StaticResource Show}}" />
 <StackPanel x:Name="DeveloperInput" Visibility="{Binding ShowDeveloperOptions, Converter={StaticResource Show}}">
 <TextBlock Text="Video source" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Inputs}" SelectedItem="{Binding Input}" Margin="0,0,0,8" AutomationProperties.Name="Video source" />
@@ -272,9 +283,9 @@
 <TextBlock Text="Recording file" Style="{StaticResource FieldLabel}" />
 <TextBlock Text="{Binding RecordingHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" />
 <TextBox Text="{Binding RecordingPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Recording file" AutomationProperties.HelpText="{Binding RecordingHint}" />
+<TextBlock Text="{Binding RecordingError}" TextWrapping="Wrap" Margin="0,-4,0,8" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasRecordingError, Converter={StaticResource Show}}" />
 <TextBlock Text="Sound devices" Style="{StaticResource SubHeading}" />
-<TextBlock Text="Microphone" Style="{StaticResource FieldLabel}" />
-<ComboBox ItemsSource="{Binding Microphones}" SelectedItem="{Binding Microphone}" Margin="0,0,0,8" AutomationProperties.Name="Microphone" />
+<TextBlock Text="Choose your microphone in the Sound panel." Style="{StaticResource MutedText}" Margin="0,0,0,6" />
 <TextBlock Text="Computer sound" Style="{StaticResource FieldLabel}" />
 <ComboBox ItemsSource="{Binding Loopbacks}" SelectedItem="{Binding Loopback}" Margin="0,0,0,8" AutomationProperties.Name="Computer sound" />
 </StackPanel>
@@ -292,6 +303,8 @@
 <Button x:Name="SendAlsoWithoutEncryptionButton" Content="Send without encryption" Command="{Binding SendAlsoWithoutEncryption}" HorizontalAlignment="Left" Margin="0,0,0,8" AutomationProperties.Name="Send without encryption to the second destination" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}" />
 <TextBlock Text="{Binding AlsoKeyLabel}" Style="{StaticResource FieldLabel}" />
 <PasswordBox x:Name="AlsoKeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding AlsoKeyLabel}" PasswordChanged="OnKeyChanged" />
+<TextBlock Text="{Binding AlsoError}" TextWrapping="Wrap" Margin="0,2,0,4" AutomationProperties.LiveSetting="Polite" Visibility="{Binding HasAlsoError, Converter={StaticResource Show}}" />
+<v:KeyNoteView DataContext="{Binding AlsoKeyNote}" />
 <CheckBox Content="Remember my second key" IsChecked="{Binding RememberAlsoKey}" HorizontalAlignment="Left" />
 </StackPanel>
 <TextBlock Text="{Binding PrimaryLaneStatus}" Style="{StaticResource MutedText}" />

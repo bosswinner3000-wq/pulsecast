@@ -61,5 +61,7 @@ internal static class SafeMode
         preferences.ReplayBufferEnabled = false;
         preferences.VirtualCameraEnabled = false;
         preferences.StudioModeEnabled = false;
+        // Volumes and mutes stay, so a muted microphone never opens by surprise.
+        if (preferences.Sound is { } sound) preferences.Sound = sound with { MicrophoneId = null };
     }
 }

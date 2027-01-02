@@ -25,6 +25,6 @@ public class MissingAudioNoticeTests
 
         Rig.Wait(vm.ToggleSessionAsync());
         Rig.Until(() => vm.Status.Contains("You are live"), () => vm.Status);
-        Assert.Contains("No microphone or sound output found", vm.Status);
+        Assert.Contains("No microphone or sound output found", vm.Sound.Notice);
     });
 }

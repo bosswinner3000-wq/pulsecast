@@ -24,6 +24,7 @@ public sealed partial class ShellViewModel
     private string? MoveKey(StreamKeySlot slot)
     {
         var also = slot == StreamKeySlot.Also;
+        NoteFor(slot).Cancel();
         var current = also ? _settings.AlsoStreamKey : _settings.StreamKey;
         var key = _preferences.MoveKey(slot, KeyTarget(slot), current, also ? _rememberAlsoKey : _rememberKey, out var notice);
         if (key == current) return notice;

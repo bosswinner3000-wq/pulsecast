@@ -128,7 +128,7 @@ public sealed partial class ShellViewModel : ISessionCommandView
         config.StudioModeEnabled = _isStudioModeOn;
         config.StudioTransition = UpNext.Chosen;
         Advanced.ApplyTo(config);
-        return config;
+        return WithSound(config);
     }
 
     /// <summary>Applies a layout, or puts it up next in studio mode. For any layout picker.</summary>

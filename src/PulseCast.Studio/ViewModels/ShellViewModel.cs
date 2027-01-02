@@ -23,12 +23,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ToggleSources = new RelayCommand(() => IsSourcesOpen = !IsSourcesOpen);
         ToggleDestination = new RelayCommand(() => IsDestinationOpen = !IsDestinationOpen);
         OpenSettings = new RelayCommand(() => IsSettingsOpen = true);
-        CloseSettings = new RelayCommand(() =>
-        {
-            if (!IsSettingsOpen) return;
-            IsSettingsOpen = false;
-            SaveSettings();
-        });
+        CloseSettings = new RelayCommand(CloseSettingsNow);
 
     }
 
@@ -91,7 +86,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public bool IsSettingsOpen
     {
         get => _isSettingsOpen;
-        set { if (Set(ref _isSettingsOpen, value)) Raise(nameof(IsShellEnabled)); }
+        set { if (Set(ref _isSettingsOpen, value)) { Raise(nameof(IsShellEnabled)); if (!value) AlsoKeyNote.Cancel(); } }
     }
 
     public bool IsShellEnabled => !IsSettingsOpen && !IsOverlayOpen && Guide is not { IsOpen: true };
