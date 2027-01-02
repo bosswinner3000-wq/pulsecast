@@ -17,6 +17,7 @@ public static class VerticalCanvasCompositor
         PipelineTelemetry? telemetry = null)
         => Compose(landscapeBaseBgra, landscapeWidth, landscapeHeight, layers, canvas, telemetry, force: false);
 
+    /// <param name="reuse">Canvas-sized buffer to overwrite, or null for a new one.</param>
     /// <param name="force">Compose even when the preview toggle has turned the canvas off.</param>
     internal static byte[] Compose(
         ReadOnlySpan<byte> landscapeBaseBgra,
@@ -25,7 +26,8 @@ public static class VerticalCanvasCompositor
         PreviewLayerGraph layers,
         VerticalCanvas canvas,
         PipelineTelemetry? telemetry,
-        bool force)
+        bool force,
+        byte[]? reuse = null)
     {
         ArgumentNullException.ThrowIfNull(layers);
         ArgumentNullException.ThrowIfNull(canvas);
@@ -46,18 +48,19 @@ public static class VerticalCanvasCompositor
             throw new ArgumentException("BGRA buffer shorter than width*height*4.", nameof(landscapeBaseBgra));
         }
 
-        var clock = Stopwatch.StartNew();
-        var cropped = CropLandscape(landscapeBaseBgra, landscapeWidth, landscapeHeight, canvas);
-        var portrait = BgraScaler.FitCrop(cropped.Buffer, cropped.Width, cropped.Height, canvas.Width, canvas.Height);
+        var started = Stopwatch.GetTimestamp();
+        var (left, top, width, height) = CropRegion(landscapeWidth, landscapeHeight, canvas);
+        var bytes = checked(canvas.Width * canvas.Height * 4);
+        var portrait = reuse is not null && reuse.Length == bytes ? reuse : new byte[bytes];
+        BgraScaler.FitCropRegionInto(
+            landscapeBaseBgra.Slice(0, expected), landscapeWidth, left, top, width, height,
+            portrait, canvas.Width, canvas.Height);
         LayerOverlayCompositor.ApplyWithPlacements(portrait, canvas.Width, canvas.Height, layers, canvas);
-        clock.Stop();
-        telemetry?.RecordVerticalCanvas(clock.Elapsed);
+        telemetry?.RecordVerticalCanvas(Stopwatch.GetElapsedTime(started));
         return portrait;
     }
 
-    private static (byte[] Buffer, int Width, int Height) CropLandscape(
-        ReadOnlySpan<byte> source,
-        int srcW,
+    private static (int Left, int Top, int Width, int Height) CropRegion(        int srcW,
         int srcH,
         VerticalCanvas canvas)
     {
@@ -94,19 +97,6 @@ public static class VerticalCanvasCompositor
             top = Math.Max(0, srcH - height);
         }
 
-        if (left == 0 && top == 0 && width == srcW && height == srcH)
-        {
-            return (source.Slice(0, srcW * srcH * 4).ToArray(), srcW, srcH);
-        }
-
-        var buf = new byte[checked(width * height * 4)];
-        for (var y = 0; y < height; y++)
-        {
-            var srcRow = ((top + y) * srcW + left) * 4;
-            var dstRow = y * width * 4;
-            source.Slice(srcRow, width * 4).CopyTo(buf.AsSpan(dstRow, width * 4));
-        }
-
-        return (buf, width, height);
+        return (left, top, width, height);
     }
 }

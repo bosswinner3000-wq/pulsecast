@@ -182,7 +182,7 @@ public static class LayerOverlayCompositor
                     cache);
                 break;
             case PreviewLayerKind.Text:
-                BlitText(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity);
+                BlitText(canvas, canvasWidth, destX, destY, destW, destH, layer, opacity, cache);
                 break;
         }
     }
@@ -293,11 +293,34 @@ public static class LayerOverlayCompositor
         int destW,
         int destH,
         PreviewLayer layer,
-        float opacity)
+        float opacity,
+        LayerScaleCache cache)
     {
         // Soft panel behind glyphs so text stays readable on any base frame.
         BlitSolid(canvas, canvasWidth, destX, destY, destW, destH, 18, 18, 18, Math.Min(1f, opacity * 0.72f));
 
+        var text = string.IsNullOrWhiteSpace(layer.TextContent) ? "Text" : layer.TextContent;
+        var glyphs = cache.GetText(text, destW, destH, RenderText);
+        for (var y = 0; y < destH; y++)
+        {
+            var si = y * destW * 4;
+            var di = ((destY + y) * canvasWidth + destX) * 4;
+            for (var x = 0; x < destW; x++, si += 4, di += 4)
+            {
+                var a = glyphs[si + 3];
+                if (a == 0)
+                {
+                    continue;
+                }
+
+                var pixelOpacity = opacity * (a / 255f);
+                BlendPixel(canvas, di, glyphs[si], glyphs[si + 1], glyphs[si + 2], pixelOpacity);
+            }
+        }
+    }
+
+    private static byte[] RenderText(string text, int destW, int destH)
+    {
         using var bitmap = new Bitmap(destW, destH, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bitmap))
         {
@@ -305,39 +328,27 @@ public static class LayerOverlayCompositor
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             using var brush = new SolidBrush(Color.FromArgb(235, 242, 246));
             using var font = new Font("Segoe UI", Math.Max(8f, destH * 0.45f), FontStyle.Bold, GraphicsUnit.Pixel);
-            var text = string.IsNullOrWhiteSpace(layer.TextContent) ? "Text" : layer.TextContent;
             g.DrawString(text, font, brush, new RectangleF(4, 2, destW - 8, destH - 4));
         }
 
+        var glyphs = new byte[checked(destW * destH * 4)];
         var data = bitmap.LockBits(
             new Rectangle(0, 0, destW, destH),
             ImageLockMode.ReadOnly,
             PixelFormat.Format32bppArgb);
         try
         {
-            var row = new byte[destW * 4];
             for (var y = 0; y < destH; y++)
             {
-                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, row.Length);
-                for (var x = 0; x < destW; x++)
-                {
-                    var si = x * 4;
-                    var a = row[si + 3];
-                    if (a == 0)
-                    {
-                        continue;
-                    }
-
-                    var di = ((destY + y) * canvasWidth + (destX + x)) * 4;
-                    var pixelOpacity = opacity * (a / 255f);
-                    BlendPixel(canvas, di, row[si], row[si + 1], row[si + 2], pixelOpacity);
-                }
+                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), glyphs, y * destW * 4, destW * 4);
             }
         }
         finally
         {
             bitmap.UnlockBits(data);
         }
+
+        return glyphs;
     }
 
     private static void BlitSolid(
@@ -352,12 +363,39 @@ public static class LayerOverlayCompositor
         byte r,
         float opacity)
     {
-        for (var y = 0; y < destH; y++)
+        opacity = Math.Clamp(opacity, 0f, 1f);
+        var start = (destY * canvasWidth + destX) * 4;
+        var stride = canvasWidth * 4;
+        if (opacity >= 0.999f)
         {
-            for (var x = 0; x < destW; x++)
+            var pixels = MemoryMarshal.Cast<byte, uint>(canvas.AsSpan());
+            var color = b | ((uint)g << 8) | ((uint)r << 16) | 0xFF000000u;
+            for (var y = 0; y < destH; y++)
             {
-                var di = ((destY + y) * canvasWidth + (destX + x)) * 4;
-                BlendPixel(canvas, di, b, g, r, opacity);
+                pixels.Slice((destY + y) * canvasWidth + destX, destW).Fill(color);
+            }
+
+            return;
+        }
+
+        // One table per channel gives the same result as BlendPixel.
+        Span<byte> table = stackalloc byte[768];
+        for (var i = 0; i < 256; i++)
+        {
+            table[i] = (byte)Math.Clamp(i + (int)((b - i) * opacity), 0, 255);
+            table[256 + i] = (byte)Math.Clamp(i + (int)((g - i) * opacity), 0, 255);
+            table[512 + i] = (byte)Math.Clamp(i + (int)((r - i) * opacity), 0, 255);
+        }
+
+        for (var y = 0; y < destH; y++, start += stride)
+        {
+            var row = canvas.AsSpan(start, destW * 4);
+            for (var i = 0; i + 3 < row.Length; i += 4)
+            {
+                row[i] = table[row[i]];
+                row[i + 1] = table[256 + row[i + 1]];
+                row[i + 2] = table[512 + row[i + 2]];
+                row[i + 3] = 255;
             }
         }
     }

@@ -145,6 +145,12 @@ This also fixes a startup deadlock in dual output with screen capture: `CaptureP
 
 Automated tests: `tests/PulseCast.App.Tests/VerticalRecordingTests.cs`. Replacing a landscape pipe while a frame was still being written to it used to stop the shared capture loop for both outputs; the loop now continues on the new pipe. The primary reconnect test also keeps hold of the old audio pipe, so it can no longer close the replacement pipe by mistake and time out. A run with fake capture and real FFmpeg on a cloud VM produced two finished MP4 files. Dell hardware check: **NOT RUN**.
 
+### Vertical speed and encoder health
+
+Vertical compositing took 53–75 ms per frame on the Dell. `BgraScaler` divided and copied byte by byte for every output pixel, and each frame allocated about 16 MiB. The scaler now computes column offsets once, copies whole pixels, and reuses repeated rows. `CapturePipeBridge` reuses the portrait buffer, and text glyphs are cached. Output pixels are unchanged. On a cloud VM (Xeon Platinum 8559C), 1920x1080 to 1080x1920 went from 10.8 to 0.9 ms per frame, and from 14.0 to 2.5 ms with camera, image, and text layers. Dell re-test: NOT RUN.
+
+The vertical encoder's progress now feeds its own `StreamHealthMonitor`, `vertical_encoder` in the pipeline telemetry, and `verticalEncoder` in local session reports. Quality still steps down only on a click. Tests: `tests/PulseCast.App.Tests/VerticalSpeedAndHealthTests.cs`.
+
 ## Milestone 6.3
 
 The OBS comparison method is written in `docs/MILESTONE-6.3.md`. It covers dropped frames, encoder load, and the second canvas. Benchmark run: **NOT RUN**. No results exist. The run sheet and any Dell session need Colin's approval.

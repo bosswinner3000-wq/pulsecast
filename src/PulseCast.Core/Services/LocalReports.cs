@@ -17,7 +17,8 @@ internal sealed record PerformanceSummary(
     long? CaptureDroppedFrames,
     double? P95LatencyMs,
     int Reconnects,
-    bool DestinationFailed = false);
+    bool DestinationFailed = false,
+    Capture.VerticalEncoderStats? Vertical = null);
 
 /// <summary>
 /// Writes small crash and performance reports on this PC only. Every field is allowlisted:
@@ -155,7 +156,18 @@ internal sealed class LocalReports
                 encoderDroppedFrames = summary.EncoderDroppedFrames,
                 captureDroppedFrames = summary.CaptureDroppedFrames,
                 p95LatencyMs = Round(summary.P95LatencyMs),
-                reconnects = summary.Reconnects
+                reconnects = summary.Reconnects,
+                verticalEncoder = summary.Vertical is { } v
+                    ? new
+                    {
+                        frames = v.Frames,
+                        averageFps = Round(v.AverageFps),
+                        speed = Round(v.Speed),
+                        minSpeed = Round(v.MinSpeed),
+                        droppedFrames = v.DroppedFrames,
+                        bitrateKbps = Round(v.BitrateKbps)
+                    }
+                    : null
             });
         }
         catch
