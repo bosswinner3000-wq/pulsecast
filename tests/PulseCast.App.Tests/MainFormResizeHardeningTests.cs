@@ -7,6 +7,7 @@ namespace PulseCast.App.Tests;
 /// <summary>
 /// Milestone 5.5: Pick + Go live remain reachable on short laptop working areas.
 /// </summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormResizeHardeningTests
 {
     [Theory]

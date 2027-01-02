@@ -45,3 +45,34 @@ jobs:
         with:
           name: PulseCast-win-x64
           path: artifacts/PulseCast
+
+  engine-perf:
+    # Report-only: there are no timing thresholds, and a failed run does not fail the workflow.
+    runs-on: windows-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    env:
+      PULSECAST_CAMERA_BACKEND: sim
+      ENGINE_PERF_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build engine perf test
+        run: dotnet build tools/engine-perf/PulseCast.EnginePerf.csproj -c Release -o artifacts/engine-perf-bin
+      - name: Run engine perf test
+        timeout-minutes: 3
+        run: dotnet artifacts/engine-perf-bin/PulseCast.EnginePerf.dll artifacts/engine-perf
+      - name: Note failed engine perf run
+        if: failure()
+        shell: pwsh
+        run: |
+          Write-Host "::warning::The engine performance test did not complete. See the engine-perf job log."
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value "`nThe engine performance test did not complete. See the engine-perf job log."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-perf
+          path: artifacts/engine-perf/engine-perf.json
+          if-no-files-found: ignore

@@ -6,6 +6,7 @@ using Xunit;
 namespace PulseCast.App.Tests;
 
 /// <summary>Milestone 3.2 UI: camera + mode pickers by plain name in Basic settings.</summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormCamerasTests
 {
     [Fact]

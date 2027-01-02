@@ -9,6 +9,7 @@ namespace PulseCast.App.Tests;
 /// Pick display / window below Capture source because the card had no AutoScroll and
 /// root percent rows starved workspace height.
 /// </summary>
+[Collection("PulseCastConfigFile")]
 public class MainFormSettingsLayoutTests
 {
     [Fact]
