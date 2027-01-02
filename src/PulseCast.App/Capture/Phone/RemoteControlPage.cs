@@ -293,9 +293,13 @@ public static class RemoteControlPage
                     if (privacyBusy) return;
                     privacyBusy = true;
                     privacyGeneration++;
+                    const generationAtStart = commandGeneration;
                     try {
-                      paint(await command(body));
-                      if (!busy) { commandError = ''; syncErrorBox(); }
+                      const status = await command(body);
+                      if (generationAtStart === commandGeneration) paint(status);
+                      if (privacyError && commandError === privacyError) commandError = '';
+                      privacyError = '';
+                      syncErrorBox();
                     } catch (e) {
                       privacyError = e && e.message ? e.message : 'Command failed.';
                       commandError = privacyError;

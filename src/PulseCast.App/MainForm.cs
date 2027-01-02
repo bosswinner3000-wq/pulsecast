@@ -2921,11 +2921,14 @@ public class MainForm : Form
             var notice = string.IsNullOrWhiteSpace(error)
                 ? "Could not save the stream key encrypted. It stays in this session only."
                 : error;
-            if (StreamKeyStore.MayExist(slot))
+            var savedName = slot == StreamKeySlot.Also ? "also-send-to key" : "stream key";
+            if (File.Exists(StreamKeyStore.FilePath(slot)))
             {
-                notice += slot == StreamKeySlot.Also
-                    ? " The previously saved also-send-to key will come back next time you open PulseCast."
-                    : " The previously saved stream key will come back next time you open PulseCast.";
+                notice += $" The previously saved {savedName} will come back next time you open PulseCast.";
+            }
+            else if (StreamKeyStore.MayExist(slot))
+            {
+                notice += $" If an older {savedName} was saved, it may come back next time you open PulseCast.";
             }
 
             _activityLabel.Text = notice;
@@ -3197,12 +3200,12 @@ public class MainForm : Form
 
     private async Task<string?> StopFromRemoteAsync()
     {
-        if (!_stopButton.Enabled)
+        if (!_stopButton.Enabled && _stopInFlight.IsCompleted)
         {
             return null;
         }
 
-        await StopStreamAsync().ConfigureAwait(true);
+        await (_stopButton.Enabled ? StopStreamAsync() : _stopInFlight).ConfigureAwait(true);
         return IsStreamActive() ? "PulseCast could not stop the stream. Check the PC." : null;
     }
 
@@ -3659,7 +3662,11 @@ public class MainForm : Form
         }
     }
 
-    private async Task StopStreamAsync()
+    private Task _stopInFlight = Task.CompletedTask;
+
+    private Task StopStreamAsync() => _stopInFlight = StopStreamCoreAsync();
+
+    private async Task StopStreamCoreAsync()
     {
         var generation = ++_uiGeneration;
         _stopButton.Enabled = false;
