@@ -32,13 +32,9 @@ public class CoreSeparationTests
         Assert.Equal(Enum.GetNames<Keys>().Length, Enum.GetNames<HotkeyKey>().Length);
     }
 
+    // Type check only: creating a Control here would install a WinForms context on a
+    // thread-pool thread. MainFormRemoteHttpTests covers the behavior on an STA thread.
     [Fact]
-    public void WinFormsDispatcher_ImplementsCoreInterface()
-    {
-        using var owner = new Control();
-        IUiThreadDispatcher dispatcher = new UiThreadDispatcher(owner);
-        Assert.Equal(42, dispatcher.Invoke(() => 42));
-        dispatcher.Detach();
-        Assert.Throws<RemoteControlUnavailableException>(() => dispatcher.Invoke(() => 42));
-    }
+    public void WinFormsDispatcher_ImplementsCoreInterface() =>
+        Assert.True(typeof(IUiThreadDispatcher).IsAssignableFrom(typeof(UiThreadDispatcher)));
 }
