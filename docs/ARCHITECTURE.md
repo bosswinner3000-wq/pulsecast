@@ -49,4 +49,4 @@ The pipeline bridge to FFmpeg remains CPU named
 pipes.
 
 Auto selects NVENC, QSV, AMF, then the Windows Media Foundation encoder (`h264_mf`), which also
-encodes replays. See `docs/FFMPEG.md`.
+encodes replays. Installed builds carry a verified FFmpeg in `ffmpeg\` beside the app. See `docs/FFMPEG.md`.
