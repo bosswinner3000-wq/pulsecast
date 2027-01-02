@@ -39,9 +39,21 @@ Colin approved local HTTPS on Jan 2, 2027. When no USB or Phone Link camera is l
 
 Desktop Edge on a cloud VM with a simulated camera, after clicking through the real certificate warning: **PASS** for decoding the QR code and pairing from its link, manual pairing, frames reaching the layer, flip, quality, reconnect, privacy blanking, reload, and stop. Automated test results are recorded on the PR. Real iPhone Safari and Android Chrome, Dell check, and frames reaching an encoder: **NOT RUN**. Public reports disagree on whether iOS Safari allows the camera after clicking through a self-signed certificate warning: **NEEDS CONFIRMATION**.
 
+## Recording files and destination fixes
+
+- Recordings never replace an earlier file. The default name gets the date and time (`recording-20270102-030405.mp4`). A custom name is used while free and gets the date and time after that. Each reconnect writes a new file. The saved setting is unchanged, and the main window shows the file in use.
+- "Save a copy" works when the recording path has an apostrophe.
+- RTMP stream keys keep a `?query` suffix. Diagnostics mask both parts.
+- Settings remember that an SRT server used a passphrase, without the passphrase. After a restart, Go live waits until the address with its passphrase is entered again or the user clicks "Send without encryption".
+- Automated tests only. Real UI, Dell, and live servers: **NOT RUN**.
+
 ## Frame processing (PR #30)
 
 `CapturePipeBridge` reads back and composes only the newest screen frame in each output slot. `WgcCaptureSource` holds that frame until the slot and reuses its staging texture and frame buffers. `StreamService` skips the per-frame copy when replay, virtual camera, and studio are off. Privacy off discards the held frame. The held-frame test now changes frames from inside the pump's read, so a slow runner cannot miss the output slot (13 of 13 **PASS** in five local runs). Automated tests: **PASS** in Windows CI on `5bff297`; results for the final head are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
+
+## Stream keys stay with their server
+
+Changing the destination or the server (scheme, host, or port) sets the stream key aside in memory and clears both key boxes. Choosing that server again brings the key back. Saved ciphertext is never deleted by a switch. Saving a remembered key also saves its destination, and a small file beside the ciphertext records which server the key belongs to. The ciphertext format is unchanged, and keys from earlier versions load with the saved destination. One key per output is remembered on disk. A key whose server can't be determined stays aside. If an older key can't be pinned, only that output's destination is held back while other settings save. A key typed before its address is fixed to that server when the address field loses focus. Rollback keeps the destination that matches each saved key. Custom SRT and WHIP start with an empty address outside developer options. Real UI and installer rollback: **NOT RUN**.
 
 ## Engine timing and overload detection
 
@@ -58,6 +70,12 @@ FFmpeg reads one frame and then waits while it connects to the server. Video fil
 While output keeps real time, repeated frames alone now raise the warning only below 70% new frames for about 10 seconds, or below 50% after the usual three samples. That warning clears after 80% new frames for about 5 seconds. The 85% and 0.90x limits for encoder output, the 10-sample warm-up, click-only step-down, and the 500 kbps floor are unchanged. `pipeline-last.json` adds per-stage frame timings. Turning off the second output in the WPF app also turns off a vertical canvas the engine had switched on. The cause of the varying fresh frame rate and the CPU burst in the Jan 2 soak is **NEEDS CONFIRMATION**.
 
 The A/V sync analyzer now finds beeps from their tone level, because the earlier ratio detector fired on background noise, and it pads audio that starts after the video. The cause of the single +60 ms marker on Jan 2 is **NEEDS CONFIRMATION**. The sync status in the app and on the remote page stays hidden until a measured value exists. Measuring it needs a known flash and beep, which ordinary streams lack. CI results are recorded on the PR. Dell retest: **NOT RUN**.
+
+## Reconnect on a static screen and stalled outputs
+
+When a reconnect or encoder fallback replaces the capture bridge, the newest screen frame, without overlays, moves to the new bridge, so a still screen no longer holds up the restart. Overlays are drawn again. A frame from before privacy off is never carried over.
+
+With two outputs, each streaming encoder now has a stall watchdog. If one stops taking video or sound for 15 seconds, it is ended and handled as a dropped connection, which frees the other output. The other output pauses until then. If one output holds up video and the other holds up sound, sound is let past the output holding it for up to 3 seconds to see which one recovers. Only the stuck output is ended and the other gets a fresh 15 seconds. Replacing or closing pipes no longer leaves connection attempts running on the thread pool, which had built up over reconnects and could hold up the healthy output. Single output and a main output that only records are not watched, and the vertical recorder takes part in the same check, though a stuck recorder is still ended without reconnecting. When a watched output also saves a copy, that copy is written as fragmented MP4 so it stays playable after the encoder is ended. The last few seconds can be missing. Asking FFmpeg to quit did not work while it was stalled, and an `rw_timeout` on the network output sometimes fired after the watchdog. The tradeoff is that every such copy is fragmented, even when the stream ends cleanly. File Explorer then leaves its Length column blank, and whether video editors accept these files is NEEDS CONFIRMATION. Single-output copies keep `+faststart`. The second output reconnects onto new pipes (#79). Regression tests failed before the fix and **PASS** after it, including with the bundled FFmpeg. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## Thread pool stalls
 
@@ -148,7 +166,7 @@ The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press 
 
 These address three failures from the Dell pass on `bc987a8`.
 
-- While recovering from a dropped stream, a refused connection (FFmpeg exit code -138) is retried. Up to 12 attempts wait 2, 4, 6, 8, then 10 seconds each, 100 seconds in total. A stream that stays up for 60 seconds gets a fresh set. A server that never accepted the first connection still fails at once. No other timeout changed. With Save a copy on, a reconnect keeps the earlier file and continues in a numbered one beside it, which the status line names.
+- While recovering from a dropped stream, a refused connection (FFmpeg exit code -138) is retried. Up to 12 attempts wait 2, 4, 6, 8, then 10 seconds each, 100 seconds in total. A stream that stays up for 60 seconds gets a fresh set. A server that never accepted the first connection still fails at once. No other timeout changed. With Save a copy on, a reconnect keeps the earlier file and continues in a new timestamped one beside it, which the status line names.
 - A reconnecting second destination gets new vertical pipes. If both destinations drop, each keeps retrying on the shared capture bridge.
 - When a graphics encoder cannot open after the pipes connect, that output relaunches once with `h264_mf`, and the window says so. Network and certificate failures do not trigger this.
 - Local run on a Windows Server 2022 VM: 16 of 16 new engine tests **PASS**, with the 10 and 60 second outages simulated by counting the waits. RTMP tests with the bundled FFmpeg: 8 of 8 **PASS**. A real 60 second outage and the Dell retest: **NOT RUN**.
@@ -295,6 +313,10 @@ $env:PULSECAST_CAMERA_BACKEND = "sim"
 dotnet test .\tests\PulseCast.App.Tests\PulseCast.App.Tests.csproj -c Release
 dotnet test .\tests\PulseCast.AvSkew.Tests\PulseCast.AvSkew.Tests.csproj -c Release
 ```
+
+## Missing sound devices and channel handling
+
+Go live and recording now work on a PC with no microphone or no sound output. That source is left out and the status line says so. With neither device, the mixer still sends clocked silence to FFmpeg and can carry phone audio. If listing devices fails, PulseCast tries the chosen device, or the Windows default when none was chosen. A device lost after it was chosen still ends the session, and a capture fault during startup now ends the wait at once. Surround computer sound asks Windows to convert to stereo and otherwise downmixes center and surround channels itself. "Clearer voice" keeps separate filter state for left and right. Headphone monitoring reads the on/off request before the chosen device, which removes a brief open of the default device. Automated test results are recorded on the PR for `cursor/fix-audio-capture-c33d`. Dell hardware check: **NOT RUN**.
 
 ## One-clock audio mixer (PR #38)
 

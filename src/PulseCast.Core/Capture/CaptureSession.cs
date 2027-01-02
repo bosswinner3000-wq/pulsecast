@@ -67,6 +67,19 @@ public sealed class CaptureSession : IAsyncDisposable
     internal AudioMixPipeline AudioPipeline { get; }
     /// <summary>Only real capture opens a playback device for monitoring.</summary>
     internal bool MonitorPlaybackEnabled { get; set; }
+    /// <summary>
+    /// Set for real capture: a missing sound device is reported, and the mix clock keeps
+    /// feeding the encoder even when no sound device exists.
+    /// </summary>
+    internal bool RealAudioDevices { get; set; }
+    /// <summary>Plain notice about sound devices this PC lacks, or null.</summary>
+    internal string? MissingAudioNotice => !RealAudioDevices ? null : (Microphone is null, Loopback is null) switch
+    {
+        (true, true) => "No microphone or sound output found, so PulseCast started without them.",
+        (true, false) => "No microphone found, so PulseCast started without one.",
+        (false, true) => "No sound output found, so PulseCast started without computer sound.",
+        _ => null
+    };
     /// <summary>Browser phone feed whose microphone joins the mix. Set before start.</summary>
     internal Phone.PhoneCameraFeed? PhoneAudio { get; set; }
     /// <summary>Replaces <see cref="Clock"/> for phone audio arrival times in tests.</summary>
@@ -149,7 +162,7 @@ public sealed class CaptureSession : IAsyncDisposable
     /// <summary>The output-less pump that keeps the preview moving until FFmpeg connects.</summary>
     internal CapturePipeBridge? PreviewPump { get; set; }
 
-    /// <summary>Newest screen frame from the preview, so a static screen is not blank at Go live.</summary>
+    /// <summary>Newest screen frame from the preview or a replaced bridge, so a static screen is not blank.</summary>
     internal HeldScreenFrame? HeldScreen { get; set; }
 
     private async Task StartAudioAsync(int generation, CancellationToken cancellationToken)
@@ -178,6 +191,7 @@ public sealed class CaptureSession : IAsyncDisposable
     public void PrivacyOff()
     {
         Privacy.PrivacyOff(VideoQueue, MicrophoneQueue, LoopbackQueue);
+        HeldScreen = null;
         AudioPipeline.Clear();
         MixedAudioQueue.Flush();
         Mixer.ResetMeters();

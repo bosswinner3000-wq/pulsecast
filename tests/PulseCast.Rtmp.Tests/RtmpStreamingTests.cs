@@ -125,7 +125,6 @@ public class RtmpStreamingTests
     {
         var server = rig.Server();
         var copy = Path.Combine(rig.Dir, "copy.mp4");
-        var next = Path.Combine(rig.Dir, "copy-2.mp4");
         rig.Service.RepublishBackoff = TimeSpan.FromMilliseconds(200);
         rig.Vm.SaveCopy = true;
         rig.Vm.RecordingPath = copy;
@@ -135,7 +134,11 @@ public class RtmpStreamingTests
         c.Drop();
 
         rig.Receiving(server, index: 1);
-        rig.Until(() => rig.Vm.Status.Contains(next), "new copy path");
+        rig.Until(() => rig.Service.ContinuedRecordingPath is not null, "new copy path");
+        var next = rig.Service.ContinuedRecordingPath!;
+        Assert.Equal(rig.Dir, Path.GetDirectoryName(next));
+        Assert.Matches(@"^copy-\d{8}-\d{6}\.mp4$", Path.GetFileName(next));
+        rig.Until(() => rig.Vm.Status.Contains(next), "new copy path in status");
         Assert.Equal(copy, rig.Vm.RecordingPath);
         rig.Click();
         rig.Until(() => rig.Vm.IsEditing, "stop");

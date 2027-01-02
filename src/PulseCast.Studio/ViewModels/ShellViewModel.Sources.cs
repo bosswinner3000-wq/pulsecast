@@ -60,7 +60,7 @@ public sealed partial class ShellViewModel
         if (_host.OpenGuideOnFirstRun && _firstRun) ShowGuide();
     }
 
-    private string[] CurrentSecrets() => [StreamKey, AlsoStreamKey, ServerUrl, AlsoServerUrl];
+    private string[] CurrentSecrets() => [StreamKey, AlsoStreamKey, ServerUrl, AlsoServerUrl, .. _preferences.SetAsideKeys];
 
     private void ShowGuide()
     {
@@ -76,7 +76,9 @@ public sealed partial class ShellViewModel
             // Applying choices is not a reason to drop a launch warning.
 
             Input = ScreenInput;
+            var keyBefore = StreamKey;
             Destination = Guide.Destination;
+            if (keyBefore.Length > 0 && StreamKey.Length == 0 && _notice is not null) before = Join(before, _notice);
             Microphone = Guide.Microphone;
             // Setup chooses the starting layout, even when studio mode is on.
             if (Guide.Layout is { } layout)
@@ -92,7 +94,7 @@ public sealed partial class ShellViewModel
         {
             problem = PulseCast.App.Validation.StreamConfigValidator.ValidateBitrate(_settings.BitrateKbps) is { } invalid
                 ? $"Settings were not saved. {invalid}"
-                : PreferencesSession.TrySaveSettings(BuildConfig(), IsAdvancedOpen);
+                : SaveOutputSettings();
         }
 
         _firstRun = false;

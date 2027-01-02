@@ -343,13 +343,13 @@ public sealed partial class StreamService : IAsyncDisposable
             _sessionStreamKey = config.StreamKey;
             _alsoStreamKey = config.HasAlsoSendTo ? config.AlsoStreamKey : null;
             _activeConfig = CloneConfig(config);
+            _recordingPaths = [];
             ApplyReplayStudioOutputs(config);
             AttachPreviewOutputs();
             _alsoConfig = null;
             _resolvedFfmpegPath = resolvedFfmpeg;
             _rtmpRetryCount = 0;
             _alsoRtmpRetryCount = 0;
-            _firstRecordingPath = null;
             ContinuedRecordingPath = null;
             PrepareLanes(config);
             ReportRecorder?.Begin(config.StreamKey, config.AlsoStreamKey, config.ServerUrl, config.AlsoServerUrl);
@@ -443,6 +443,7 @@ public sealed partial class StreamService : IAsyncDisposable
                 try
                 {
                     ThrowIfPrivacyEnding();
+                    ThrowIfCaptureFaulted();
                     launched = await LaunchPublisherWithOptionalHwFallbackAsync(
                             config,
                             resolvedFfmpeg,
@@ -455,11 +456,17 @@ public sealed partial class StreamService : IAsyncDisposable
                     if (config.HasAlsoSendTo)
                     {
                         ThrowIfPrivacyEnding();
+                        ThrowIfCaptureFaulted();
                         alsoLaunched = await LaunchAlsoLaneAsync(config, resolvedFfmpeg, launchCts.Token, generation)
                             .ConfigureAwait(false);
                         _alsoProcess = alsoLaunched.Value.process;
                         Lanes.Also?.SetStatus(StreamStatus.Running);
                     }
+                }
+                catch (Exception) when (CaptureFaultEndedLaunch(sessionToken))
+                {
+                    ThrowIfCaptureFaulted();
+                    throw;
                 }
                 finally
                 {
@@ -757,6 +764,7 @@ public sealed partial class StreamService : IAsyncDisposable
         LastCaptureBridgeSummary = _captureSession?.Copies.SummarizeWith(_captureBridge?.Compositor.Telemetry);
         SetStatus(StreamStatus.Failed);
         var failureMessage = LastFailure;
+        CancelLaunchForCaptureFault();
         _ = StopPreservingFailedAsync(failureMessage);
     }
 
@@ -1108,12 +1116,8 @@ public sealed partial class StreamService : IAsyncDisposable
                 }
             }
 
-            if (!immediate)
-            {
-                KeepEarlierRecording(config);
-            }
-
-            relaunch = await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
+            relaunch = await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken, reconnect: !immediate)
+                .ConfigureAwait(false);
 
             await _gate.WaitAsync().ConfigureAwait(false);
             try
@@ -1295,7 +1299,7 @@ public sealed partial class StreamService : IAsyncDisposable
         {
             return await LaunchPublisherAsync(config, resolvedFfmpeg, sessionToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ShouldRetryLaunchWithWindows(config, ex))
+        catch (Exception ex) when (ShouldRetryLaunchWithWindows(config, ex) && _captureSession?.HasFatalFault != true)
         {
             ThrowIfPrivacyEnding();
             if (!FallbackEncoderAvailable)
@@ -1337,7 +1341,7 @@ public sealed partial class StreamService : IAsyncDisposable
         return ex is InvalidOperationException or TimeoutException or IOException;
     }
 
-    private async Task<(Process process, Task<int> exited)> LaunchPublisherAsync(
+    private async Task<(Process process, Task<int> exited)> LaunchPublisherCoreAsync(
         StreamConfig config,
         string resolvedFfmpeg,
         CancellationToken sessionToken)
@@ -1350,7 +1354,7 @@ public sealed partial class StreamService : IAsyncDisposable
                 LocalRecordingPaths.EnsureParentDirectory(config.LocalRecordingPath);
             }
 
-            var argumentList = FfmpegCommandBuilder.BuildArgumentList(config);
+            var argumentList = KeepCopyPlayable(config, FfmpegCommandBuilder.BuildArgumentList(config));
             _primaryDelivered = false;
             _primaryLaunchedEncoder = config.ResolvedFfmpegEncoder;
             _primaryLaunchArgumentsRedacted = FfmpegCommandBuilder.BuildDiagnosticSummary(config);
@@ -1429,7 +1433,7 @@ public sealed partial class StreamService : IAsyncDisposable
 
             var owned = started;
             candidate = null; // ownership transferred to caller
-            return (owned, exitedTcs.Task);
+            return (owned, WatchForStall(config, owned, exitedTcs.Task, vertical: false));
         }
         catch
         {
@@ -1633,7 +1637,7 @@ public sealed partial class StreamService : IAsyncDisposable
         CancellationToken sessionToken,
         int _)
     {
-        var also = DualOutput.BuildAlsoLaneConfig(primary, Vertical);
+        var also = DualOutput.BuildAlsoLaneConfig(WithLaunchedRecording(primary), Vertical);
         also.ResolvedFfmpegEncoder = primary.ResolvedFfmpegEncoder;
         if (primary.InputKind == CaptureInputKind.WindowsCapture)
         {
@@ -1757,7 +1761,7 @@ public sealed partial class StreamService : IAsyncDisposable
 
             var owned = started;
             candidate = null;
-            return (owned, exitedTcs.Task);
+            return (owned, WatchForStall(config, owned, exitedTcs.Task, vertical: true));
         }
         catch
         {
@@ -1884,7 +1888,9 @@ public sealed partial class StreamService : IAsyncDisposable
                     {
                         // The encoder never opened. A new name still keeps anything already written.
                         fallbackConfig.LocalRecordingPath =
-                            VerticalRecording.NewFilePath(fallbackConfig.LocalRecordingPath, DateTime.Now);
+                            VerticalRecording.NewFilePath(
+                                _recordingPaths is [.., var launched] ? launched : fallbackConfig.LocalRecordingPath,
+                                DateTime.Now);
                         LastVerticalRecordingPath = fallbackConfig.LocalRecordingPath;
                     }
 

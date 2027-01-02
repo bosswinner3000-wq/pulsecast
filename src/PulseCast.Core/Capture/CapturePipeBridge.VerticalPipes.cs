@@ -8,8 +8,8 @@ public sealed partial class CapturePipeBridge
     private Stream? _verticalAudioOut;
 
     // Each wrapper belongs to one pump. A pipe replaced mid-write reads as a missing client.
-    private Stream VerticalVideoOut => _verticalVideoOut ??= new ReplaceableLandscapePipe(() => _verticalVideoPipe);
-    private Stream VerticalAudioOut => _verticalAudioOut ??= new ReplaceableLandscapePipe(() => _verticalAudioPipe);
+    private Stream VerticalVideoOut => _verticalVideoOut ??= Watched(() => _verticalVideoPipe, 1, VerticalWriteWatchdog.Video);
+    private Stream VerticalAudioOut => _verticalAudioOut ??= Watched(() => _verticalAudioPipe, 1, VerticalWriteWatchdog.Audio);
 
     /// <summary>
     /// Dual output only: swaps in fresh vertical pipes for a reconnecting second
