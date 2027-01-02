@@ -163,7 +163,7 @@ try {
 }
 finally {
     if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
-    Get-Process PulseCast.Studio -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$installRoot\*" -or $_.Path -like "$updates\*" } | ForEach-Object { $_.Kill(); $_.WaitForExit() }
+    Get-Process $process, PulseCast.Studio -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$installRoot\*" -or $_.Path -like "$updates\*" } | ForEach-Object { $_.Kill(); $_.WaitForExit() }
     $env:PULSECAST_CAMERA_BACKEND = $previousBackend
     if ($UpdateFeed) {
         $env:PULSECAST_TEST_UPDATE_FEED = $null
