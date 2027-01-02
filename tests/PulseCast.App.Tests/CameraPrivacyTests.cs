@@ -188,12 +188,57 @@ public class CameraPrivacyTests : IAsyncLifetime
         if (pickedFirst) run.Cameras.ApplyCamera("cam-a", Fast);
         run.Service.Layers.SetVisible(run.Slot.Id, false);
 
-        Assert.True(run.Cameras.ApplyCamera("cam-a", Slow));
+        Assert.True(run.Cameras.ApplyCameraMode("cam-a", Slow));
         Assert.Equal(Slow.IdentityKey, run.Slot.BoundModeKey);
         Assert.False(run.Slot.Visible);
 
         run.Cameras.ApplyCamera("cam-b", Fast);
         Assert.True(run.Slot.Visible);
+    }
+
+    [Fact]
+    public void ChoosingCamera_DoesNotWaitForLayoutsWhileHoldingTheSaveLock()
+    {
+        var run = Launch(Device("card", CameraDeviceKind.CaptureCard));
+        run.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        run.Cameras.ApplyCamera("card", Fast);
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var saveGate = typeof(SavedLayouts).GetField("_gate", flags)!.GetValue(run.Store)!;
+        var layoutGate = typeof(LayoutSession).GetField("_gate", flags)!.GetValue(run.Service.Layouts)!;
+        var chosen = (Action)typeof(CameraLayoutController).GetField("CameraChosen", flags)!.GetValue(run.Cameras)!;
+
+        using var started = new ManualResetEventSlim();
+        var worker = new Thread(() => { started.Set(); chosen(); }) { IsBackground = true };
+        var free = false;
+        lock (layoutGate)
+        {
+            worker.Start();
+            Assert.True(started.Wait(10000));
+            // Give the worker time to block on the layout lock.
+            Assert.False(worker.Join(500));
+            free = Monitor.TryEnter(saveGate);
+            if (free) Monitor.Exit(saveGate);
+        }
+
+        Assert.True(worker.Join(10000));
+        Assert.True(free);
+    }
+
+    [Fact]
+    public void CameraLayout_KeepsEarlierOverlaysAboveTheVerticalCamera()
+    {
+        var run = Launch(Device("cam"));
+        var s = run.Service;
+        var image = s.Layers.AddFromCatalog(PreviewLayerKind.Image);
+        image.SetSolidSource(8, 8, 200, 100, 50);
+        s.Vertical.SetPlacement(image.Id, new VerticalLayerPlacement { X = 0.4f, Y = 0.7f, Width = 0.2f, Height = 0.1f });
+
+        s.Layouts.Apply(NamedLayoutKind.Camera);
+        run.Slot.SetSolidSource(16, 9, 10, 20, 30);
+        Assert.Equal((200, 100, 50, 255), Pixel(s, Compose(s), 0.5f, 0.75f));
+
+        s.Layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        Assert.Equal((10, 20, 30, 255), Pixel(s, Compose(s), 0.5f, 0.75f));
     }
 
     private static byte[] Compose(StreamService s)

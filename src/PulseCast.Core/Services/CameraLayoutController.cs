@@ -149,17 +149,31 @@ internal sealed class CameraLayoutController
             CameraPickerSelection.ModeIndexAfterRefresh(device.Modes, remembered));
     }
 
+    /// <summary>
+    /// Changes the quality of a device without changing which device is chosen or which
+    /// layers are shown. Returns true when the current layout was reapplied.
+    /// </summary>
+    public bool ApplyCameraMode(string? deviceId, CameraCaptureMode mode)
+    {
+        if (Find(deviceId) is not { } device) return false;
+        _service.Layouts.RememberCameraMode(device.Id, mode.IdentityKey);
+        foreach (var layer in _service.Layers.Layers.Where(l => l.BoundDeviceId == device.Id))
+        {
+            CameraLayerBinder.BindListedDevice(layer, device, mode);
+        }
+
+        var reapplied = _service.Layouts.Current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera;
+        if (reapplied) _service.Layouts.ReapplyKeepingCameraState();
+        _service.Layers.NotifyMutated();
+        return reapplied;
+    }
+
     /// <summary>Binds the picked camera. Returns true when the current layout was reapplied.</summary>
     public bool ApplyCamera(string? deviceId, CameraCaptureMode? mode)
     {
         var device = Find(deviceId);
         var layouts = _service.Layouts;
         var reapplied = layouts.Current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera;
-        // Changing only the quality of the device in use is not a new camera choice.
-        var modeOnly = device is not null && mode is not null
-            && (_chosenCameraId is null || _chosenCameraId == device.Id)
-            && _service.Layers.Layers.Any(l => l.BoundDeviceId == device.Id
-                && l.BoundModeKey is not null && l.BoundModeKey != mode.IdentityKey);
         _chosenCameraId = device?.Id;
         _awaitingChosenCamera = device is not null;
         PreviewLayer? ownLayer = null;
@@ -184,10 +198,10 @@ internal sealed class CameraLayoutController
             var ownKind = LayerKindFor(device.Kind);
             ownLayer = _service.Layers.Layers.FirstOrDefault(l => l.Kind == ownKind);
             var holdsSlot = layouts.HoldsChosenCamera && layouts.PreferredWebcamId == device.Id;
-            if (!holdsSlot && (modeOnly || ownLayer is not null || _usingPhoneOnScreen
+            if (!holdsSlot && (ownLayer is not null || _usingPhoneOnScreen
                 || (layouts.HoldsChosenCamera && !layouts.OtherDeviceInSlot)))
             {
-                if (ownLayer is null && reapplied && !modeOnly)
+                if (ownLayer is null && reapplied)
                 {
                     ownLayer = _service.Layers.AddFromCatalog(ownKind);
                 }
@@ -208,11 +222,11 @@ internal sealed class CameraLayoutController
 
         if (reapplied)
         {
-            if (modeOnly || ownLayer is not null) layouts.ReapplyKeepingCameraState();
+            if (ownLayer is not null) layouts.ReapplyKeepingCameraState();
             else layouts.Apply(layouts.Current);
             if (ownLayer is not null)
             {
-                if (!modeOnly) _service.Layers.SetVisible(ownLayer.Id, true);
+                _service.Layers.SetVisible(ownLayer.Id, true);
                 _service.Layers.Select(ownLayer.Id);
             }
             // Re-apply preferred device/mode after layout bind.

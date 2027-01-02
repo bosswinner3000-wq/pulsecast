@@ -27,6 +27,55 @@ public class CameraPrivacyViewTests
     });
 
     [Fact]
+    public void CameraQuality_KeepsAHiddenPhoneHidden_WhenItsModesArrivedLate() => Run(rig =>
+    {
+        var devices = SimulatedCameraDeviceEnumerator.CreateDemo();
+        var phone = devices.Enumerate().First(d => d.Kind == CameraDeviceKind.Phone);
+        devices.Add(phone with { Modes = [] });
+        var hub = new CameraDeviceHub(devices, new SimulatedCameraHotPlugWatcher());
+        var service = WithCameras(hub);
+        var s = rig.Open(service: service).SourcePanel;
+        s.Layout = NamedLayoutCatalog.Get(NamedLayoutKind.ScreenAndCamera);
+        var layer = service.Layers.AddFromSource(SourceKind.YourPhone);
+        s.Camera = s.Cameras.First(c => c.Item.Id == phone.Id);
+        service.Layers.SetVisible(layer.Id, false);
+        devices.Add(phone);
+        Refresh(hub);
+        Rig.Until(() => s.HasCameraModes);
+        Assert.Null(layer.BoundModeKey);
+
+        var other = s.CameraModes.First(m => m != s.CameraMode);
+        s.CameraMode = other;
+        Assert.Equal(other.Item.Mode!.IdentityKey, layer.BoundModeKey);
+        Assert.False(layer.Visible);
+    });
+
+    [Fact]
+    public void VerticalCameraCrop_EditsTheSelectedOrVisibleCamera() => Run(rig =>
+    {
+        var service = Demo();
+        var s = rig.Open(service: service).SourcePanel;
+        var image = service.Layers.AddFromCatalog(PreviewLayerKind.Image);
+        s.Layout = NamedLayoutCatalog.Get(NamedLayoutKind.Camera);
+        s.EditVertical = true;
+        var first = service.Layers.Layers.First(l => l.Kind == PreviewLayerKind.CameraStub);
+        var second = service.Layers.AddFromCatalog(PreviewLayerKind.CameraStub);
+        Assert.Same(image, s.HitLayer(0.2f, 0.15f));
+
+        service.Layers.Select(second.Id);
+        s.Crop[0].Value = 20;
+        Assert.Equal(0.2f, s.CropOf(second).Left, 3);
+        Assert.Equal(0f, s.CropOf(first).Left);
+
+        service.Layers.SetVisible(first.Id, false);
+        service.Layers.Select(image.Id);
+        Assert.Equal(20, Math.Round(s.Crop[0].Value));
+        s.Crop[0].Value = 30;
+        Assert.Equal(0.3f, s.CropOf(second).Left, 3);
+        Assert.Equal(0f, s.CropOf(first).Left);
+    });
+
+    [Fact]
     public void VerticalCameraLayout_WaitsForShowThisNow_AndKeepsTheArrangement() => Run(rig =>
     {
         var vm = rig.OpenReady();

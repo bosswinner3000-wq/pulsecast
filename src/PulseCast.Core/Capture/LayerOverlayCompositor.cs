@@ -80,7 +80,8 @@ public static class LayerOverlayCompositor
             throw new ArgumentOutOfRangeException(nameof(canvasWidth));
         }
 
-        var layers = graph.SnapshotVisiblePaint();
+        IEnumerable<PreviewLayerGraph.VisibleLayerPaint> layers = graph.SnapshotVisiblePaint();
+        if (vertical.IsCameraOnly) layers = layers.OrderBy(p => p.Layer.Kind == PreviewLayerKind.CameraStub ? 0 : 1);
         foreach (var paint in layers)
         {
             var placement = vertical.EnsurePlacement(paint.Layer);
