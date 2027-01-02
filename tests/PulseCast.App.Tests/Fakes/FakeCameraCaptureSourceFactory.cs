@@ -24,6 +24,10 @@ internal sealed class FakeCameraCaptureSourceFactory : ICameraCaptureSourceFacto
 
     public bool FailOpen { get; set; }
 
+    public Exception? OpenException { get; set; }
+
+    public Func<CameraDeviceInfo, CameraCaptureMode, IVideoCaptureSource>? CreateSource { get; set; }
+
     /// <summary>Widen the open window so concurrent pump syncs can race in tests.</summary>
     public int OpenDelayMs { get; set; }
 
@@ -38,9 +42,19 @@ internal sealed class FakeCameraCaptureSourceFactory : ICameraCaptureSourceFacto
             Thread.Sleep(OpenDelayMs);
         }
 
+        if (OpenException is not null)
+        {
+            throw OpenException;
+        }
+
         if (FailOpen)
         {
             return null;
+        }
+
+        if (CreateSource is not null)
+        {
+            return CreateSource(device, mode);
         }
 
         var source = new SimulatedCameraCaptureSource(device, mode, _b, _g, _r);

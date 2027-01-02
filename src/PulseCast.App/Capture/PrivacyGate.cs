@@ -11,7 +11,15 @@ public sealed class PrivacyGate
 
     public event Action? PrivacyOffRequested;
 
-    public void EnableCapture() => Interlocked.Exchange(ref _privacyOff, 0);
+    public event Action? CaptureEnabled;
+
+    public void EnableCapture()
+    {
+        if (Interlocked.Exchange(ref _privacyOff, 0) != 0)
+        {
+            CaptureEnabled?.Invoke();
+        }
+    }
 
     public void PrivacyOff(params BoundedSampleQueue<VideoFrameSample>[] videoQueues)
     {

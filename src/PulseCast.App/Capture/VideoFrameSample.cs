@@ -5,6 +5,7 @@ public sealed class VideoFrameSample : IDisposable
 {
     private byte[]? _bgra;
     private bool _disposed;
+    private Action<byte[]>? _release;
 
     public VideoFrameSample(int width, int height, long timestamp100Ns, int generation, byte[] bgra, bool ownsBuffer = true)
     {
@@ -28,6 +29,9 @@ public sealed class VideoFrameSample : IDisposable
         OwnsBuffer = ownsBuffer;
         ByteLength = expected;
     }
+
+    /// <summary>Returns the buffer to its pool when this sample is disposed.</summary>
+    internal void ReleaseOnDispose(Action<byte[]> release) => _release = release;
 
     public int Width { get; }
     public int Height { get; }
@@ -53,6 +57,16 @@ public sealed class VideoFrameSample : IDisposable
         }
 
         _disposed = true;
+        if (_release is not null && _bgra is not null)
+        {
+            var release = _release;
+            var buffer = _bgra;
+            _release = null;
+            _bgra = null;
+            release(buffer);
+            return;
+        }
+
         if (OwnsBuffer)
         {
             _bgra = null;

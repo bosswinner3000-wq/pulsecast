@@ -26,15 +26,18 @@ public static class CameraLayerBinder
         ArgumentNullException.ThrowIfNull(layer);
         ArgumentNullException.ThrowIfNull(device);
 
+        var resolved = mode
+            ?? (device.Modes.Count > 0 ? CameraCaptureMode.AutoPick(device.Modes) : null);
         layer.DisplayName = device.PlainName;
         layer.BoundDeviceId = device.Id;
-        layer.BoundModeLabel = mode?.DisplayLabel
-            ?? (device.Modes.Count > 0 ? CameraCaptureMode.AutoPick(device.Modes).DisplayLabel : null);
+        layer.BoundModeLabel = resolved?.DisplayLabel;
+        layer.BoundModeKey = resolved?.IdentityKey;
         layer.BoundVendorHonesty = device.IsUvcClassCompliant
             ? string.Empty
             : (string.IsNullOrWhiteSpace(device.VendorHonestyNote)
                 ? CameraDeviceInfo.VendorNonUvcHonesty
                 : device.VendorHonestyNote);
+        layer.NoteBindingChanged();
     }
 
     public static void Unbind(PreviewLayer layer)
@@ -43,7 +46,9 @@ public static class CameraLayerBinder
         layer.DisplayName = DefaultDisplayName(layer.Kind);
         layer.BoundDeviceId = null;
         layer.BoundModeLabel = null;
+        layer.BoundModeKey = null;
         layer.BoundVendorHonesty = string.Empty;
+        layer.NoteBindingChanged();
         layer.ClearSource();
     }
 

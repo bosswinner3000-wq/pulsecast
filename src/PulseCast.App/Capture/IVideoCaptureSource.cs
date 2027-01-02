@@ -8,6 +8,9 @@ public interface IVideoCaptureSource : IAsyncDisposable
     int Generation { get; }
     bool IsClosed { get; }
 
+    /// <summary>Native failure code for an unexpected close, when the backend supplies one.</summary>
+    int? FailureHResult => null;
+
     event Action? SourceClosed;
     event Action<int, int>? SizeChanged;
 

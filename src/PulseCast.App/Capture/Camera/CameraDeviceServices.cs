@@ -13,7 +13,8 @@ public static class CameraDeviceServices
         {
             return new CameraDeviceHub(
                 new WindowsCameraDeviceEnumerator(),
-                new WindowsCameraHotPlugWatcher());
+                new WindowsCameraHotPlugWatcher(),
+                new CameraModeProbeCache());
         }
 
         // Non-Windows hosts, and Windows CI with PULSECAST_CAMERA_BACKEND=sim.
@@ -27,7 +28,11 @@ public static class CameraDeviceServices
 
     public static ICameraCaptureSourceFactory CreateDefaultCaptureFactory()
     {
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows()
+            && !string.Equals(
+                Environment.GetEnvironmentVariable("PULSECAST_CAMERA_BACKEND"),
+                "sim",
+                StringComparison.OrdinalIgnoreCase))
         {
             return new WindowsCameraCaptureSourceFactory();
         }

@@ -3,23 +3,45 @@ using System.Runtime.Versioning;
 
 namespace PulseCast.App.Capture.Camera;
 
-/// <summary>
-/// Optional Media Foundation mode probe. Returns only modes the device reports;
-/// on failure returns an empty list (never invents resolutions or frame rates).
-/// </summary>
+/// <summary>Reads only the video modes reported by the selected Media Foundation device.</summary>
 [SupportedOSPlatform("windows10.0.19041")]
 internal static class WindowsCameraModeProbe
 {
-    /// <summary>
-    /// Placeholder probe attached to an MF activate/attributes object.
-    /// Full IMFMediaType walking is deferred when activation is unsafe in CI;
-    /// callers must treat an empty list as "unknown until open", not as zero capability.
-    /// </summary>
-    public static IReadOnlyList<CameraCaptureMode> TryProbe(WindowsCameraDeviceEnumerator.IMFAttributes _)
+    public static CameraModeProbeResult TryProbe(string symbolicLink)
     {
-        // Honest empty: do not invent 4K · 120 fps. Simulated enumerator supplies
-        // deterministic modes for unit tests; live Windows mode lists land when
-        // capture-open wiring (Media Foundation / Windows.Media.Capture) is soaked on hardware.
-        return Array.Empty<CameraCaptureMode>();
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(symbolicLink))
+        {
+            return CameraModeProbeResult.Empty;
+        }
+
+        IMFMediaSource? source = null;
+        IMFSourceReader? reader = null;
+        try
+        {
+            source = MediaFoundationDevice.OpenMediaSource(symbolicLink);
+            reader = MediaFoundationDevice.CreateReader(source, callback: null);
+            return new CameraModeProbeResult(MediaFoundationDevice.ReadModes(reader), FailureHResult: null);
+        }
+        catch (COMException ex)
+        {
+            return new CameraModeProbeResult(Array.Empty<CameraCaptureMode>(), ex.HResult);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException
+                                       or InvalidCastException or TypeLoadException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return CameraModeProbeResult.Empty;
+        }
+        finally
+        {
+            MediaFoundationInterop.Release(ref reader);
+            MediaFoundationDevice.Shutdown(ref source);
+        }
     }
+}
+
+internal readonly record struct CameraModeProbeResult(
+    IReadOnlyList<CameraCaptureMode> Modes,
+    int? FailureHResult)
+{
+    public static CameraModeProbeResult Empty { get; } = new(Array.Empty<CameraCaptureMode>(), null);
 }

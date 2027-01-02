@@ -184,6 +184,11 @@ public class MainForm : Form
     private void OnShownEnsurePickVisible(object? sender, EventArgs e)
     {
         Shown -= OnShownEnsurePickVisible;
+        if (_streamService.Cameras.ProbesModesInBackground)
+        {
+            RefreshCameraAndPhoneUi();
+        }
+
         EnsurePickButtonVisibleInSettingsCard();
         EnsureSessionButtonsVisible();
     }
@@ -1696,6 +1701,12 @@ public class MainForm : Form
             return;
         }
 
+        if (!IsHandleCreated && _streamService.Cameras.ProbesModesInBackground)
+        {
+            // Background mode probes can finish during construction; OnShown catches up.
+            return;
+        }
+
         RefreshCameraAndPhoneUi();
     }
 
@@ -1759,7 +1770,7 @@ public class MainForm : Form
             _cameraModeBox.Items.Add(new CameraModeItem(mode, mode.DisplayLabel));
         }
 
-        var remembered = _streamService.Layouts.ResolvePreferredMode(device)?.DisplayLabel;
+        var remembered = _streamService.Layouts.ResolvePreferredMode(device)?.IdentityKey;
         _cameraModeBox.SelectedIndex = CameraPickerSelection.ModeIndexAfterRefresh(device.Modes, remembered);
     }
 
@@ -1815,7 +1826,7 @@ public class MainForm : Form
 
         if (device is not null && modeItem?.Mode is not null)
         {
-            _streamService.Layouts.RememberCameraMode(device.Id, modeItem.Mode.DisplayLabel);
+            _streamService.Layouts.RememberCameraMode(device.Id, modeItem.Mode.IdentityKey);
         }
 
         CameraLayerBinder.ApplyPickerSelection(

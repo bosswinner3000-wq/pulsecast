@@ -40,15 +40,41 @@ public class CameraCaptureFactoryTests
             || factory.BackendDescription.Contains("Windows.Media.Capture", StringComparison.OrdinalIgnoreCase)
             || factory.BackendDescription.Contains("not Windows", StringComparison.OrdinalIgnoreCase));
 
-        var device = SimulatedCameraDeviceEnumerator.CreateDemo()
-            .Enumerate()
-            .First();
-        var mode = CameraCaptureMode.AutoPick(device.Modes);
-        // Honest: may return null until soaked MF open is wired.
-        var opened = factory.TryOpen(device, mode);
-        if (opened is not null)
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public void SimBackendEnvironment_SelectsSimulatedFactoryOnWindows()
+    {
+        var previous = Environment.GetEnvironmentVariable("PULSECAST_CAMERA_BACKEND");
+        try
         {
-            await opened.DisposeAsync();
+            Environment.SetEnvironmentVariable("PULSECAST_CAMERA_BACKEND", "sim");
+            var factory = CameraDeviceServices.CreateDefaultCaptureFactory();
+            Assert.IsType<SimulatedCameraCaptureSourceFactory>(factory);
         }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PULSECAST_CAMERA_BACKEND", previous);
+        }
+    }
+
+    [Fact]
+    public void WindowsFactory_UnopenableDevice_WrapsMfFailureInPlainCameraError()
+    {
+        var factory = new WindowsCameraCaptureSourceFactory();
+        var device = new CameraDeviceInfo(
+            "\\\\?\\pulsecast-not-a-real-camera#missing",
+            "Missing camera",
+            CameraDeviceKind.Webcam,
+            IsUvcClassCompliant: true,
+            Modes: new[] { new CameraCaptureMode(640, 480, 30, "YUY2") },
+            VendorHonestyNote: string.Empty);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => factory.TryOpen(device, device.Modes[0]));
+        // Windows may return E_ACCESSDENIED (0x80070005) or a not-found HRESULT for an unknown
+        // symbolic link depending on the runner; factory must delegate to CameraCaptureError.
+        var comError = Assert.IsType<System.Runtime.InteropServices.COMException>(ex.InnerException);
+        Assert.Equal(CameraCaptureError.UserMessage(comError.HResult), ex.Message);
     }
 }

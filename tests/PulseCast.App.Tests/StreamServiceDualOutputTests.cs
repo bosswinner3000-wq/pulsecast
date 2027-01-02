@@ -216,7 +216,8 @@ public class StreamServiceDualOutputTests
         {
             StartInfo = new ProcessStartInfo
             {
-                FileName = "powershell.exe",
+                FileName = "cmd.exe",
+                Arguments = "/c exit " + code,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardInput = true,
@@ -225,9 +226,6 @@ public class StreamServiceDualOutputTests
             },
             EnableRaisingEvents = true
         };
-        dying.StartInfo.ArgumentList.Add("-NoProfile");
-        dying.StartInfo.ArgumentList.Add("-Command");
-        dying.StartInfo.ArgumentList.Add("exit " + code);
         return dying;
     }
 
@@ -237,7 +235,8 @@ public class StreamServiceDualOutputTests
         {
             StartInfo = new ProcessStartInfo
             {
-                FileName = "powershell.exe",
+                FileName = "cmd.exe",
+                Arguments = "/c echo " + stderr + " 1>&2 & exit " + code,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardInput = true,
@@ -246,9 +245,6 @@ public class StreamServiceDualOutputTests
             },
             EnableRaisingEvents = true
         };
-        dying.StartInfo.ArgumentList.Add("-NoProfile");
-        dying.StartInfo.ArgumentList.Add("-Command");
-        dying.StartInfo.ArgumentList.Add("[Console]::Error.WriteLine('" + stderr.Replace("'", "''") + "'); exit " + code);
         return dying;
     }
 

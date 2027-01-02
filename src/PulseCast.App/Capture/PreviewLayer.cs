@@ -17,6 +17,7 @@ public sealed class PreviewLayer
     private byte[]? _sourceBgra;
     private int _sourceWidth;
     private int _sourceHeight;
+    private string? _captureIssue;
 
     private PreviewLayer(string id, PreviewLayerKind kind, string displayName)
     {
@@ -29,6 +30,21 @@ public sealed class PreviewLayer
     public PreviewLayerKind Kind { get; }
     public string DisplayName { get; set; }
     public bool Visible { get; set; } = true;
+
+    /// <summary>Raised when the user-facing capture issue changes, including when a real frame clears it.</summary>
+    public event Action? CaptureIssueChanged;
+
+    /// <summary>Current capture issue, if the pump recorded one.</summary>
+    public string? CaptureIssue
+    {
+        get
+        {
+            lock (_sourceGate)
+            {
+                return _captureIssue;
+            }
+        }
+    }
 
     public float X { get; set; }
     public float Y { get; set; }
@@ -49,6 +65,14 @@ public sealed class PreviewLayer
 
     /// <summary>Plain mode label the device reported (e.g. 4K · 30 fps), if known.</summary>
     public string? BoundModeLabel { get; set; }
+
+    /// <summary>Exact mode identity used to open capture; independent of the rounded display label.</summary>
+    public string? BoundModeKey { get; set; }
+
+    /// <summary>Increments when the bound camera or mode changes so a failed open can retry.</summary>
+    public int BindingGeneration { get; private set; }
+
+    internal void NoteBindingChanged() => BindingGeneration++;
 
     public string BoundVendorHonesty { get; set; } = string.Empty;
 
@@ -87,7 +111,14 @@ public sealed class PreviewLayer
             {
                 if (!HasLiveCapture)
                 {
-                    var inactive = $"{DisplayName} — listed by plain name; {PreviewCaptureInactiveHonesty} (placeholder).";
+                    string inactive;
+                    lock (_sourceGate)
+                    {
+                        inactive = string.IsNullOrWhiteSpace(_captureIssue)
+                            ? $"{DisplayName} — listed by plain name; {PreviewCaptureInactiveHonesty} (placeholder)."
+                            : $"{DisplayName} — {_captureIssue} (placeholder).";
+                    }
+
                     if (!string.IsNullOrWhiteSpace(BoundVendorHonesty))
                     {
                         inactive += " " + BoundVendorHonesty;
@@ -238,12 +269,38 @@ public sealed class PreviewLayer
 
         var copy = new byte[length];
         bgra.Slice(0, length).CopyTo(copy);
+        bool notify;
         lock (_sourceGate)
         {
+            var becameLive = _sourceBgra is null || _sourceWidth <= 0 || _sourceHeight <= 0;
             _sourceBgra = copy;
             _sourceWidth = width;
             _sourceHeight = height;
+            var issueChanged = _captureIssue is not null;
+            _captureIssue = null;
+            notify = becameLive || issueChanged;
         }
+
+        if (notify)
+        {
+            CaptureIssueChanged?.Invoke();
+        }
+    }
+
+    public void SetCaptureIssue(string? message)
+    {
+        var normalized = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
+        lock (_sourceGate)
+        {
+            if (string.Equals(_captureIssue, normalized, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _captureIssue = normalized;
+        }
+
+        CaptureIssueChanged?.Invoke();
     }
 
     public void ClearSource()

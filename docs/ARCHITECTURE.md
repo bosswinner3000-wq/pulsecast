@@ -24,3 +24,8 @@ Milestone 5.5 polishes first-run, session copy, and the Remote/phone pages. Stre
 CurrentUser ciphertext beside the preferences file.
 Remote Go live, Stop, and Save replay start on the UI thread; the router then waits briefly off
 that thread and reports the outcome, or 202 while the command is still running.
+Live camera capture (PR #22, in progress) opens Windows Media Foundation BGRA frames through an
+asynchronous source reader. Device listing uses only MF symbolic links; mode probing is
+cached on a background worker and skips cameras that are already capturing. Privacy off releases the
+camera. CI keeps `PULSECAST_CAMERA_BACKEND=sim`. The pipeline bridge to FFmpeg remains CPU named
+pipes.
