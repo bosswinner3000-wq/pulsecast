@@ -18,11 +18,12 @@ on:
       - scripts/Add-BundledFfmpeg.ps1
       - scripts/ffmpeg-release.json
       - assets/brand/pulsecast.ico
-      - src/PulseCast.App/Program.cs
-      - src/PulseCast.App/PulseCast.App.csproj
+      - src/PulseCast.Studio/Program.cs
+      - src/PulseCast.Studio/App.xaml.cs
+      - src/PulseCast.Studio/PulseCast.Studio.csproj
       - src/PulseCast.Core/PulseCast.Core.csproj
       - src/PulseCast.Core/Services/*Update*.cs
-      - src/PulseCast.App/UI/QuietUpdateHost.cs
+      - src/PulseCast.Studio/ViewModels/MaintenanceViewModel.cs
 
 permissions:
   contents: read

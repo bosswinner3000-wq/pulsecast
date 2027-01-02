@@ -65,7 +65,7 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 Slice 1 (theme and shell) adds `src/PulseCast.Studio`, a .NET 10 WPF app with plain MVVM and no UI kit. It carries over the dark teal and light palettes from `AppTheme.cs` and follows the approved mockup: sources on the left, preview in the center, destination and Go live on the right, sound below, and one status line. Both side panels collapse. Replay, studio mode, and keyboard shortcuts sit under Settings > Advanced. The buttons read "Hide everything" and "Show this now".
 
-Theme switching, panel collapse, and the Settings panel work. Every engine control is disabled until later slices connect it. The installer still ships the WinForms app. `tests/PulseCast.Studio.Tests` covers palette parity, AA contrast, layout at 880×640, focus rings, and screen-reader names, and runs in the `studio` CI job. Local run: **PASS** (12 of 12). CI results are recorded on the PR. Dell theme, DPI, and screen-reader checks: **NOT RUN**.
+Theme switching, panel collapse, and the Settings panel work. Every engine control is disabled until later slices connect it. The installer now ships the WPF app. `tests/PulseCast.Studio.Tests` covers palette parity, AA contrast, layout at 880×640, focus rings, and screen-reader names, and runs in the `studio` CI job. Local run: **PASS** (12 of 12). CI results are recorded on the PR. Dell theme, DPI, and screen-reader checks: **NOT RUN**.
 
 Approved default: after "Hide everything", the stream ends cleanly. This default was chosen on Jan 1, 2027 when Colin skipped the question, and he can change it. The go live slice will connect it here. The setup guide will open automatically on first launch once that slice is built.
 
@@ -102,6 +102,10 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 ## WPF parity with WinForms
 
 `PulseCast.Studio` gained a Cut or Fade choice for studio mode and a Vertical toggle under the preview. The toggle turns on when a second destination is chosen, shows the vertical picture before and during a stream, and moves dragging and the Adjust sliders to that picture. The status line reports trouble on the main output while the vertical one continues, where a vertical recording was saved, and an unexpected encoder fallback. Vertical recording hides the unused second address and key. Use my phone is always available, and its errors show whichever source is selected. Sound delay can change while live, and the setup guide offers Other platform. The licenses list includes QRCoder. The certificate file field is removed because the bundled FFmpeg ignores `-ca_file`; WPF drops a saved path and keeps TLS verification on. Local run with a stub encoder and fake capture: **PASS** (84 of 84). Real streaming, installed update, and Dell checks: **NOT RUN**.
+
+## Installer ships the WPF app
+
+`scripts/Build-Installer.ps1` packages `PulseCast.Studio.exe`. The package ID, data folder, bundled FFmpeg, source archive, and update feed are unchanged, so an installed WinForms copy updates to WPF with its settings, saved keys, and layouts, and can go back. `scripts/Test-Installer.ps1` presses Go back through UI Automation. The licenses list adds Velopack and the .NET runtime notices. On a Windows Server 2022 cloud VM with a local feed, updating from WinForms 0.6.1 to WPF 0.6.2 and back: **PASS**. WPF-to-WPF result: **PASS** (0.6.2 to 0.6.4 and back, with bundled FFmpeg). Real GitHub release and Dell checks: **NOT RUN**.
 
 ## RTMP streaming tests in CI
 
