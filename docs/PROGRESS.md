@@ -113,7 +113,7 @@ Colin chose an LGPL FFmpeg build on Jan 1, 2027. `h264_mf`, shown as **Windows**
 
 `src/PulseCast.App` is deleted, so the WPF app in `src/PulseCast.Studio` is the only desktop app. `tests/PulseCast.App.Tests` keeps its name and now tests the engine only, and Core keeps the `PulseCast.App.*` namespaces. UI tests moved to `tests/PulseCast.Studio.Tests/Ported*Tests.cs`, including the saved-key, remote, privacy, camera, and dual-output cases. Tests of WinForms-only helpers and omitted informational text were dropped. The camera picker no longer goes blank after a device refresh.
 
-- Local run on a Windows Server 2022 VM with `PULSECAST_CAMERA_BACKEND=sim`: Studio 128 of 128 **PASS**. Engine 1006 of 1007 pass; the one **FAIL** is the known `ReplayBufferTests` `CON.mp4` case on this OS.
+- Local run on a Windows Server 2022 VM with `PULSECAST_CAMERA_BACKEND=sim`: Studio 132 of 132 **PASS**. Engine 1052 of 1053 pass; the one **FAIL** is the known `ReplayBufferTests` `CON.mp4` case on this OS.
 - Installer tests, real app launch, and Dell checks: **NOT RUN**.
 
 ## RTMP streaming tests in CI
