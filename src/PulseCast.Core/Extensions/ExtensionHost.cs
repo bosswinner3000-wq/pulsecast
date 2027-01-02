@@ -94,12 +94,20 @@ internal sealed class ExtensionHost : IDisposable
     {
         var entry = Find<IExtensionOutput>(id);
         if (entry is null) return false;
-        lock (entry.Gate)
+        try
         {
-            if (entry.Stopped || _disposed) return false;
-            entry.OutputEnabled = enabled;
-            if (!enabled) ClearNow(entry);
-            return !entry.Stopped;
+            lock (entry.Gate)
+            {
+                if (entry.Stopped || _disposed) return false;
+                entry.OutputEnabled = enabled;
+                if (!enabled) ClearNow(entry);
+                return !entry.Stopped;
+            }
+        }
+        finally
+        {
+            // Covers a privacy off or disposal that arrived while the lock was held.
+            Flush(entry);
         }
     }
 
@@ -179,28 +187,33 @@ internal sealed class ExtensionHost : IDisposable
     private bool Run(Entry entry, Action call, long? frameEpoch = null)
     {
         var epoch = frameEpoch ?? _preview.CoverEpoch;
-        bool ok;
-        lock (entry.Gate)
+        var ok = false;
+        try
         {
-            ClearIfStale(entry);
-            if (entry.Stopped || !IsLive(epoch)) return false;
-            try
+            lock (entry.Gate)
             {
-                call();
-                ok = true;
-            }
-            catch (Exception)
-            {
-                Stop(entry);
-                ok = false;
-            }
+                ClearIfStale(entry);
+                if (entry.Stopped || !IsLive(epoch)) return false;
+                try
+                {
+                    call();
+                    ok = true;
+                }
+                catch (Exception)
+                {
+                    Stop(entry);
+                }
 
-            ok = ok && IsLive(epoch);
-            ClearIfStale(entry);
+                ok = ok && IsLive(epoch);
+                ClearIfStale(entry);
+            }
+        }
+        finally
+        {
+            // Covers a privacy off or disposal that arrived while this call held the lock.
+            Flush(entry);
         }
 
-        // Covers a privacy off that arrived while this call held the lock.
-        Flush(entry);
         return ok && IsLive(epoch);
     }
 

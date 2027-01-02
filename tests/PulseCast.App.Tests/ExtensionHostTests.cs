@@ -198,6 +198,24 @@ public sealed class ExtensionHostTests : IDisposable
     }
 
     [Fact]
+    public void Dispose_WhileAnOutputIsBeingSwitched_StillClearsIt()
+    {
+        var output = Load("o", new FakeOutput());
+        // Another thread disposes while SetOutputEnabled holds the entry's lock.
+        output.DuringClear = () =>
+        {
+            output.DuringClear = null;
+            var disposer = new Thread(_host.Dispose);
+            disposer.Start();
+            disposer.Join();
+        };
+
+        _host.SetOutputEnabled("o", false);
+
+        Assert.Equal(2, output.Clears);
+    }
+
+    [Fact]
     public void Contracts_AreInternal_AndPassOnlyPixels()
     {
         Type[] contracts = [typeof(IExtension), typeof(IExtensionSource), typeof(IExtensionFilter), typeof(IExtensionOutput)];
@@ -238,6 +256,7 @@ public sealed class ExtensionHostTests : IDisposable
     {
         public byte[]? Held;
         public void Receive(ReadOnlySpan<byte> bgra, int width, int height) { Enter(); Held = bgra.ToArray(); }
-        public override void Clear() { base.Clear(); Held = null; }
+        public Action? DuringClear;
+        public override void Clear() { base.Clear(); Held = null; DuringClear?.Invoke(); }
     }
 }
