@@ -105,7 +105,8 @@ internal sealed class SavedLayouts : IDisposable
     private int _deferMissingNotice;
     private readonly Timer _timer;
     private string? _lastWritten;
-    private bool _canSave = true;
+    // Safe Mode neither reads nor touches the file, so a bad layout cannot block startup.
+    private bool _canSave = !SafeMode.IsActive;
     private bool _disposed;
     private int _retries;
 
@@ -138,6 +139,8 @@ internal sealed class SavedLayouts : IDisposable
     /// <summary>Loads saved state into a fresh session. Returns a notice to show, if any.</summary>
     public string? Load()
     {
+        if (SafeMode.IsActive) return null;
+
         SavedLayoutFile? file = null;
         string? notice = null;
         try

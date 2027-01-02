@@ -137,10 +137,10 @@ public sealed class UpdateSafetyTests : IDisposable
     public void Store_RestoresSettingsOnlyAfterTheEarlierVersionStarts()
     {
         File.WriteAllText(Config, """{"BitrateKbps":3000}""");
-        File.WriteAllText(Path.Combine(_data, "layouts.json"), "[1]");
+        File.WriteAllText(Path.Combine(_data, AppDataPaths.LayoutsFileName), "[1]");
         _store.Prepare("1.0.0", "1.1.0", FakePackage());
         File.WriteAllText(Config, """{"BitrateKbps":5000}""");
-        File.WriteAllText(Path.Combine(_data, "layouts.json"), "[2]");
+        File.WriteAllText(Path.Combine(_data, AppDataPaths.LayoutsFileName), "[2]");
 
         _store.MarkRequested(_store.Reconcile("1.1.0")!, true);
         // The downgrade failed, so the new version keeps its settings.
@@ -151,9 +151,20 @@ public sealed class UpdateSafetyTests : IDisposable
         _store.MarkRequested(record, true);
         Assert.Null(_store.Reconcile("1.0.0"));
         Assert.Equal("""{"BitrateKbps":3000}""", File.ReadAllText(Config));
-        Assert.Equal("[1]", File.ReadAllText(Path.Combine(_data, "layouts.json")));
+        Assert.Equal("[1]", File.ReadAllText(Path.Combine(_data, AppDataPaths.LayoutsFileName)));
         Assert.Equal("1.1.0", _store.SkippedVersion);
         Assert.Null(_store.Read());
+    }
+
+    [Fact]
+    public void Store_RemovesLayoutFirstSavedAfterTheUpdate()
+    {
+        var layouts = Path.Combine(_data, AppDataPaths.LayoutsFileName);
+        _store.Prepare("1.0.0", "1.1.0", FakePackage());
+        File.WriteAllText(layouts, "{}");
+        _store.MarkRequested(_store.Read()!, true);
+        _store.Reconcile("1.0.0");
+        Assert.False(File.Exists(layouts));
     }
 
     [Fact]

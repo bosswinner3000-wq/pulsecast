@@ -153,6 +153,12 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
             WriteAtomic(Path.Combine(dataDirectory, name), bytes);
         }
 
+        // No saved layout before the update means the default layout.
+        if (!File.Exists(Path.Combine(SettingsDirectory, AppDataPaths.LayoutsFileName)))
+        {
+            File.Delete(Path.Combine(dataDirectory, AppDataPaths.LayoutsFileName));
+        }
+
         if (!File.Exists(savedConfig) && File.Exists(config))
         {
             var fresh = new JsonObject();

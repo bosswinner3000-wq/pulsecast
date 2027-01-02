@@ -102,6 +102,7 @@ try {
 
         $newVersion = (Get-Content $marker -Raw).Trim()
         Set-Content $config '{"FirstRunCompleted":true,"SaveKeyForReuse":true,"BitrateKbps":2345}' -Encoding ascii
+        Set-Content $layouts '{"Version":1,"Layout":"Screen","Layers":[{"Kind":"Text","Text":"changed"}]}' -Encoding ascii
         Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -131,7 +132,7 @@ public static class RollbackClicker {
         Wait-Until { try { (Get-Content $marker -Raw).Trim() -eq $oldVersion } catch { $false } } 'the rollback to apply' 120
         Wait-Until { Get-Process PulseCast.App -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } } 'the relaunched app'
         $app = Get-Process PulseCast.App | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-        $restored = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash -join ','
+        $restored = (Get-FileHash $config).Hash, (Get-FileHash $keyFile).Hash, (Get-FileHash $layouts).Hash -join ','
         if ($before -ne $restored) { throw 'Rollback did not restore the settings.' }
         Start-Sleep -Seconds 3
         [void]$app.CloseMainWindow()
