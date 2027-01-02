@@ -137,6 +137,15 @@ The `rtmp` job in Windows CI runs `tests/PulseCast.Rtmp.Tests`. The tests press 
 - Local run on a Windows Server 2022 VM: 4 of 4 **PASS**. CI results are recorded on the PR.
 - Live stream to a real platform and the 30-minute RTMP soak on the Dell: **NOT RUN**.
 
+## Reconnect and encoder fallback fixes
+
+These address three failures from the Dell pass on `bc987a8`.
+
+- While recovering from a dropped stream, a refused connection (FFmpeg exit code -138) is retried. Up to 12 attempts wait 2, 4, 6, 8, then 10 seconds each, 100 seconds in total. A stream that stays up for 60 seconds gets a fresh set. A server that never accepted the first connection still fails at once. No other timeout changed. With Save a copy on, a reconnect keeps the earlier file and continues in a numbered one beside it, which the status line names.
+- A reconnecting second destination gets new vertical pipes. If both destinations drop, each keeps retrying on the shared capture bridge.
+- When a graphics encoder cannot open after the pipes connect, that output relaunches once with `h264_mf`, and the window says so. Network and certificate failures do not trigger this.
+- Local run on a Windows Server 2022 VM: 16 of 16 new engine tests **PASS**, with the 10 and 60 second outages simulated by counting the waits. RTMP tests with the bundled FFmpeg: 8 of 8 **PASS**. A real 60 second outage and the Dell retest: **NOT RUN**.
+
 ## Background replay encoding
 
 Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.

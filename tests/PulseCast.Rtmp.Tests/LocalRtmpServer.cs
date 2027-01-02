@@ -37,12 +37,30 @@ internal sealed class LocalRtmpServer : IDisposable
             while (true)
             {
                 var client = await _listener.AcceptTcpClientAsync();
+                if (_certificate is null && !await StartsRtmpAsync(client))
+                {
+                    client.Close();
+                    continue;
+                }
+
                 var connection = new RtmpConnection(client, _certificate);
                 lock (_connections) _connections.Add(connection);
                 _ = Task.Run(connection.RunAsync);
             }
         }
         catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { }
+    }
+
+    /// <summary>Other software on the machine sometimes probes listening ports.</summary>
+    private static async Task<bool> StartsRtmpAsync(TcpClient client)
+    {
+        var first = new byte[1];
+        try
+        {
+            return await client.Client.ReceiveAsync(first, SocketFlags.Peek).WaitAsync(TimeSpan.FromSeconds(2)) == 1
+                   && first[0] == 3;
+        }
+        catch (Exception ex) when (ex is SocketException or TimeoutException or ObjectDisposedException) { return false; }
     }
 
     public void Dispose()

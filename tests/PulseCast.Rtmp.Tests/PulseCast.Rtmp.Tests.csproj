@@ -21,6 +21,8 @@
     <ProjectReference Include="..\..\src\PulseCast.Core\PulseCast.Core.csproj" />
     <Using Include="System.IO" />
     <Compile Include="..\PulseCast.App.Tests\Fakes\FakeVideoCaptureSource.cs" Link="Fakes\FakeVideoCaptureSource.cs" />
+    <Compile Include="..\PulseCast.App.Tests\Fakes\MockHardwareHarness.cs" Link="Fakes\MockHardwareHarness.cs" />
+    <Compile Include="..\PulseCast.App.Tests\Fakes\PipeTestIo.cs" Link="Fakes\PipeTestIo.cs" />
     <Compile Include="..\PulseCast.App.Tests\Fakes\SyntheticFrames.cs" Link="Fakes\SyntheticFrames.cs" />
   </ItemGroup>
 </Project>
