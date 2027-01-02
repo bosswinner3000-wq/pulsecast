@@ -134,8 +134,7 @@ public sealed partial class StreamService : IAsyncDisposable
                 return;
             }
 
-            LastHealthWarning = update.Warning;
-            HealthChanged?.Invoke(update.Warning);
+            PublishPrimaryHealth(update.Warning);
         };
     }
 
@@ -234,6 +233,7 @@ public sealed partial class StreamService : IAsyncDisposable
             currentBitrateKbps,
             Validation.StreamConfigValidator.MinBitrateKbps);
         LastHealthWarning = null;
+        ApplyVerticalStepDown(result);
         if (_activeConfig is not null)
         {
             _activeConfig.BitrateKbps = result.NewBitrateKbps;
@@ -254,8 +254,7 @@ public sealed partial class StreamService : IAsyncDisposable
     internal void ResetHealthAfterReconnect()
     {
         _healthMonitor.ResetTransientState();
-        LastHealthWarning = null;
-        HealthChanged?.Invoke(null);
+        PublishPrimaryHealth(null);
     }
 
     private void TryPersistSteppedDownBitrate(int bitrateKbps)
@@ -278,7 +277,7 @@ public sealed partial class StreamService : IAsyncDisposable
         }
     }
 
-    public string BuildPostStreamSummary() => _healthMonitor.BuildPostStreamSummary();
+    public string BuildPostStreamSummary() => BuildSessionHealthSummary();
 
     /// <summary>
     /// Starts publishing. For <see cref="CaptureInputKind.WindowsCapture"/>, pass a ready
@@ -356,6 +355,7 @@ public sealed partial class StreamService : IAsyncDisposable
             LastPostStreamSummary = string.Empty;
             var targetFps = config.CaptureFrameRate > 0 ? config.CaptureFrameRate : 30.0;
             _healthMonitor = new StreamHealthMonitor(targetFps);
+            BeginVerticalHealth(targetFps);
             _healthMonitor.UsePacedFrames(() => _captureBridge?.Compositor.Telemetry is { } t
                 ? new PacedFrameCounts(t.FreshFrames, t.RepeatedFrames, t.SkippedFrames)
                 : null);
@@ -787,12 +787,17 @@ public sealed partial class StreamService : IAsyncDisposable
             try
             {
                 // The monitor outlives bridge replacements, so its history covers the whole session.
-                foreach (var e in _healthMonitor.Events)
+                foreach (var e in SessionHealthEvents())
                 {
                     if (e.Kind != StreamHealthKind.StepDownApplied)
                     {
                         bridge?.Compositor.Telemetry.RecordHealthEvent($"{e.AtUtc:O} {e.Kind} {e.Detail}");
                     }
+                }
+
+                if (bridge is not null && _verticalHealth is { } vertical)
+                {
+                    bridge.Compositor.Telemetry.VerticalEncoder = vertical.Load;
                 }
 
                 LastTelemetryReportPath = bridge?.Compositor.Telemetry.WriteSessionReport(session.Copies);
@@ -1543,7 +1548,7 @@ public sealed partial class StreamService : IAsyncDisposable
 
     private void ClearSessionLaunchState()
     {
-        LastPostStreamSummary = _healthMonitor.BuildPostStreamSummary();
+        LastPostStreamSummary = BuildSessionHealthSummary();
         _sessionStreamKey = null;
         _alsoStreamKey = null;
         _activeConfig = null;
@@ -1727,7 +1732,9 @@ public sealed partial class StreamService : IAsyncDisposable
 
             if (started.StartInfo.RedirectStandardOutput)
             {
-                _alsoStdoutDrainTask = DedicatedThread.Run(() => DrainAlsoStdout(started));
+                var (parser, ended) = BeginVerticalEncoder();
+                parser.ProgressUpdated += snapshot => { if (snapshot.Frame > 0) _alsoDelivered = true; };
+                _alsoStdoutDrainTask = DedicatedThread.Run(() => DrainAlsoStdout(started, parser, ended));
             }
 
             if (started.StartInfo.RedirectStandardError)
@@ -1751,11 +1758,10 @@ public sealed partial class StreamService : IAsyncDisposable
         }
     }
 
-    private void DrainAlsoStdout(Process process)
+    private static void DrainAlsoStdout(Process process, FfmpegProgressParser parser, Action ended)
     {
-        var buffer = new char[1024];
-        var parser = new FfmpegProgressParser();
         var remainder = string.Empty;
+        var buffer = new char[1024];
         try
         {
             var reader = process.StandardOutput;
@@ -1767,16 +1773,22 @@ public sealed partial class StreamService : IAsyncDisposable
                     break;
                 }
 
-                if (!_alsoDelivered
-                    && parser.IngestChunk(ref remainder, new string(buffer, 0, read)).Any(s => s.Frame > 0))
-                {
-                    _alsoDelivered = true;
-                }
+                parser.IngestChunk(ref remainder, new string(buffer, 0, read));
+                if (remainder.Length > MaxStderrCaptureChars) remainder = string.Empty;
+            }
+
+            if (remainder.Length > 0)
+            {
+                parser.IngestLine(remainder);
             }
         }
         catch
         {
             // Drain is best-effort; unexpected exits must not crash the service.
+        }
+        finally
+        {
+            ended();
         }
     }
 

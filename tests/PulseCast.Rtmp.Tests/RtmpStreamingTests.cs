@@ -135,7 +135,10 @@ public class RtmpStreamingTests
         rig.GoLive(server);
         rig.Receiving(server).Drop();
 
-        var again = rig.Receiving(server, index: 1);
+        // Other software on the machine can probe the port while the retry is refused.
+        int Next() => server.Connections.ToList().FindIndex(1, c => c.PublishName is not null);
+        rig.Until(() => Next() > 0, "a later connection", failFast: true);
+        var again = rig.Receiving(server, Next());
         Assert.Equal(3, rig.Launches.Count);
         Assert.True(again.PublishName == Key, "The receiver got a different stream key.");
         rig.Until(() => rig.Vm.Badge == "LIVE", "live again");

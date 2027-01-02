@@ -99,6 +99,11 @@ public sealed class PipelineTelemetry
         }
     }
 
+    internal VerticalEncoderLoad? VerticalEncoder { get; set; }
+
+    /// <summary>Vertical encoder load, or null when no vertical encoder reported progress.</summary>
+    public VerticalEncoderStats? VerticalEncoderStats => VerticalEncoder?.Snapshot();
+
     public string? LastReportPath => _lastReportPath;
 
     /// <summary>Mean compose time in milliseconds, or 0 when no samples.</summary>
@@ -284,6 +289,20 @@ public sealed class PipelineTelemetry
             }
         };
 
+        if (VerticalEncoderStats is { } encoder)
+        {
+            payload["vertical_encoder"] = new Dictionary<string, object?>
+            {
+                ["samples"] = encoder.Samples,
+                ["frames"] = encoder.Frames,
+                ["fps_avg"] = encoder.AverageFps,
+                ["speed"] = encoder.Speed,
+                ["speed_min"] = encoder.MinSpeed,
+                ["dropped_frames"] = encoder.DroppedFrames,
+                ["bitrate_kbps"] = encoder.BitrateKbps
+            };
+        }
+
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
         {
@@ -312,6 +331,7 @@ public sealed class PipelineTelemetry
         Interlocked.Exchange(ref _estimatedFpsX100, 0);
         Interlocked.Exchange(ref _verticalCanvasFrames, 0);
         Interlocked.Exchange(ref _verticalComposeNanosTotal, 0);
+        VerticalEncoder = null;
         lock (_sampleGate)
         {
             _composeLatencyMs.Clear();
@@ -332,6 +352,12 @@ public sealed class PipelineTelemetry
         {
             summary +=
                 $" vertical_n={vertical} vertical_ms_mean={MeanVerticalComposeLatencyMs:0.###}";
+        }
+
+        if (VerticalEncoderStats is { } encoder)
+        {
+            summary += $" vertical_enc_frames={encoder.Frames} vertical_enc_fps={encoder.AverageFps ?? 0:0.##}" +
+                $" vertical_enc_speed={encoder.Speed ?? 0:0.##}x vertical_enc_drop={encoder.DroppedFrames ?? 0}";
         }
 
         var repeated = RepeatedFrames;
