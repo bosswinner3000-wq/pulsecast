@@ -57,6 +57,14 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 
 Three intermittent engine test failures were addressed without longer timeouts or changed product behavior. The stall test turns off the slow-write cutoff through a test-only switch, the throwing preview sink test runs outside the parallel tests and reads only frames the pump began writing, and the simulated RTMP reconnect test uses a `cmd.exe` stub and reports its state on timeout. The cause of that reconnect timeout is **NEEDS CONFIRMATION**. Related tests: 30 of 30 **PASS** in five local runs.
 
+### Startup alignment and repeated-frame warnings
+
+FFmpeg reads one frame and then waits while it connects to the server. Video filled that wait with repeated frames while audio dropped it, which left the two out of step and could keep video repeating frames afterward. For single output, `StartupTimeline` now restarts both timelines together after a stall before output has flowed steadily for 2 seconds, and audio discarded in that wait is not counted as dropped. In a local test with `h264_mf` and a delayed RTMP handshake, a 0.7 s or 1.5 s delay previously dropped 37 or 118 audio chunks, raised an overload warning, and left sync about 250 ms off. With the fix, delays from 0.7 to 2.5 s gave no counted drops, no skipped frames, no warning, and sync within one frame.
+
+While output keeps real time, repeated frames alone now raise the warning only below 70% new frames for about 10 seconds, or below 50% after the usual three samples. That warning clears after 80% new frames for about 5 seconds. The 85% and 0.90x limits for encoder output, the 10-sample warm-up, click-only step-down, and the 500 kbps floor are unchanged. `pipeline-last.json` adds per-stage frame timings. Turning off the second output in the WPF app also turns off a vertical canvas the engine had switched on. The cause of the varying fresh frame rate and the CPU burst in the Jan 2 soak is **NEEDS CONFIRMATION**.
+
+The A/V sync analyzer now finds beeps from their tone level, because the earlier ratio detector fired on background noise, and it pads audio that starts after the video. The cause of the single +60 ms marker on Jan 2 is **NEEDS CONFIRMATION**. The sync status in the app and on the remote page stays hidden until a measured value exists. Measuring it needs a known flash and beep, which ordinary streams lack. CI results are recorded on the PR. Dell retest: **NOT RUN**.
+
 ## Thread pool stalls
 
 The WASAPI capture loops and the FFmpeg stdout and stderr reads block for a whole session, so each now runs on its own thread (`DedicatedThread`). On the thread pool they could hold every worker on a machine with few CPUs, which stalled start and stop for several seconds. The RTMP tests no longer raise the minimum thread count. Regression tests failed before the fix and **PASS** after it. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
