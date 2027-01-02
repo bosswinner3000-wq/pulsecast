@@ -12,6 +12,15 @@ namespace PulseCast.App.Capture;
 public static class LayerOverlayCompositor
 {
     public static void Apply(byte[] canvas, int canvasWidth, int canvasHeight, PreviewLayerGraph graph)
+        => Apply(canvas, canvasWidth, canvasHeight, graph, standIn: null);
+
+    /// <summary>Leaves out the empty camera slot and draws <paramref name="standIn"/> beneath overlays.</summary>
+    private static IEnumerable<PreviewLayerGraph.VisibleLayerPaint> WithStandIn(
+        PreviewLayerGraph.VisibleLayerPaint[] layers, PreviewLayer standIn) =>
+        layers.Where(p => p.Layer.Kind != PreviewLayerKind.CameraStub)
+            .OrderBy(p => ReferenceEquals(p.Layer, standIn) ? 0 : 1);
+
+    internal static void Apply(byte[] canvas, int canvasWidth, int canvasHeight, PreviewLayerGraph graph, PreviewLayer? standIn)
     {
         if (canvas is null)
         {
@@ -28,7 +37,8 @@ public static class LayerOverlayCompositor
             throw new ArgumentOutOfRangeException(nameof(canvasWidth));
         }
 
-        var layers = graph.SnapshotVisiblePaint();
+        var snapshot = graph.SnapshotVisiblePaint();
+        var layers = standIn is null ? snapshot : WithStandIn(snapshot, standIn);
         foreach (var paint in layers)
         {
             BlitLayer(
@@ -80,8 +90,14 @@ public static class LayerOverlayCompositor
             throw new ArgumentOutOfRangeException(nameof(canvasWidth));
         }
 
-        IEnumerable<PreviewLayerGraph.VisibleLayerPaint> layers = graph.SnapshotVisiblePaint();
-        if (vertical.IsCameraOnly) layers = layers.OrderBy(p => p.Layer.Kind == PreviewLayerKind.CameraStub ? 0 : 1);
+        var snapshot = graph.SnapshotVisiblePaint();
+        IEnumerable<PreviewLayerGraph.VisibleLayerPaint> layers = snapshot;
+        if (vertical.IsCameraOnly)
+        {
+            layers = vertical.StandIn() is { } standIn
+                ? WithStandIn(snapshot, standIn)
+                : snapshot.OrderBy(p => VerticalCanvas.IsBackdrop(p.Layer, null) ? 0 : 1);
+        }
         foreach (var paint in layers)
         {
             var placement = vertical.EnsurePlacement(paint.Layer);

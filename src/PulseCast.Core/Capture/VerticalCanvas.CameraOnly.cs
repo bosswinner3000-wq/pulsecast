@@ -15,7 +15,29 @@ public sealed partial class VerticalCanvas
     internal bool IsCameraOnly => _layouts?.Current == NamedLayoutKind.Camera;
 
     /// <summary>True for layers drawn beneath the others, so a full-frame camera hides no overlay.</summary>
-    internal bool IsBackdrop(PreviewLayer layer) => layer.Kind == PreviewLayerKind.CameraStub && IsCameraOnly;
+    internal bool IsBackdrop(PreviewLayer layer) => IsCameraOnly && IsBackdrop(layer, StandIn());
+
+    internal static bool IsBackdrop(PreviewLayer layer, PreviewLayer? standIn) =>
+        layer.Kind == PreviewLayerKind.CameraStub || ReferenceEquals(layer, standIn);
+
+    /// <summary>The first live device on its own layer when no camera is showing, or null.</summary>
+    internal PreviewLayer? StandIn()
+    {
+        if (_layouts is not { Current: NamedLayoutKind.Camera } layouts) return null;
+        PreviewLayer? first = null;
+        foreach (var layer in layouts.Layers)
+        {
+            if (!layer.Visible || !layer.IsBoundToDevice) continue;
+            if (layer.Kind == PreviewLayerKind.CameraStub) return null;
+            if (Camera.CameraLayerBinder.KindForLayer(layer.Kind) is not null) first ??= layer;
+        }
+
+        return first;
+    }
+
+    /// <summary>Fills a frame with opaque black, replacing the screen in the Camera layout.</summary>
+    internal static void FillBlack(byte[] frame) =>
+        System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(frame.AsSpan()).Fill(0xFF000000u);
 
     private VerticalLayerPlacement CameraOnlyPlacement(string layerId)
     {

@@ -113,7 +113,7 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 ## Camera and screen privacy
 
-Picking a phone, capture card, or virtual camera no longer turns a webcam back on or swaps a chosen one. That device fills the camera slot, or gets its own layer when a chosen webcam holds the slot or a layer of its kind exists. Elgato Facecam counts as a webcam. A camera chosen this session is waited for when unplugged, and changing camera quality keeps a hidden camera hidden. In the Camera layout the vertical output shows the camera filling the frame over black, with no screen (approved Jan 2, 2027). Leaving that layout restores the user's vertical arrangement, and studio mode changes it only on Show this now. Dell hardware check: **NOT RUN**.
+Picking a phone, capture card, or virtual camera no longer turns a webcam back on or swaps a chosen one. That device fills the camera slot, or gets its own layer when a chosen webcam holds the slot or a layer of its kind exists. Elgato Facecam counts as a webcam. A camera chosen this session is waited for when unplugged, and changing camera quality keeps a hidden camera hidden. A fresh picker preselects only a webcam. In the Camera layout neither output shows the screen, so a hidden or resized camera reveals black. The vertical output shows the camera, or another connected device when the camera is off, filling the frame (approved Jan 2, 2027). Leaving that layout restores the user's vertical arrangement, and studio mode changes it only on Show this now. Dell hardware check: **NOT RUN**.
 
 ## Recovery, accessibility, and small windows
 

@@ -144,7 +144,7 @@ public sealed class LayerOverlay : FrameworkElement
         foreach (var layer in graph.Layers)
         {
             var selected = ReferenceEquals(layer, graph.Selected);
-            if (!layer.Visible || (!idle && !selected)) continue;
+            if (!layer.Visible || (!idle && !selected) || _sources.IsReplacedSlot(layer)) continue;
             var b = _sources.BoxOf(layer);
             var r = new Rect(a.X + b.X * a.Width, a.Y + b.Y * a.Height, b.Width * a.Width, b.Height * a.Height);
             var picture = idle ? IdlePicture(layer, r) : null;

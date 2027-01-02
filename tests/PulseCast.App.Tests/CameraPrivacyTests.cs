@@ -138,6 +138,87 @@ public class CameraPrivacyTests : IAsyncLifetime
         Assert.Equal("card", run.Slot.BoundDeviceId);
     }
 
+    private static CameraDeviceItem Shown(Run run, CameraDeviceItem? previous = null)
+    {
+        var list = run.Cameras.ListDevices(previous);
+        return list.Items[list.SelectedIndex];
+    }
+
+    [Theory]
+    [InlineData(CameraDeviceKind.Phone)]
+    [InlineData(CameraDeviceKind.CaptureCard)]
+    [InlineData(CameraDeviceKind.VirtualCamera)]
+    public void FreshPicker_DoesNotPreselectOtherDevices(CameraDeviceKind kind)
+    {
+        var run = Launch(Device("other", kind));
+        var shown = Shown(run);
+        Assert.Null(shown.Id);
+        run.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        Assert.Empty(run.Bound);
+
+        run.Devices.Add(Device("cam"));
+        run.Hub.Refresh();
+        Assert.Equal("cam", run.Slot.BoundDeviceId);
+        Assert.Equal("cam", Shown(run, shown).Id);
+
+        run.Cameras.ApplyCamera(null, null);
+        Assert.Null(Shown(run, shown).Id);
+        Assert.Null(Shown(run).Id);
+    }
+
+    [Fact]
+    public void FreshPicker_PreselectsTheWebcamTheLayoutUses()
+    {
+        var run = Launch(Device("card", CameraDeviceKind.CaptureCard), Device("cam-a"), Device("cam-b"));
+        Assert.Equal("cam-a", Shown(run).Id);
+        run.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        CameraLayerBinder.BindListedDevice(run.Slot, Device("cam-b"));
+        Assert.Equal("cam-b", Shown(run).Id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LegacySavedOtherDevice_FillsTheSlot(bool present)
+    {
+        File.WriteAllText(Path.Combine(_dir, "layouts.json"),
+            """{"Version":1,"Layout":"Camera","CameraId":"card","Layers":[{"Kind":"CameraStub","Rect":{"Width":1,"Height":1}}]}""");
+        var card = Device("card", CameraDeviceKind.CaptureCard);
+        var run = present ? Launch(card) : Launch();
+        if (!present)
+        {
+            run.Devices.Add(card);
+            run.Hub.Refresh();
+        }
+
+        Assert.Equal("card", run.Slot.BoundDeviceId);
+        Assert.Equal("card", Shown(run).Id);
+    }
+
+    [Fact]
+    public void RemovedPhoneLayer_DoesNotReturnInTheSlotAfterRestart()
+    {
+        var phone = Device("phone", CameraDeviceKind.Phone);
+        var run = Launch(phone);
+        run.Cameras.UseMyPhone(id => run.Cameras.ApplyCamera(id, Fast));
+        run.Service.Layers.Remove(Assert.Single(run.Service.Layers.Layers).Id);
+        run.Store.Dispose();
+
+        var again = Launch(phone);
+        again.Service.Layouts.Apply(NamedLayoutKind.Camera);
+        Assert.Empty(again.Bound);
+    }
+
+    [Fact]
+    public void LegacySavedOtherDevice_StaysInItsOwnLayer()
+    {
+        File.WriteAllText(Path.Combine(_dir, "layouts.json"),
+            """{"Version":1,"Layout":"Camera","CameraId":"card","Layers":[{"Kind":"CameraStub"},{"Kind":"CaptureCardStub","DeviceId":"card"}]}""");
+        var run = Launch(Device("card", CameraDeviceKind.CaptureCard));
+        Assert.Equal(["card"], run.Bound);
+        Assert.False(run.Slot.IsBoundToDevice);
+    }
+
     [Theory]
     [InlineData("Elgato Facecam", CameraDeviceKind.Webcam)]
     [InlineData("Elgato Facecam MK.2", CameraDeviceKind.Webcam)]
@@ -278,6 +359,26 @@ public class CameraPrivacyTests : IAsyncLifetime
 
         s.Layouts.Apply(NamedLayoutKind.ScreenAndCamera);
         Assert.Equal(before, Compose(s));
+    }
+
+    [Fact]
+    public void CameraLayout_FillsVerticalWithTheDeviceOnItsOwnLayer()
+    {
+        var run = Launch(Device("cam"), Device("card", CameraDeviceKind.CaptureCard));
+        var s = run.Service;
+        s.Layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        var own = s.Layers.AddFromSource(SourceKind.CaptureCard);
+        run.Cameras.ApplyCamera(null, null);
+        run.Cameras.ApplyCamera("card", Fast);
+        own.SetSolidSource(16, 9, 10, 20, 30);
+        var before = s.Vertical.EnsurePlacement(own);
+
+        s.Layouts.Apply(NamedLayoutKind.Camera);
+        var frame = Compose(s);
+        Assert.Equal((10, 20, 30, 255), Pixel(s, frame, 0.5f, 0.9f));
+
+        s.Layouts.Apply(NamedLayoutKind.ScreenAndCamera);
+        Assert.Same(before, s.Vertical.EnsurePlacement(own));
     }
 
     [Fact]

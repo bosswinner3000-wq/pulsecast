@@ -15,7 +15,10 @@ internal sealed class SavedLayoutFile
     public NamedLayoutKind Layout { get; set; }
     public string? CameraId { get; set; }
     public string? PreferredWebcamId { get; set; }
-    /// <summary>Set when <see cref="PreferredWebcamId"/> is a phone, capture card, or virtual camera.</summary>
+    /// <summary>
+    /// True when <see cref="PreferredWebcamId"/> is a phone, capture card, or virtual camera.
+    /// Always written, so a missing value marks a file from an earlier build.
+    /// </summary>
     public bool? OtherDeviceAsCamera { get; set; }
     public bool CameraOff { get; set; }
     public bool PhoneOff { get; set; }
@@ -484,6 +487,15 @@ internal sealed class SavedLayouts : IDisposable
             if (string.IsNullOrWhiteSpace(preferred)) preferred = null;
         }
 
+        // Earlier builds saved a chosen phone or card without giving it a place.
+        var otherInSlot = file.OtherDeviceAsCamera == true;
+        if (file.OtherDeviceAsCamera is null && preferred is null && !file.CameraOff && !string.IsNullOrWhiteSpace(file.CameraId)
+            && !file.Layers.Any(l => l.DeviceId == file.CameraId && CameraLayerBinder.KindForLayer(l.Kind) is not null))
+        {
+            preferred = file.CameraId;
+            otherInSlot = _service.Cameras.FindById(preferred)?.Kind != CameraDeviceKind.Webcam;
+        }
+
         // Keep the layer's mode so it survives an unplug and replug.
         if (preferred is not null && !modes.ContainsKey(preferred)
             && file.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub && l.DeviceId == preferred)?.Mode is { } layerMode
@@ -492,7 +504,7 @@ internal sealed class SavedLayouts : IDisposable
             modes[preferred] = layerMode;
         }
 
-        _service.Layouts.ImportState(new LayoutSession.State(file.Layout, preferred, file.CameraOff, modes, placements, hidden, file.OtherDeviceAsCamera == true));
+        _service.Layouts.ImportState(new LayoutSession.State(file.Layout, preferred, file.CameraOff, modes, placements, hidden, otherInSlot));
         foreach (var layer in graph.Layers.Where(l => l.IsBoundToDevice)) _missing.Remove(layer.Id);
         var chosen = !string.IsNullOrWhiteSpace(file.CameraId) ? file.CameraId : file.CameraOff ? null : preferred;
         _cameras.RestoreCameraChoice(chosen, file.PhoneOff);
@@ -537,7 +549,7 @@ internal sealed class SavedLayouts : IDisposable
             Layout = state.Current,
             CameraId = SafeId(_cameras.ChosenCameraId),
             PreferredWebcamId = SafeId(state.PreferredWebcamId),
-            OtherDeviceAsCamera = state.OtherDeviceInSlot ? true : null,
+            OtherDeviceAsCamera = state.OtherDeviceInSlot,
             CameraOff = state.CameraExplicitlyUnbound,
             PhoneOff = _cameras.PhoneLayersExplicitlyUnbound,
             VerticalCrop = new SavedCrop { Left = left, Top = top, Right = right, Bottom = bottom },

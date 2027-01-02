@@ -54,7 +54,7 @@ public static class VerticalCanvasCompositor
         if (canvas.IsCameraOnly)
         {
             // The Camera layout never shows the screen, even where the camera does not cover it.
-            System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(portrait.AsSpan()).Fill(0xFF000000u);
+            VerticalCanvas.FillBlack(portrait);
         }
         else
         {
