@@ -52,8 +52,18 @@ public partial class MixerView : UserControl
         ViewStyles.Attach(this);
         InitializeComponent();
         _timer.Tick += (_, _) => (DataContext as MixerViewModel)?.Refresh();
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is MixerViewModel old) old.PropertyChanged -= OnMixerChanged;
+            if (e.NewValue is MixerViewModel now) now.PropertyChanged += OnMixerChanged;
+        };
         Loaded += (_, _) => _timer.Start();
         Unloaded += (_, _) => _timer.Stop();
+    }
+
+    private void OnMixerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MixerViewModel.Notice)) KeyNoteView.Announce(NoticeText);
     }
 
     private void OnMonitorDevicesOpened(object? sender, EventArgs e) => (DataContext as MixerViewModel)?.LoadMonitorDevices();

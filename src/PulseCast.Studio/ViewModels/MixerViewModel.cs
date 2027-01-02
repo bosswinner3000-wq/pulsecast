@@ -6,7 +6,7 @@ using PulseCast.Studio.Mvvm;
 namespace PulseCast.Studio.ViewModels;
 
 /// <summary>Sound controls over the engine mixer.</summary>
-public sealed class MixerViewModel : ObservableObject
+public sealed partial class MixerViewModel : ObservableObject
 {
     private readonly HeadphoneMonitor _monitor;
     private bool _filtersOpen;
@@ -139,6 +139,7 @@ public sealed class MixerChannelViewModel : ObservableObject
     }
 
     public string Name { get; }
+    public bool IsMicrophone => _channel.Id == AudioMixerChannelId.Microphone;
     public string VolumeName => $"{Name} volume";
     public string MuteName => $"Mute {Name.ToLowerInvariant()}";
     public string MeterName => $"{Name} level";

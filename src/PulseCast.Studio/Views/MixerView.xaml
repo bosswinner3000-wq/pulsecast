@@ -2,12 +2,22 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:cap="clr-namespace:PulseCast.App.Capture;assembly=PulseCast.Core"
+             xmlns:vm="clr-namespace:PulseCast.Studio.ViewModels"
              Focusable="False">
     <DockPanel>
-        <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center" Margin="4,0,16,0">
-            <TextBlock Text="Sound" Style="{StaticResource Heading}" />
-            <Button Content="{Binding FiltersLabel}" Command="{Binding ToggleFilters}" MinHeight="26" MinWidth="96" Padding="8,2" Margin="0,4,0,2" FontSize="13"
+        <DockPanel DockPanel.Dock="Top" Margin="4,0,12,4" Visibility="{Binding HasNotice, Converter={StaticResource Show}}">
+            <Button DockPanel.Dock="Right" Content="Dismiss" Command="{Binding DismissNotice}" MinHeight="26" Padding="8,2" FontSize="13" Margin="8,0,0,0"
+                    AutomationProperties.Name="Dismiss sound notice" AutomationProperties.HelpText="{Binding Notice}" />
+            <TextBlock x:Name="NoticeText" Text="{Binding Notice}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
+        <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,12,0" Width="156">
+            <DockPanel Margin="0,0,0,2">
+            <Button DockPanel.Dock="Right" Content="{Binding FiltersLabel}" Command="{Binding ToggleFilters}" MinHeight="26" MinWidth="96" Padding="6,2" FontSize="13"
                     AutomationProperties.Name="{Binding FiltersLabel}" AutomationProperties.HelpText="Monitoring and filters for each sound" />
+            <TextBlock Text="Sound" Style="{StaticResource Heading}" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock Text="{x:Static vm:MixerViewModel.IdleLevelsNote}" Style="{StaticResource MutedText}" FontSize="12" Margin="0,2,0,0"
+                       Visibility="{Binding ShowIdleNote, Converter={StaticResource Show}}" />
         </StackPanel>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,6,12,2" Visibility="{Binding IsMonitoring, Converter={StaticResource Show}}">
             <TextBlock Text="{x:Static cap:HeadphoneMonitor.DeviceLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -25,12 +35,36 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                    <StackPanel Margin="0,2,12,2">
+                    <StackPanel Margin="0,2,8,2">
                         <DockPanel>
+                            <ComboBox Width="160" FontSize="13" ToolTip="{Binding DataContext.Shell.Microphone.Label, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Margin="0,0,8,0"
+                                      ItemsSource="{Binding DataContext.Shell.Microphones, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                      SelectedItem="{Binding DataContext.Shell.Microphone, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                      IsEnabled="{Binding DataContext.Shell.IsEditing, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                      AutomationProperties.Name="Microphone" AutomationProperties.HelpText="Microphone to use. Change it before you start.">
+                                <ComboBox.Style>
+                                    <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsMicrophone}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding DataContext.IsCrowded, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
+                                                <Setter Property="DockPanel.Dock" Value="Top" />
+                                                <Setter Property="Width" Value="Auto" />
+                                                <Setter Property="Margin" Value="0,0,0,4" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ComboBox.Style>
+                            </ComboBox>
                             <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Margin="0,0,8,0">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsMicrophone}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
                                             <DataTrigger Binding="{Binding DataContext.IsCrowded, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True">
                                                 <Setter Property="DockPanel.Dock" Value="Top" />
                                             </DataTrigger>
@@ -44,7 +78,7 @@
                                     VerticalAlignment="Center" AutomationProperties.Name="{Binding VolumeName}" />
                         </DockPanel>
                         <ProgressBar Style="{StaticResource Meter}" Value="{Binding Meter, Mode=OneWay}" Margin="0,6,0,0"
-                                     AutomationProperties.Name="{Binding MeterName}" />
+                                     AutomationProperties.Name="{Binding MeterName}" AutomationProperties.HelpText="{x:Static vm:MixerViewModel.IdleLevelsNote}" />
                         <WrapPanel Margin="4,6,0,0"
                                    Visibility="{Binding DataContext.AreFiltersOpen, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource Show}}">
                             <CheckBox Content="{x:Static cap:HeadphoneMonitor.ToggleLabel}" IsChecked="{Binding IsMonitored}" Margin="0,0,12,0"

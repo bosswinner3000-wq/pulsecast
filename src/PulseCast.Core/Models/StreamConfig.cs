@@ -106,6 +106,9 @@ public sealed class StreamConfig
     /// <summary>Refuse to start without an SRT passphrase in <see cref="AlsoServerUrl"/>.</summary>
     public bool AlsoSrtEncryptionRequired { get; set; }
 
+    /// <summary>Sound choices carried only so they are saved with the other settings.</summary>
+    public SoundPreferences? Sound { get; set; }
+
     public bool HasAlsoSendTo => DualOutput.IsEnabled(AlsoSendTo);
 
     /// <summary>Plain platform label for Basic settings (Twitch, YouTube, Custom, …).</summary>
@@ -117,6 +120,7 @@ public sealed class StreamConfig
 
     public StreamPreferences ToPreferences() => new()
     {
+        Sound = Sound,
         ServerUrl = ServerUrl,
         Encoder = Encoder,
         BitrateKbps = BitrateKbps,
@@ -145,6 +149,7 @@ public sealed class StreamConfig
 
     public static StreamConfig FromPreferences(StreamPreferences preferences) => new()
     {
+        Sound = preferences.Sound,
         ServerUrl = preferences.ServerUrl,
         Encoder = preferences.Encoder,
         BitrateKbps = preferences.BitrateKbps,

@@ -176,6 +176,7 @@ public static class ConfigurationService
             HotkeyTake = string.IsNullOrWhiteSpace(preferences.HotkeyTake)
                 ? "F6"
                 : preferences.HotkeyTake.Trim(),
+            Sound = SoundPreferences.Normalize(preferences.Sound),
             LastSavedUtc = DateTime.UtcNow
         };
 

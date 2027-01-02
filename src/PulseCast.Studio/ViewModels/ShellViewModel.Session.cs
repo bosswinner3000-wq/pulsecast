@@ -196,6 +196,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         {
             if (value == _settings.StreamKey) return;
             _settings.StreamKey = value;
+            KeyNote.Cancel();
             var notice = _preferences.KeyEdited(StreamKeySlot.Primary, _rememberKey, value);
             Edited();
             ShowNotice(notice);
@@ -261,7 +262,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     public AudioEndpointChoice Microphone
     {
         get => Microphones.FirstOrDefault(m => m.Id == _settings.MicrophoneId) ?? Microphones[0];
-        set { if (value is not null) { _settings.MicrophoneId = value.Id; Raise(); } }
+        set { if (value is not null) ChooseMicrophone(value); }
     }
 
     public AudioEndpointChoice Loopback
@@ -308,6 +309,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
         {
             if (value == _settings.AlsoStreamKey) return;
             _settings.AlsoStreamKey = value;
+            AlsoKeyNote.Cancel();
             var notice = _preferences.KeyEdited(StreamKeySlot.Also, _rememberAlsoKey, value);
             Edited();
             ShowNotice(notice);
@@ -379,9 +381,9 @@ public sealed partial class ShellViewModel : IStreamSessionView
     {
         var (microphones, loopbacks) = await Task.Run(AudioEndpointChoices.List);
         if (_closed) return;
-        Microphones = microphones;
+        ListMicrophones(microphones);
         Loopbacks = loopbacks;
-        RaiseAll(nameof(Microphones), nameof(Loopbacks), nameof(Microphone), nameof(Loopback));
+        RaiseAll(nameof(Loopbacks), nameof(Loopback));
 
         var encoders = await OutputSettingsRules.DiscoverEncodersAsync(_service.FfmpegPath, _service.EncoderProbe);
         if (_closed || encoders is not { Count: > 0 } || IsRunning) return;
@@ -576,6 +578,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
     {
         var also = slot == StreamKeySlot.Also;
         if (value == (also ? _rememberAlsoKey : _rememberKey)) return;
+        if (!value && AskBeforeDeletingKey(slot)) return;
         var ok = _preferences.TryChangeReuse(slot, also ? _rememberKey : value, also ? value : _rememberAlsoKey,
             also ? AlsoStreamKey : StreamKey, out var notice);
         if (ok)
@@ -704,10 +707,11 @@ public sealed partial class ShellViewModel : IStreamSessionView
         var text = Plain(_statusCore);
         if (_health.Text.Length > 0) text = PlainMessages.Health(_health.Text);
         else text = WithLanes(text);
-        if (_notice is not null) text = $"{PlainMessages.Notice(_notice)} {text}";
+        if (_notice is not null) text = WithNotice(PlainMessages.Notice(_notice), text);
         Status = DiagnosticRedactor.Redact(text, StreamKey, AlsoStreamKey);
         RefreshRecordingSummary();
         RefreshSrtEncryption();
+        RefreshNotes();
     }
 
     private string Plain(string text)
@@ -755,7 +759,7 @@ public sealed partial class ShellViewModel : IStreamSessionView
             // Launch details stay out of the status line; key and save problems do not.
             var cut = value.IndexOf("Launch args:", StringComparison.Ordinal);
             if (cut >= 0) NoteEncoder();
-            var notice = (cut >= 0 ? value[..cut] : value).Trim();
+            var notice = TakeSoundNotice((cut >= 0 ? value[..cut] : value).Trim());
             if (notice.Length > 0 && !notice.StartsWith("Launch requested", StringComparison.Ordinal) && notice != "Start failed.")
             {
                 ShowNotice(cut >= 0 ? Join(_notice, notice) : notice);
