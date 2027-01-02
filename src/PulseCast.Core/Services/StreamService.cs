@@ -115,6 +115,7 @@ public sealed class StreamService : IAsyncDisposable
         _progressParser.ProgressUpdated += snapshot =>
         {
             LastProgress = snapshot;
+            ReportRecorder?.Observe(snapshot);
             ProgressChanged?.Invoke(snapshot);
             var update = _healthMonitor.Observe(snapshot);
             if (!update.Changed)
@@ -197,6 +198,9 @@ public sealed class StreamService : IAsyncDisposable
     public string? LastTelemetryReportPath { get; private set; }
 
     public event Action<StreamStatus>? StatusChanged;
+
+    /// <summary>Set by the app host. Null keeps tests and tools from writing reports.</summary>
+    internal SessionReportRecorder? ReportRecorder { get; set; }
 
     public event Action<FfmpegProgressSnapshot>? ProgressChanged;
 
@@ -317,6 +321,7 @@ public sealed class StreamService : IAsyncDisposable
 
             // Keep the caller's FfmpegPath setting (e.g. bare "ffmpeg"); use resolved path only for launch.
             _startInFlight = true;
+            ReportRecorder?.Begin(config.StreamKey, config.AlsoStreamKey, config.ServerUrl, config.AlsoServerUrl);
             LastFailure = null;
             LastProgress = null;
             LastStderrRedacted = string.Empty;
@@ -673,6 +678,7 @@ public sealed class StreamService : IAsyncDisposable
         if (session is not null)
         {
             session.CaptureFaulted -= OnCaptureFaulted;
+            ReportRecorder?.CaptureFinished(bridge?.Compositor.Telemetry, session.Copies);
             LastCaptureBridgeSummary = session.Copies.SummarizeWith(bridge?.Compositor.Telemetry);
             try
             {
@@ -2243,6 +2249,7 @@ public sealed class StreamService : IAsyncDisposable
     private void SetStatus(StreamStatus status)
     {
         Status = status;
+        ReportRecorder?.OnStatus(status, LastEncoderSelection?.FfmpegId, _captureSession is not null);
         StatusChanged?.Invoke(status);
     }
 }

@@ -1588,6 +1588,7 @@ public class MainForm : Form, IStreamSessionView
 
         ApplyReplayBufferUiState();
         ApplyStudioModeUiState();
+        UI.ReportsLink.AddTo(layout);
         panel.Controls.Add(layout);
         return panel;
     }
