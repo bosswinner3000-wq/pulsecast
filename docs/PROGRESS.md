@@ -26,6 +26,10 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
 
+## One-clock audio mixer
+
+`AudioMixPipeline` mixes mic and desktop audio on one clock, producing one 10 ms chunk for every 10 ms elapsed. Each source has its own buffer with a 20 ms cushion, and idle sources contribute silence. Audio captured before FFmpeg connects to the audio pipe is discarded. Automated test results are recorded on the PR for `cursor/one-clock-audio-mixer-6f99`. Dell hardware check and A/V sync measurement: **NOT RUN**.
+
 ## Camera mode probe fix
 
 The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was found but reported no modes. Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-20270101-211707`. `NoMoreTypes` held `0xC00D36B3` (`MF_E_INVALIDSTREAMNUMBER`) instead of `0xC00D36B9` (`MF_E_NO_MORE_TYPES`), so every mode listing threw at the end. A test now checks the value against a real source reader. Retest on the Dell with only the constant changed on `dd109bc`: **PASS** (3 of 3). Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-fix-20270101-212058`.

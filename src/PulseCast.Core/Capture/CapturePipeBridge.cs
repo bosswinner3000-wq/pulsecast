@@ -134,6 +134,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
 
             await PumpVideoAsync(token).ConfigureAwait(false);
         }, CancellationToken.None);
+        _session.AudioPipeline.HoldOutput(this);
         _audioTask = Task.Run(async () =>
         {
             var landscapeConnect = _audioPipe.WaitForConnectionAsync(token);
@@ -229,6 +230,7 @@ public sealed class CapturePipeBridge : IAsyncDisposable
         }
 
         await AwaitPumpsAsync(_videoTask, _audioTask).ConfigureAwait(false);
+        _session.AudioPipeline.ReleaseHold(this);
 
         DisposePipe(videoPipe);
         DisposePipe(audioPipe);
@@ -419,6 +421,11 @@ public sealed class CapturePipeBridge : IAsyncDisposable
     private async Task PumpAudioAsync(CancellationToken token)
     {
         var pipe = _audioPipe ?? throw new InvalidOperationException("Audio pipe missing.");
+        if (!token.IsCancellationRequested)
+        {
+            _session.AudioPipeline.BeginOutput(this, _session.Clock.Timestamp100Ns());
+        }
+
         while (!token.IsCancellationRequested)
         {
             if (!_session.Privacy.TryAdmit())
