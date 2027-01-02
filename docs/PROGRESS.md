@@ -19,7 +19,7 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574de58880cc2c2d5d129f3480738734f837`) |
 | **Engine separation, slice 4: remote and hotkey commands (PR #35)** | **Merged** (`c607c8bf7e426d9d2ba2db1eb37ed6a396aac786`) |
 | **Engine separation, slice 5: cameras and layouts (PR #46)** | **Merged** (`62bc7c63178636d0e3027ca9e02a3b1c0420f586`) |
-| **Saved layouts and sources** | **In review on `cursor/saved-layouts-8a28`** |
+| **Saved layouts and sources** | **Merged (#51, `f6e1acf`)** |
 | **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
 
 | **Engine separation, slice 5: cameras and layouts** | **In review on `cursor/core-cameras-layouts-8a28`** |
@@ -51,7 +51,7 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 ## Saved layouts and sources
 
-`SavedLayouts` in Core keeps the layout, layers, vertical placement, and camera choice in the versioned `pulsecast-layouts.json`, beside `pulsecast.json` so updates keep it. The file has no fields for stream keys or destinations. A missing camera is remembered until it is plugged in or the user picks another. An unreadable file is set aside and defaults load. The screen or window is picked again after each launch. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+`SavedLayouts` in Core keeps the layout, layers, vertical placement, and camera choice in the versioned `pulsecast-layouts.json`, beside `pulsecast.json` so updates keep it. The file has no fields for stream keys or destinations. A missing camera is remembered until it is plugged in or the user picks another, including when it is unplugged mid-session. The camera picker shows the restored webcam. An unreadable file is set aside and defaults load. The screen or window is picked again after each launch. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## WPF interface
 
@@ -64,6 +64,10 @@ Approved default: after "Hide everything", the stream ends cleanly. This default
 Slice 2 connects `PulseCast.Studio` to `PulseCast.Core`: screen picking, preview while live, Go live and stop, Hide everything, status, click-only quality step-down, output settings, and opt-in saved keys. Destination, encoder discovery, sound device, and screen picker rules moved from `MainForm` into `OutputSettings.cs`, and both windows use them. `SessionEvents` delivers engine events to the UI thread and stops the session on close. Hide everything goes through `StreamSessionController.TurnPrivacyOff` (PR #37), which ends a starting or running stream. Settings save when the panel closes, and an unreadable settings file is left alone. Replay, studio mode, virtual camera, and hotkey values carry over unchanged. No licenses view yet, because its data is not on `main`. Local run with a stub encoder and fake capture: **PASS** (34 of 34). Real screen picker, real streaming, and Dell checks: **NOT RUN**.
 
 Next WPF slice: first-run guide. It and later screens use the `BrandLogo` control.
+
+## Other platform destination
+
+"Other platform" replaces "Custom RTMP / RTMPS" in both windows and "Custom" in the first-run guide. Settings saved under the old names still load. Switching to it clears a preset server address and keeps a typed one, for the main and "Also send to" destinations. Loading settings never clears an address. The WinForms window now shows the address field as soon as the destination needs it. A cleared address stays empty after a restart. Local run before the review fixes: **PASS** for all 36 WPF tests; WinForms suite 921 of 922, with the known `ReplayBufferTests` reserved-name failure on Windows Server 2022. Final results are on the PR's CI. Dell check: **NOT RUN**.
 
 ## Engine performance test in CI
 

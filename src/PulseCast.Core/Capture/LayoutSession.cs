@@ -74,6 +74,15 @@ public sealed class LayoutSession
         }
     }
 
+    /// <summary>True from restore until the user changes the webcam choice.</summary>
+    internal bool HoldsRestoredWebcam
+    {
+        get
+        {
+            lock (_gate) return _waitForPreferredWebcam;
+        }
+    }
+
     /// <summary>Remember the user's CAMERA MODE choice for this device across layout/hot-plug.</summary>
     public void RememberCameraMode(string deviceId, string? modeLabel)
     {
@@ -376,7 +385,6 @@ public sealed class LayoutSession
             : null;
         if (preferred is not null && preferred.Kind == CameraDeviceKind.Webcam)
         {
-            _waitForPreferredWebcam = false;
             CameraLayerBinder.BindListedDevice(
                 camera,
                 preferred,
