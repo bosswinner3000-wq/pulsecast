@@ -27,7 +27,7 @@ internal static class WindowsCameraModeProbe
             return new CameraModeProbeResult(Array.Empty<CameraCaptureMode>(), ex.HResult);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException
-                                       or TypeLoadException or DllNotFoundException or EntryPointNotFoundException)
+                                       or InvalidCastException or TypeLoadException or DllNotFoundException or EntryPointNotFoundException)
         {
             return CameraModeProbeResult.Empty;
         }

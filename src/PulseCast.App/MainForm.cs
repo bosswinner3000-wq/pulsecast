@@ -182,6 +182,11 @@ public class MainForm : Form
     private void OnShownEnsurePickVisible(object? sender, EventArgs e)
     {
         Shown -= OnShownEnsurePickVisible;
+        if (_streamService.Cameras.ProbesModesInBackground)
+        {
+            RefreshCameraAndPhoneUi();
+        }
+
         EnsurePickButtonVisibleInSettingsCard();
         EnsureSessionButtonsVisible();
     }
@@ -1691,6 +1696,12 @@ public class MainForm : Form
         if (IsHandleCreated && InvokeRequired)
         {
             BeginInvoke(RefreshCameraAndPhoneUi);
+            return;
+        }
+
+        if (!IsHandleCreated && _streamService.Cameras.ProbesModesInBackground)
+        {
+            // Background mode probes can finish during construction; OnShown catches up.
             return;
         }
 

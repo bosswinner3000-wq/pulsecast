@@ -4,9 +4,8 @@ using System.Runtime.Versioning;
 namespace PulseCast.App.Capture.Camera;
 
 /// <summary>
-/// Enumerates video capture devices via Media Foundation when available,
-/// with a Windows.Devices.Enumeration fallback. Modes come from MF media-type
-/// probes when activation succeeds; otherwise the list stays empty (never invented).
+/// Enumerates video capture devices via Media Foundation, keyed by MF symbolic link.
+/// Listing never opens a camera; <see cref="CameraDeviceHub"/> probes modes in the background.
 /// </summary>
 [SupportedOSPlatform("windows10.0.19041")]
 public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
@@ -16,18 +15,13 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
     private static readonly Guid MfDevsourceAttributeFriendlyName = new("60D0E559-52F8-4FA2-BBCE-ACDB34A8EC01");
     private static readonly Guid MfDevsourceAttributeSourceTypeVidcapSymbolicLink = new("58F0AAD8-22BF-4F8A-BB3D-D2C4978C6E2F");
 
-    private readonly CameraModeProbeCache? _modeCache;
+    private IReadOnlyList<CameraDeviceInfo> _lastKnown = Array.Empty<CameraDeviceInfo>();
     private string _backend = "Media Foundation / Windows.Media.Capture (not probed yet).";
 
     public string BackendDescription => _backend;
 
     private static readonly object EnumerateGate = new();
     private static int _mfStuck;
-
-    public WindowsCameraDeviceEnumerator(CameraModeProbeCache? modeCache = null)
-    {
-        _modeCache = modeCache;
-    }
 
     public IReadOnlyList<CameraDeviceInfo> Enumerate()
     {
@@ -54,26 +48,16 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
                 _backend = devices.Count == 0
                     ? "Media Foundation video capture devices (none connected)."
                     : "Media Foundation video capture devices.";
+                _lastKnown = devices;
                 return devices;
             }
             catch (Exception ex) when (ex is TypeLoadException or COMException or DllNotFoundException
                                            or EntryPointNotFoundException or InvalidCastException
                                            or TimeoutException or AggregateException)
             {
-                try
-                {
-                    var devices = EnumerateViaDeviceInformation();
-                    _backend = "Windows.Media.Capture / DeviceInformation video devices (MF unavailable).";
-                    return devices;
-                }
-                catch (Exception fallback) when (fallback is TypeLoadException or COMException
-                                                     or NotSupportedException or MissingMethodException
-                                                     or TimeoutException or AggregateException)
-                {
-                    _backend =
-                        "Camera enumeration unavailable on this session (Media Foundation / Windows.Media.Capture failed).";
-                    return Array.Empty<CameraDeviceInfo>();
-                }
+                // Keep the last Media Foundation list so IDs stay MF symbolic links.
+                _backend = "Media Foundation camera enumeration is unavailable; showing the last known list.";
+                return _lastKnown;
             }
         }
     }
@@ -97,7 +81,7 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
         return task.GetAwaiter().GetResult();
     }
 
-    private IReadOnlyList<CameraDeviceInfo> EnumerateViaMediaFoundation()
+    private static IReadOnlyList<CameraDeviceInfo> EnumerateViaMediaFoundation()
     {
         MediaFoundationRuntime.AddRef();
         try
@@ -162,30 +146,23 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
                             try
                             {
                                 var name = ReadStringAttribute(source, MfDevsourceAttributeFriendlyName) ?? $"Camera {i + 1}";
-                                var id = ReadStringAttribute(source, MfDevsourceAttributeSourceTypeVidcapSymbolicLink)
-                                         ?? $"mf-vidcap-{i}";
-                                var kind = CameraDeviceClassifier.Classify(name);
-                                var uvc = CameraDeviceClassifier.LooksUvcClassCompliant(name, kind);
-                                // List devices without opening them. Cached modes (if any) are applied;
-                                // CameraDeviceHub probes the rest on a background worker.
-                                IReadOnlyList<CameraCaptureMode> modes = Array.Empty<CameraCaptureMode>();
-                                int? probeHr = null;
-                                if (_modeCache is not null && _modeCache.TryGetCached(id, out var cached))
+                                var id = ReadStringAttribute(source, MfDevsourceAttributeSourceTypeVidcapSymbolicLink);
+                                if (string.IsNullOrWhiteSpace(id))
                                 {
-                                    modes = cached.Modes;
-                                    probeHr = cached.FailureHResult;
+                                    // Without a symbolic link the device cannot be opened.
+                                    continue;
                                 }
 
+                                var kind = CameraDeviceClassifier.Classify(name);
+                                var uvc = CameraDeviceClassifier.LooksUvcClassCompliant(name, kind);
                                 list.Add(
                                     new CameraDeviceInfo(
                                         id,
                                         name,
                                         kind,
                                         uvc,
-                                        modes,
-                                        uvc ? string.Empty : CameraDeviceInfo.VendorNonUvcHonesty,
-                                        probeHr,
-                                        IsMediaFoundationSymbolicLink: true));
+                                        Array.Empty<CameraCaptureMode>(),
+                                        uvc ? string.Empty : CameraDeviceInfo.VendorNonUvcHonesty));
                             }
                             finally
                             {
@@ -218,38 +195,6 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
         {
             MediaFoundationRuntime.Release();
         }
-    }
-
-    private static IReadOnlyList<CameraDeviceInfo> EnumerateViaDeviceInformation()
-    {
-        var task = Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(
-            Windows.Devices.Enumeration.DeviceClass.VideoCapture).AsTask();
-        if (!task.Wait(TimeSpan.FromSeconds(5)))
-        {
-            throw new TimeoutException("DeviceInformation.FindAllAsync timed out.");
-        }
-
-        var found = task.Result;
-        var list = new List<CameraDeviceInfo>(found.Count);
-        foreach (var device in found)
-        {
-            var name = string.IsNullOrWhiteSpace(device.Name) ? "Camera" : device.Name;
-            var kind = CameraDeviceClassifier.Classify(name);
-            var uvc = CameraDeviceClassifier.LooksUvcClassCompliant(name, kind);
-            // DeviceInformation IDs are not MF symbolic links — never feed them to MFCreateDeviceSource.
-            list.Add(
-                new CameraDeviceInfo(
-                    device.Id,
-                    name,
-                    kind,
-                    uvc,
-                    Array.Empty<CameraCaptureMode>(),
-                    uvc ? string.Empty : CameraDeviceInfo.VendorNonUvcHonesty,
-                    ModeProbeHResult: null,
-                    IsMediaFoundationSymbolicLink: false));
-        }
-
-        return list;
     }
 
     private static void ReleaseUnprocessedActivates(IntPtr devicesPtr, uint count, int nextUnreleased)
@@ -285,9 +230,6 @@ public sealed class WindowsCameraDeviceEnumerator : ICameraDeviceEnumerator
             Marshal.FreeCoTaskMem(ptr);
         }
     }
-
-    [DllImport("mfplat.dll", ExactSpelling = true)]
-    private static extern int MFStartup(uint version, uint flags);
 
     [DllImport("mfplat.dll", ExactSpelling = true)]
     private static extern int MFCreateAttributes(out IMFAttributes ppMFAttributes, uint cInitialSize);

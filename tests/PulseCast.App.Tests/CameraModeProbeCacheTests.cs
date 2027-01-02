@@ -1,115 +1,172 @@
+using PulseCast.App.Capture;
 using PulseCast.App.Capture.Camera;
+using PulseCast.App.Tests.Fakes;
 using Xunit;
 
 namespace PulseCast.App.Tests;
 
 public class CameraModeProbeCacheTests
 {
+    private static readonly CameraCaptureMode Mode = new(8, 8, 30, "YUY2");
+    private static readonly CameraModeProbeResult Found = new(new[] { Mode }, null);
+
     [Fact]
-    public void GetOrProbe_CachesTheResultAndSkipsASecondProbe()
+    public void TryGetOrProbe_CachesTheResultAndSkipsASecondProbe()
     {
         var probes = 0;
-        var mode = new CameraCaptureMode(8, 8, 30, "YUY2");
         var cache = new CameraModeProbeCache(_ =>
         {
             probes++;
-            return new CameraModeProbeResult(new[] { mode }, null);
+            return Found;
         });
 
-        var first = cache.GetOrProbe("mf-cam-1");
-        var second = cache.GetOrProbe("mf-cam-1");
+        Assert.True(cache.TryGetOrProbe("mf-cam-1", out _));
+        Assert.True(cache.TryGetOrProbe("mf-cam-1", out var second));
 
         Assert.Equal(1, probes);
-        Assert.Same(first.Modes, second.Modes);
-        Assert.True(cache.TryGetCached("mf-cam-1", out var cached));
-        Assert.Equal(mode.IdentityKey, Assert.Single(cached.Modes).IdentityKey);
+        Assert.Equal(Mode, Assert.Single(second.Modes));
     }
 
     [Fact]
-    public void GetOrProbe_NeverOpensAnActiveCamera()
+    public void TryGetOrProbe_NeverOpensAClaimedCamera()
     {
         var probes = 0;
         var cache = new CameraModeProbeCache(_ =>
         {
             probes++;
-            return new CameraModeProbeResult(
-                new[] { new CameraCaptureMode(8, 8, 30, "YUY2") },
-                null);
+            return Found;
         });
 
-        cache.SetActive("mf-cam-live", true);
-        var result = cache.GetOrProbe("mf-cam-live");
+        cache.Acquire("mf-cam-live");
+        cache.Acquire("mf-cam-live");
+        cache.Release("mf-cam-live");
+        cache.PruneForRefresh(Array.Empty<string>());
 
+        Assert.False(cache.TryGetOrProbe("mf-cam-live", out _));
         Assert.Equal(0, probes);
-        Assert.Empty(result.Modes);
-        Assert.Null(result.FailureHResult);
-    }
 
-    [Fact]
-    public void RetainOnly_DropsModesForRemovedDevices()
-    {
-        var cache = new CameraModeProbeCache(id =>
-            new CameraModeProbeResult(new[] { new CameraCaptureMode(8, 8, 30, "YUY2") }, null));
-        cache.GetOrProbe("keep");
-        cache.GetOrProbe("drop");
-
-        cache.RetainOnly(new[] { "keep" });
-
-        Assert.True(cache.TryGetCached("keep", out _));
-        Assert.False(cache.TryGetCached("drop", out _));
+        cache.Release("mf-cam-live");
+        Assert.True(cache.TryGetOrProbe("mf-cam-live", out _));
+        Assert.Equal(1, probes);
     }
 
     [Fact(Timeout = 15000)]
-    public async Task Hub_EnrichesModesInTheBackground_AndSkipsActiveDevices()
+    public async Task Acquire_WaitsForAnInFlightProbeOfTheSameCamera()
     {
+        using var entered = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+        var cache = new CameraModeProbeCache(_ =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(5));
+            return Found;
+        });
+
+        var probing = Task.Run(() => cache.TryGetOrProbe("mf-cam", out _));
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(3)));
+        var claim = cache.Acquire("mf-cam");
+        Assert.False(claim.IsCompleted);
+        Assert.True(cache.Acquire("other-cam").IsCompleted);
+
+        release.Set();
+        await claim.WaitAsync(TimeSpan.FromSeconds(3));
+        await probing.WaitAsync(TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public void PruneForRefresh_KeepsSuccessesAndDropsRemovedOrFailedProbes()
+    {
+        var cache = new CameraModeProbeCache(id => id == "busy"
+            ? new CameraModeProbeResult(Array.Empty<CameraCaptureMode>(), unchecked((int)0x80070020))
+            : Found);
+        cache.TryGetOrProbe("keep", out _);
+        cache.TryGetOrProbe("drop", out _);
+        cache.TryGetOrProbe("busy", out _);
+
+        cache.PruneForRefresh(new[] { "keep", "busy" });
+
+        Assert.True(cache.TryGetCached("keep", out _));
+        Assert.False(cache.TryGetCached("drop", out _));
+        Assert.False(cache.TryGetCached("busy", out _));
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Hub_ListsWithoutWaitingForProbes_AndReusesCachedModes()
+    {
+        using var release = new ManualResetEventSlim(false);
         var probes = 0;
-        var mode = new CameraCaptureMode(8, 8, 30, "YUY2");
-        var cache = new CameraModeProbeCache(id =>
+        var cache = new CameraModeProbeCache(_ =>
         {
             Interlocked.Increment(ref probes);
-            Thread.Sleep(20);
-            return new CameraModeProbeResult(new[] { mode }, FailureHResult: null);
+            release.Wait(TimeSpan.FromSeconds(5));
+            return Found;
         });
-        var enumerator = new RecordingEnumerator(new[]
-        {
-            new CameraDeviceInfo(
-                "mf-idle",
-                "Idle cam",
-                CameraDeviceKind.Webcam,
-                IsUvcClassCompliant: true,
-                Modes: Array.Empty<CameraCaptureMode>(),
-                VendorHonestyNote: string.Empty,
-                IsMediaFoundationSymbolicLink: true),
-            new CameraDeviceInfo(
-                "mf-live",
-                "Live cam",
-                CameraDeviceKind.Webcam,
-                IsUvcClassCompliant: true,
-                Modes: Array.Empty<CameraCaptureMode>(),
-                VendorHonestyNote: string.Empty,
-                IsMediaFoundationSymbolicLink: true),
-            new CameraDeviceInfo(
-                "deviceinfo-id",
-                "Fallback cam",
-                CameraDeviceKind.Webcam,
-                IsUvcClassCompliant: true,
-                Modes: Array.Empty<CameraCaptureMode>(),
-                VendorHonestyNote: string.Empty,
-                IsMediaFoundationSymbolicLink: false)
-        });
-        cache.SetActive("mf-live", true);
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(Listed("mf-idle"));
+        enumerator.Add(Listed("mf-live"));
+        await cache.Acquire("mf-live");
+
         using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher(), cache);
+        Assert.Empty(hub.FindById("mf-idle")!.Modes);
 
-        Assert.True(await WaitUntilAsync(() =>
-            hub.FindById("mf-idle") is { Modes.Count: > 0 } && probes >= 1));
+        release.Set();
+        Assert.True(await WaitUntilAsync(() => hub.FindById("mf-idle")!.Modes.Count == 1));
 
-        Assert.Equal(mode.IdentityKey, hub.FindById("mf-idle")!.Modes[0].IdentityKey);
+        hub.Refresh();
+        hub.Refresh();
+        Assert.Single(hub.FindById("mf-idle")!.Modes);
         Assert.Empty(hub.FindById("mf-live")!.Modes);
-        Assert.Empty(hub.FindById("deviceinfo-id")!.Modes);
-        Assert.Equal(1, probes);
-        Assert.True(cache.TryGetCached("mf-idle", out _));
-        Assert.False(cache.TryGetCached("deviceinfo-id", out _));
+        await Task.Delay(100);
+        Assert.Equal(1, Volatile.Read(ref probes));
     }
+
+    [Fact(Timeout = 15000)]
+    public async Task Hub_RetriesAFailedProbeOnTheNextRefresh()
+    {
+        var probes = 0;
+        var cache = new CameraModeProbeCache(_ => Interlocked.Increment(ref probes) == 1
+            ? new CameraModeProbeResult(Array.Empty<CameraCaptureMode>(), unchecked((int)0x80070020))
+            : Found);
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(Listed("mf-cam"));
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher(), cache);
+        Assert.True(await WaitUntilAsync(() => hub.FindById("mf-cam")!.ModeProbeHResult is not null));
+
+        hub.Refresh();
+
+        Assert.True(await WaitUntilAsync(() => hub.FindById("mf-cam")!.Modes.Count == 1));
+        Assert.Null(hub.FindById("mf-cam")!.ModeProbeHResult);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task Pump_OpensAfterBackgroundProbe_AndClaimsTheCameraWhileLive()
+    {
+        var cache = new CameraModeProbeCache(_ => Found);
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        var device = Listed("mf-cam");
+        enumerator.Add(device);
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher(), cache);
+        var graph = new PreviewLayerGraph();
+        var camera = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
+        CameraLayerBinder.BindListedDevice(camera, device);
+        await using var pump = new CameraLayerCapturePump(graph, hub, new FakeCameraCaptureSourceFactory());
+
+        await pump.StartAsync(new PrivacyGate(), new CopyAccounting());
+
+        Assert.True(await WaitUntilAsync(() => camera.HasLiveCapture));
+        Assert.True(cache.IsActive("mf-cam"));
+
+        await pump.StopAsync();
+        Assert.False(cache.IsActive("mf-cam"));
+    }
+
+    private static CameraDeviceInfo Listed(string id) => new(
+        id,
+        "Test camera",
+        CameraDeviceKind.Webcam,
+        IsUvcClassCompliant: true,
+        Modes: Array.Empty<CameraCaptureMode>(),
+        VendorHonestyNote: string.Empty);
 
     private static async Task<bool> WaitUntilAsync(Func<bool> predicate, int timeoutMs = 3000)
     {
@@ -121,20 +178,9 @@ public class CameraModeProbeCacheTests
                 return true;
             }
 
-            await Task.Delay(20);
+            await Task.Delay(15);
         }
 
         return predicate();
-    }
-
-    private sealed class RecordingEnumerator : ICameraDeviceEnumerator
-    {
-        private readonly IReadOnlyList<CameraDeviceInfo> _devices;
-
-        public RecordingEnumerator(IReadOnlyList<CameraDeviceInfo> devices) => _devices = devices;
-
-        public string BackendDescription => "probe-cache test enumerator";
-
-        public IReadOnlyList<CameraDeviceInfo> Enumerate() => _devices;
     }
 }

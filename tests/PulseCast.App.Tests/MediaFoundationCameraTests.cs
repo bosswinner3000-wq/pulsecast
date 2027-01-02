@@ -208,9 +208,9 @@ public class MediaFoundationCameraTests
     [InlineData(unchecked((int)0x80070002), "not found")]
     [InlineData(unchecked((int)0x80070490), "not found")]
     [InlineData(unchecked((int)0xC00D36E6), "not found")]
-    [InlineData(unchecked((int)0xC00D3704), "not found")]
-    [InlineData(unchecked((int)0xC00D3EA2), "not found")]
-    [InlineData(unchecked((int)0xC00D3EA3), "not found")]
+    [InlineData(unchecked((int)0xC00D3704), "disconnected")]
+    [InlineData(unchecked((int)0xC00D3EA2), "disconnected")]
+    [InlineData(unchecked((int)0xC00D3EA3), "disconnected")]
     public void CaptureError_MapsCommonHResultsToPlainNextSteps(int hresult, string expected)
     {
         Assert.Contains(expected, CameraCaptureError.UserMessage(hresult), StringComparison.OrdinalIgnoreCase);
@@ -243,16 +243,94 @@ public class MediaFoundationCameraTests
     }
 
     [Fact]
-    public void MediaFoundationRuntime_PairsStartupWithShutdown()
+    public void Bgra32Copy_ReusesAFrameBufferAfterTheSampleIsDisposed()
     {
-        var refCount = typeof(MediaFoundationRuntime).GetField(
-            "_refCount",
-            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        var before = (int)refCount.GetValue(null)!;
+        var source = new byte[16];
+        var pin = GCHandle.Alloc(source, GCHandleType.Pinned);
+        try
+        {
+            var pool = new CameraFrameBufferPool();
+            var first = MediaFoundationFrameConverter.CopyBgra32(pin.AddrOfPinnedObject(), 16, 8, 2, 2, pool);
+            var sample = new VideoFrameSample(2, 2, 0, 1, first);
+            sample.ReleaseOnDispose(pool.Return);
 
-        MediaFoundationRuntime.AddRef();
-        Assert.Equal(before + 1, (int)refCount.GetValue(null)!);
-        MediaFoundationRuntime.Release();
-        Assert.Equal(before, (int)refCount.GetValue(null)!);
+            var whileHeld = MediaFoundationFrameConverter.CopyBgra32(pin.AddrOfPinnedObject(), 16, 8, 2, 2, pool);
+            Assert.NotSame(first, whileHeld);
+
+            sample.Dispose();
+            var reused = MediaFoundationFrameConverter.CopyBgra32(pin.AddrOfPinnedObject(), 16, 8, 2, 2, pool);
+            Assert.Same(first, reused);
+            Assert.Equal(255, reused[3]);
+        }
+        finally
+        {
+            pin.Free();
+        }
+    }
+
+    [Fact]
+    public void MediaFoundationRefCount_PairsStartupWithShutdown()
+    {
+        var starts = 0;
+        var stops = 0;
+        var runtime = new MediaFoundationRefCount(() => { starts++; return 0; }, () => { stops++; return 0; });
+
+        runtime.AddRef();
+        runtime.AddRef();
+        runtime.Release();
+        Assert.Equal(1, starts);
+        Assert.Equal(0, stops);
+
+        runtime.Release();
+        runtime.Release();
+        Assert.Equal(1, stops);
+    }
+
+    [Fact]
+    public void MediaFoundationRefCount_DoesNotCountAFailedStartup()
+    {
+        var starts = 0;
+        var runtime = new MediaFoundationRefCount(
+            () => ++starts == 1 ? unchecked((int)0x80004005) : 0,
+            () => 0);
+
+        Assert.Throws<COMException>(runtime.AddRef);
+        runtime.AddRef();
+        Assert.Equal(2, starts);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ReaderTeardown_ReleasesImmediatelyAfterACompletedFlush()
+    {
+        var shutdowns = 0;
+        var releases = 0;
+
+        var released = await CameraReaderTeardown.RunAsync(
+            Task.CompletedTask, TimeSpan.FromSeconds(2), () => shutdowns++, () => releases++);
+
+        Assert.True(released.IsCompleted);
+        Assert.Equal(0, shutdowns);
+        Assert.Equal(1, releases);
+    }
+
+    [Fact(Timeout = 15000)]
+    public async Task ReaderTeardown_DefersReleaseWhenFlushTimesOut()
+    {
+        var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shutdowns = 0;
+        var releases = 0;
+
+        var released = await CameraReaderTeardown.RunAsync(
+            flushed.Task,
+            TimeSpan.FromMilliseconds(500),
+            () => shutdowns++,
+            () => Interlocked.Increment(ref releases));
+
+        Assert.Equal(1, shutdowns);
+        Assert.Equal(0, Volatile.Read(ref releases));
+
+        flushed.SetResult();
+        await released.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1, Volatile.Read(ref releases));
     }
 }

@@ -4,7 +4,13 @@ namespace PulseCast.App.Capture.Camera;
 
 internal static class MediaFoundationFrameConverter
 {
-    public static byte[] CopyBgra32(IntPtr source, int sourceLength, int stride, int width, int height)
+    public static byte[] CopyBgra32(
+        IntPtr source,
+        int sourceLength,
+        int stride,
+        int width,
+        int height,
+        CameraFrameBufferPool? pool = null)
     {
         if (source == IntPtr.Zero)
         {
@@ -29,7 +35,8 @@ internal static class MediaFoundationFrameConverter
             throw new ArgumentException("The camera buffer is shorter than its reported frame dimensions.", nameof(sourceLength));
         }
 
-        var output = new byte[checked(rowBytes * height)];
+        var length = checked(rowBytes * height);
+        var output = pool is null ? new byte[length] : pool.Rent(length);
         if (stride == rowBytes)
         {
             Marshal.Copy(source, output, 0, output.Length);
@@ -43,11 +50,47 @@ internal static class MediaFoundationFrameConverter
             }
         }
 
-        for (var x = 3; x < output.Length; x += 4)
+        for (var x = 3; x < length; x += 4)
         {
             output[x] = 255;
         }
 
         return output;
+    }
+}
+
+/// <summary>Reuses exact-size frame buffers for one camera source.</summary>
+internal sealed class CameraFrameBufferPool
+{
+    private const int MaxRetained = 4;
+    private readonly object _gate = new();
+    private readonly Stack<byte[]> _free = new();
+
+    public byte[] Rent(int length)
+    {
+        lock (_gate)
+        {
+            while (_free.Count > 0)
+            {
+                var buffer = _free.Pop();
+                if (buffer.Length == length)
+                {
+                    return buffer;
+                }
+            }
+        }
+
+        return new byte[length];
+    }
+
+    public void Return(byte[] buffer)
+    {
+        lock (_gate)
+        {
+            if (_free.Count < MaxRetained)
+            {
+                _free.Push(buffer);
+            }
+        }
     }
 }

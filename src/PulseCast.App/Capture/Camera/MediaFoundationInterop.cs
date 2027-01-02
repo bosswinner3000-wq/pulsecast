@@ -73,42 +73,58 @@ internal static class MediaFoundationInterop
 
 internal static class MediaFoundationRuntime
 {
-    private static readonly object Gate = new();
-    private static int _refCount;
+    private static readonly MediaFoundationRefCount Shared = new(
+        () => MediaFoundationInterop.MFStartup(0x00020070, 0),
+        () => MediaFoundationInterop.MFShutdown());
 
-    /// <summary>Starts Media Foundation on the first held reference.</summary>
-    public static void AddRef()
+    public static void AddRef() => Shared.AddRef();
+
+    public static void Release() => Shared.Release();
+}
+
+/// <summary>Pairs one MFStartup with one MFShutdown across overlapping users.</summary>
+internal sealed class MediaFoundationRefCount
+{
+    private readonly object _gate = new();
+    private readonly Func<int> _startup;
+    private readonly Func<int> _shutdown;
+    private int _count;
+
+    public MediaFoundationRefCount(Func<int> startup, Func<int> shutdown)
     {
-        lock (Gate)
+        _startup = startup;
+        _shutdown = shutdown;
+    }
+
+    public void AddRef()
+    {
+        lock (_gate)
         {
-            if (_refCount == 0)
+            if (_count == 0)
             {
-                MediaFoundationInterop.Check(MediaFoundationInterop.MFStartup(0x00020070, 0));
+                MediaFoundationInterop.Check(_startup());
             }
 
-            _refCount++;
+            _count++;
         }
     }
 
-    /// <summary>Pairs with <see cref="AddRef"/>; shuts Media Foundation down when the last reference is released.</summary>
-    public static void Release()
+    public void Release()
     {
-        lock (Gate)
+        lock (_gate)
         {
-            if (_refCount <= 0)
+            if (_count == 0)
             {
                 return;
             }
 
-            _refCount--;
-            if (_refCount == 0)
+            _count--;
+            if (_count == 0)
             {
-                try { MediaFoundationInterop.MFShutdown(); } catch { /* Shutdown is best-effort. */ }
+                try { _shutdown(); } catch { /* Shutdown is best-effort. */ }
             }
         }
     }
-
-    public static void EnsureStarted() => AddRef();
 }
 
 [ComImport]

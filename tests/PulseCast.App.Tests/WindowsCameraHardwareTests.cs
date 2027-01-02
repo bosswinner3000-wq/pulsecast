@@ -19,10 +19,9 @@ public class WindowsCameraHardwareTests
             return;
         }
 
-        var enumerator = new WindowsCameraDeviceEnumerator();
-        var devices = enumerator.Enumerate();
-        _output.WriteLine(enumerator.BackendDescription);
-        var device = devices.FirstOrDefault();
+        using var hub = CreateHub();
+        var device = await FirstProbedDeviceAsync(hub);
+        _output.WriteLine(hub.BackendDescription);
         Assert.True(device is not null, "No Windows camera was found.");
         Assert.NotEmpty(device.Modes);
         var mode = CameraCaptureMode.AutoPick(device.Modes);
@@ -51,12 +50,11 @@ public class WindowsCameraHardwareTests
             return;
         }
 
-        var enumerator = new WindowsCameraDeviceEnumerator();
-        var device = enumerator.Enumerate().FirstOrDefault();
+        using var hub = CreateHub();
+        var device = await FirstProbedDeviceAsync(hub);
         Assert.True(device is not null, "No Windows camera was found.");
         Assert.NotEmpty(device.Modes);
         var mode = CameraCaptureMode.AutoPick(device.Modes);
-        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
         var graph = new PreviewLayerGraph();
         var layer = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
         CameraLayerBinder.Bind(layer, device, mode);
@@ -84,12 +82,11 @@ public class WindowsCameraHardwareTests
             return;
         }
 
-        var enumerator = new WindowsCameraDeviceEnumerator();
-        var device = enumerator.Enumerate().FirstOrDefault();
+        using var hub = CreateHub();
+        var device = await FirstProbedDeviceAsync(hub);
         Assert.True(device is not null, "No Windows camera was found.");
         Assert.NotEmpty(device.Modes);
         var mode = CameraCaptureMode.AutoPick(device.Modes);
-        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
         var graph = new PreviewLayerGraph();
         var layer = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
         CameraLayerBinder.Bind(layer, device, mode);
@@ -135,6 +132,23 @@ public class WindowsCameraHardwareTests
         Assert.True(threadFault is null, threadFault?.ToString());
         Assert.True(receivedFrame, "The STA-started pump did not publish a real frame.");
         _output.WriteLine("STA start and stop completed with a live Media Foundation frame.");
+    }
+
+    private static CameraDeviceHub CreateHub() => new(
+        new WindowsCameraDeviceEnumerator(),
+        new SimulatedCameraHotPlugWatcher(),
+        new CameraModeProbeCache());
+
+    private static async Task<CameraDeviceInfo?> FirstProbedDeviceAsync(CameraDeviceHub hub)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < deadline
+               && hub.Devices.FirstOrDefault() is { Modes.Count: 0, ModeProbeHResult: null })
+        {
+            await Task.Delay(25);
+        }
+
+        return hub.Devices.FirstOrDefault();
     }
 
     private async Task<VideoFrameSample> CaptureOneFrameAsync(CameraDeviceInfo device, CameraCaptureMode mode)

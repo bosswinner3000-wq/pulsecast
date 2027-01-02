@@ -19,7 +19,7 @@ Windows Media Foundation BGRA source-reader capture is on `feat/live-camera-capt
 
 This head hardens camera close/reopen, keeps intentional stops from looking like disconnects, releases each `MFEnumDeviceSources` activate pointer, and applies the still-valid PR #22 review fixes (exact mode identity, probe HRESULT honesty, empty-mode refresh, teardown tracking, first-frame inspector refresh).
 
-PulseCast Dev review follow-up (unfrozen round): mode probing is lazy/cached and runs off the UI thread, active cameras are never re-probed, DeviceInformation fallback IDs are not treated as MF symbolic links, privacy-off releases the camera, unplug HRESULTs are mapped, `MFStartup`/`MFShutdown` are paired, BGRA copy avoids per-row scratch buffers, and Flush timeout waits for in-flight callbacks.
+PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a background worker and cached per device, cameras in use are never probed, device IDs are always MF symbolic links (a failed listing keeps the last MF list), privacy off releases the camera, unplug HRESULTs are mapped, `MFStartup`/`MFShutdown` are paired, camera frame buffers are reused, and a timed-out Flush defers reader release.
 
 ### Exact next step
 - Colin-approved Dell live camera test (`PULSECAST_LIVE_CAMERA_TEST=1` and a real UI camera check), then the batched hardware pass.

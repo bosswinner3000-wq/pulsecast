@@ -2,8 +2,7 @@ namespace PulseCast.App.Capture.Camera;
 
 /// <summary>
 /// Live device list with hot-plug refresh. Source/layout UI binds from here by plain name.
-/// Mode probing for Media Foundation devices runs lazily on a worker and never reopens an
-/// active capture camera.
+/// When a mode cache is supplied, modes are probed on a background worker after listing.
 /// </summary>
 public sealed class CameraDeviceHub : IDisposable
 {
@@ -12,7 +11,8 @@ public sealed class CameraDeviceHub : IDisposable
     private readonly CameraModeProbeCache? _modeCache;
     private readonly object _gate = new();
     private IReadOnlyList<CameraDeviceInfo> _devices = Array.Empty<CameraDeviceInfo>();
-    private int _enrichmentGeneration;
+    private bool _probing;
+    private bool _probeAgain;
     private bool _disposed;
 
     public CameraDeviceHub(ICameraDeviceEnumerator enumerator, ICameraHotPlugWatcher watcher)
@@ -48,6 +48,8 @@ public sealed class CameraDeviceHub : IDisposable
 
     public event Action? Changed;
 
+    internal bool ProbesModesInBackground => _modeCache is not null;
+
     public void Refresh()
     {
         if (_disposed)
@@ -56,7 +58,7 @@ public sealed class CameraDeviceHub : IDisposable
         }
 
         var snapshot = _enumerator.Enumerate() ?? Array.Empty<CameraDeviceInfo>();
-        int enrichmentGeneration;
+        _modeCache?.PruneForRefresh(snapshot.Select(device => device.Id));
         lock (_gate)
         {
             if (_disposed)
@@ -64,21 +66,11 @@ public sealed class CameraDeviceHub : IDisposable
                 return;
             }
 
-            _devices = snapshot;
-            enrichmentGeneration = ++_enrichmentGeneration;
+            _devices = _modeCache is null ? snapshot : ApplyCachedModes(snapshot);
         }
 
-        _modeCache?.RetainOnly(snapshot.Select(device => device.Id));
         Changed?.Invoke();
-        ScheduleModeEnrichment(snapshot, enrichmentGeneration);
-    }
-
-    /// <summary>
-    /// Marks a Media Foundation symbolic link as actively capturing so mode probes skip it.
-    /// </summary>
-    public void SetCaptureDeviceActive(string deviceId, bool active)
-    {
-        _modeCache?.SetActive(deviceId, active);
+        ScheduleProbe();
     }
 
     public IEnumerable<CameraDeviceInfo> OfKind(CameraDeviceKind kind) =>
@@ -86,6 +78,11 @@ public sealed class CameraDeviceHub : IDisposable
 
     public CameraDeviceInfo? FindById(string id) =>
         Devices.FirstOrDefault(d => string.Equals(d.Id, id, StringComparison.Ordinal));
+
+    internal Task AcquireForCapture(string deviceId) =>
+        _modeCache?.Acquire(deviceId) ?? Task.CompletedTask;
+
+    internal void ReleaseFromCapture(string deviceId) => _modeCache?.Release(deviceId);
 
     public void Dispose()
     {
@@ -97,7 +94,6 @@ public sealed class CameraDeviceHub : IDisposable
             }
 
             _disposed = true;
-            _enrichmentGeneration++;
         }
 
         try { _watcher.DevicesChanged -= OnDevicesChanged; } catch { /* ignore */ }
@@ -122,112 +118,125 @@ public sealed class CameraDeviceHub : IDisposable
         }
     }
 
-    private void ScheduleModeEnrichment(IReadOnlyList<CameraDeviceInfo> snapshot, int enrichmentGeneration)
+    private IReadOnlyList<CameraDeviceInfo> ApplyCachedModes(IReadOnlyList<CameraDeviceInfo> snapshot) =>
+        snapshot.Select(device =>
+        {
+            if (device.Modes.Count > 0)
+            {
+                return device;
+            }
+
+            if (_modeCache!.TryGetCached(device.Id, out var cached))
+            {
+                return device with { Modes = cached.Modes, ModeProbeHResult = cached.FailureHResult };
+            }
+
+            // Keep the previous failure visible while the retry probe runs.
+            var previous = _devices.FirstOrDefault(d => string.Equals(d.Id, device.Id, StringComparison.Ordinal));
+            return previous?.ModeProbeHResult is int hresult
+                ? device with { ModeProbeHResult = hresult }
+                : device;
+        }).ToArray();
+
+    private void ScheduleProbe()
     {
-        if (_modeCache is null || snapshot.Count == 0)
+        if (_modeCache is null)
         {
             return;
         }
 
-        var pending = snapshot
-            .Where(device =>
-                device.IsMediaFoundationSymbolicLink
-                && device.Modes.Count == 0
-                && device.ModeProbeHResult is null
-                && !_modeCache.IsActive(device.Id))
-            .Select(device => device.Id)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        if (pending.Length == 0)
-        {
-            return;
-        }
-
-        _ = Task.Run(() => EnrichModes(pending, enrichmentGeneration));
-    }
-
-    private void EnrichModes(IReadOnlyList<string> deviceIds, int enrichmentGeneration)
-    {
-        var cache = _modeCache;
-        if (cache is null)
-        {
-            return;
-        }
-
-        var changed = false;
-        foreach (var deviceId in deviceIds)
+        lock (_gate)
         {
             if (_disposed)
             {
                 return;
             }
 
-            lock (_gate)
+            if (_probing)
             {
-                if (_disposed || enrichmentGeneration != _enrichmentGeneration)
-                {
-                    return;
-                }
+                _probeAgain = true;
+                return;
             }
 
-            if (cache.IsActive(deviceId))
-            {
-                continue;
-            }
+            _probing = true;
+        }
 
-            var probe = cache.GetOrProbe(deviceId);
+        _ = Task.Run(ProbeLoop);
+    }
+
+    private void ProbeLoop()
+    {
+        while (true)
+        {
+            IReadOnlyList<CameraDeviceInfo> snapshot;
             lock (_gate)
             {
-                if (_disposed || enrichmentGeneration != _enrichmentGeneration)
+                _probeAgain = false;
+                snapshot = _devices;
+            }
+
+            foreach (var device in snapshot)
+            {
+                if (Volatile.Read(ref _disposed))
                 {
-                    return;
+                    break;
                 }
 
-                var index = -1;
-                for (var i = 0; i < _devices.Count; i++)
+                if (device.Modes.Count > 0 || _modeCache!.IsActive(device.Id))
                 {
-                    if (string.Equals(_devices[i].Id, deviceId, StringComparison.Ordinal))
+                    continue;
+                }
+
+                try
+                {
+                    if (_modeCache.TryGetOrProbe(device.Id, out var probe))
                     {
-                        index = i;
-                        break;
+                        PublishProbe(device.Id, probe);
                     }
                 }
-
-                if (index < 0)
+                catch
                 {
-                    continue;
+                    // One failing device must not stop probing the others.
                 }
+            }
 
-                var current = _devices[index];
-                if (!current.IsMediaFoundationSymbolicLink
-                    || (current.Modes.Count > 0 && current.ModeProbeHResult is null))
+            lock (_gate)
+            {
+                if (!_probeAgain || _disposed)
                 {
-                    continue;
+                    _probing = false;
+                    return;
                 }
-
-                var updated = current with
-                {
-                    Modes = probe.Modes,
-                    ModeProbeHResult = probe.FailureHResult
-                };
-                if (ReferenceEquals(current, updated)
-                    || (current.Modes.Count == updated.Modes.Count
-                        && current.ModeProbeHResult == updated.ModeProbeHResult
-                        && current.Modes.SequenceEqual(updated.Modes)))
-                {
-                    continue;
-                }
-
-                var next = _devices.ToArray();
-                next[index] = updated;
-                _devices = next;
-                changed = true;
             }
         }
+    }
 
-        if (changed && !_disposed)
+    private void PublishProbe(string deviceId, CameraModeProbeResult probe)
+    {
+        lock (_gate)
         {
-            Changed?.Invoke();
+            if (_disposed)
+            {
+                return;
+            }
+
+            var next = _devices.ToArray();
+            var index = Array.FindIndex(next, d => string.Equals(d.Id, deviceId, StringComparison.Ordinal));
+            if (index < 0)
+            {
+                return;
+            }
+
+            var current = next[index];
+            if (current.ModeProbeHResult == probe.FailureHResult && current.Modes.SequenceEqual(probe.Modes))
+            {
+                return;
+            }
+
+            next[index] = current with { Modes = probe.Modes, ModeProbeHResult = probe.FailureHResult };
+            _devices = next;
         }
+
+        Changed?.Invoke();
     }
 }

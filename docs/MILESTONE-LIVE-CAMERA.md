@@ -20,7 +20,7 @@ Open real webcam / capture-card frames through an asynchronous Media Foundation 
 - Probe failures surface mapped Windows privacy / in-use messages; an empty mode list on refresh does not close a live source
 - Lazy/cached mode probing on a worker; active cameras are never reopened just to list modes
 - Privacy off releases the live camera so its indicator light turns off
-- DeviceInformation fallback IDs stay non-MF; only MF symbolic links are opened or probed
+- Device IDs are always MF symbolic links; a failed listing keeps the last MF list
 
 ## Honesty / deferrals
 - Live Dell webcam / capture-card test — **NOT RUN** (needs Colin's confirmation)

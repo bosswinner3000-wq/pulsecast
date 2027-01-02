@@ -11,11 +11,10 @@ public static class CameraDeviceServices
                 "sim",
                 StringComparison.OrdinalIgnoreCase))
         {
-            var modeCache = new CameraModeProbeCache();
             return new CameraDeviceHub(
-                new WindowsCameraDeviceEnumerator(modeCache),
+                new WindowsCameraDeviceEnumerator(),
                 new WindowsCameraHotPlugWatcher(),
-                modeCache);
+                new CameraModeProbeCache());
         }
 
         // Non-Windows hosts, and Windows CI with PULSECAST_CAMERA_BACKEND=sim.

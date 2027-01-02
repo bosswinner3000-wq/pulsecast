@@ -8,7 +8,9 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
     private readonly SemaphoreSlim _stopGate = new(1, 1);
     private readonly CaptureMonotonicClock _clock = new();
     private readonly SourceReaderCallback _callback;
-    private TaskCompletionSource _flushed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly CameraFrameBufferPool _buffers = new();
+    private readonly Action<byte[]> _returnBuffer;
+    private readonly TaskCompletionSource _flushed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IMFMediaSource? _mediaSource;
     private IMFSourceReader? _reader;
     private BoundedSampleQueue<VideoFrameSample>? _sink;
@@ -22,7 +24,6 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
     private int _stopping;
     private int _started;
     private int _failureHResult;
-    private int _callbacksInFlight;
     private bool _disposed;
 
     public WindowsMediaFoundationCameraSource(CameraDeviceInfo device, CameraCaptureMode mode)
@@ -34,6 +35,7 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
         _height = mode.Height;
         _stride = checked(mode.Width * 4);
         _callback = new SourceReaderCallback(this);
+        _returnBuffer = _buffers.Return;
 
         try
         {
@@ -93,7 +95,6 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
         _privacy = privacy;
         _copies = copies;
         Interlocked.Increment(ref _generation);
-        Interlocked.Exchange(ref _stopping, 0);
         var reader = _reader ?? throw new InvalidOperationException("The camera reader is unavailable.");
         var hr = reader.ReadSample(
             MediaFoundationInterop.FirstVideoStream,
@@ -118,44 +119,53 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
         try
         {
             Interlocked.Exchange(ref _closed, 1);
-            if (Interlocked.Exchange(ref _stopping, 1) != 0 && _reader is null)
+            IMFSourceReader? reader;
+            lock (_callbackGate)
+            {
+                // Read requests happen under this lock, so none can start after this point.
+                Interlocked.Exchange(ref _stopping, 1);
+                reader = _reader;
+            }
+
+            if (reader is null)
             {
                 return;
             }
 
-            var reader = _reader;
-            if (reader is not null)
+            Task? flushed = null;
+            try
             {
-                var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                Volatile.Write(ref _flushed, flushed);
-                try
+                if (reader.Flush(MediaFoundationInterop.FirstVideoStream) >= 0)
                 {
-                    if (reader.Flush(MediaFoundationInterop.FirstVideoStream) >= 0)
-                    {
-                        await Task.WhenAny(flushed.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
-                    }
+                    flushed = _flushed.Task;
                 }
-                catch
-                {
-                    // A disconnected device can reject Flush; Shutdown is still required.
-                }
-
-                // Do not release the reader while an OnReadSample callback still holds it.
-                var drainDeadline = DateTime.UtcNow.AddSeconds(2);
-                while (Volatile.Read(ref _callbacksInFlight) > 0 && DateTime.UtcNow < drainDeadline)
-                {
-                    await Task.Delay(5).ConfigureAwait(false);
-                }
+            }
+            catch
+            {
+                // A disconnected device can reject Flush; Shutdown is still required.
             }
 
             lock (_callbackGate)
             {
-                ShutdownResources();
+                _sink = null;
+                _privacy = null;
+                _copies = null;
             }
 
-            _sink = null;
-            _privacy = null;
-            _copies = null;
+            _ = await CameraReaderTeardown.RunAsync(
+                flushed,
+                TimeSpan.FromSeconds(2),
+                shutdownDevice: () =>
+                {
+                    try { _mediaSource?.Shutdown(); } catch { /* Device teardown is best-effort. */ }
+                },
+                release: () =>
+                {
+                    lock (_callbackGate)
+                    {
+                        ShutdownResources();
+                    }
+                }).ConfigureAwait(false);
         }
         finally
         {
@@ -172,7 +182,6 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
 
         _disposed = true;
         await StopAsync().ConfigureAwait(false);
-        _stopGate.Dispose();
     }
 
     private void ConfigureOutput(CameraCaptureMode mode)
@@ -273,76 +282,71 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
 
     private void OnReadSample(int status, uint streamFlags, long timestamp, IntPtr samplePointer)
     {
-        Interlocked.Increment(ref _callbacksInFlight);
-        try
+        var failed = false;
+        int? failureHResult = null;
+        lock (_callbackGate)
         {
-            var failed = false;
-            int? failureHResult = null;
-            lock (_callbackGate)
+            if (Volatile.Read(ref _stopping) != 0 || _reader is null)
             {
-                if (Volatile.Read(ref _stopping) != 0)
-                {
-                    return;
-                }
+                return;
+            }
 
-                if (status < 0)
+            if (status < 0)
+            {
+                failed = true;
+                failureHResult = status;
+            }
+            else
+            {
+                try
+                {
+                    if ((streamFlags & MediaFoundationInterop.CurrentMediaTypeChanged) != 0)
+                    {
+                        RefreshOutputFormat();
+                    }
+
+                    if (samplePointer != IntPtr.Zero && _privacy?.TryAdmit() == true)
+                    {
+                        PublishSample(samplePointer);
+                    }
+
+                    if ((streamFlags & MediaFoundationInterop.EndOfStream) != 0)
+                    {
+                        failed = true;
+                    }
+                }
+                catch (COMException ex)
                 {
                     failed = true;
-                    failureHResult = status;
+                    failureHResult = ex.HResult;
                 }
-                else
+                catch (Exception) when (samplePointer != IntPtr.Zero)
+                {
+                    _copies?.AddDroppedVideo();
+                }
+
+                if (!failed)
                 {
                     try
                     {
-                        if ((streamFlags & MediaFoundationInterop.CurrentMediaTypeChanged) != 0)
-                        {
-                            RefreshOutputFormat();
-                        }
-
-                        if (samplePointer != IntPtr.Zero && _privacy?.TryAdmit() == true)
-                        {
-                            PublishSample(samplePointer);
-                        }
-
-                        if ((streamFlags & MediaFoundationInterop.EndOfStream) != 0)
-                        {
-                            failed = true;
-                        }
+                        RequestNextSample();
                     }
                     catch (COMException ex)
                     {
                         failed = true;
                         failureHResult = ex.HResult;
                     }
-                    catch (Exception) when (samplePointer != IntPtr.Zero)
+                    catch
                     {
-                        _copies?.AddDroppedVideo();
+                        failed = true;
                     }
                 }
             }
-
-            if (failed)
-            {
-                FailUnexpectedly(failureHResult);
-                return;
-            }
-
-            try
-            {
-                RequestNextSample();
-            }
-            catch (COMException ex)
-            {
-                FailUnexpectedly(ex.HResult);
-            }
-            catch
-            {
-                FailUnexpectedly();
-            }
         }
-        finally
+
+        if (failed)
         {
-            Interlocked.Decrement(ref _callbacksInFlight);
+            FailUnexpectedly(failureHResult);
         }
     }
 
@@ -363,7 +367,8 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
                     checked((int)currentLength),
                     Volatile.Read(ref _stride),
                     Width,
-                    Height);
+                    Height,
+                    _buffers);
             }
             finally
             {
@@ -374,11 +379,13 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
             var copies = _copies;
             if (sink is null || copies is null || Volatile.Read(ref _stopping) != 0)
             {
+                _buffers.Return(frame);
                 return;
             }
 
             copies.AddCpuFormatConversion(frame.Length);
             var video = new VideoFrameSample(Width, Height, _clock.Timestamp100Ns(), Generation, frame);
+            video.ReleaseOnDispose(_returnBuffer);
             var droppedBefore = sink.DroppedCount;
             sink.TryEnqueue(video);
             if (sink.DroppedCount > droppedBefore)
@@ -429,7 +436,7 @@ internal sealed class WindowsMediaFoundationCameraSource : IVideoCaptureSource
         _ = Task.Run(StopAsync);
     }
 
-    private void OnFlush() => Volatile.Read(ref _flushed).TrySetResult();
+    private void OnFlush() => _flushed.TrySetResult();
 
     private void ShutdownResources()
     {

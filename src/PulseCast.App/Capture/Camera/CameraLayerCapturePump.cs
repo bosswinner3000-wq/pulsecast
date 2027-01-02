@@ -53,6 +53,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         _running = true;
         _retryFailed = true;
         _privacy.PrivacyOffRequested += OnPrivacyOffRequested;
+        _privacy.CaptureEnabled += OnGraphChanged;
         _layers.Changed += OnGraphChanged;
         _hub.Changed += OnHubChanged;
         await SyncAsync().ConfigureAwait(false);
@@ -73,6 +74,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
                 _running = false;
                 _privacy.PrivacyOffRequested -= OnPrivacyOffRequested;
+                _privacy.CaptureEnabled -= OnGraphChanged;
                 _layers.Changed -= OnGraphChanged;
                 _hub.Changed -= OnHubChanged;
                 closing = _open.Values.ToList();
@@ -146,8 +148,18 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
             return;
         }
 
-        // Privacy off must release the camera so its indicator light turns off.
-        _ = SyncAsync();
+        // Release cameras now, even if a sync is busy opening another device,
+        // so their indicator lights turn off.
+        lock (_gate)
+        {
+            foreach (var open in _open.Values)
+            {
+                open.Layer.ClearSource();
+                _ = CloseOpenAsync(open);
+            }
+
+            _open.Clear();
+        }
     }
 
     private async Task SyncAsync()
@@ -181,15 +193,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
         var wanted = new Dictionary<string, (PreviewLayer Layer, CameraDeviceInfo Device, CameraCaptureMode Mode)>(
             StringComparer.Ordinal);
-        // Privacy off keeps the layer bound but releases every live camera source.
-        if (_privacy.IsPrivacyOff)
-        {
-            foreach (var open in openSnapshot.Values)
-            {
-                open.Layer.ClearSource();
-            }
-        }
-
+        // Privacy off keeps layers bound but wants no live camera sources.
         foreach (var layer in _layers.SnapshotVisible())
         {
             if (_privacy.IsPrivacyOff
@@ -303,7 +307,12 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
             await OpenAsync(need.Layer, need.Device, need.Mode, need.BindingGeneration).ConfigureAwait(false);
             lock (_gate)
             {
-                if (_running && !_open.ContainsKey(need.Layer.Id))
+                if (_privacy.IsPrivacyOff)
+                {
+                    // Released for privacy, not failed; resume may reopen it.
+                    _failed.Remove(need.Layer.Id);
+                }
+                else if (_running && !_open.ContainsKey(need.Layer.Id))
                 {
                     _failed[need.Layer.Id] = new FailedBinding(
                         need.Device.Id,
@@ -322,6 +331,13 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
     {
         IVideoCaptureSource? source;
         layer.SetCaptureIssue(null);
+        await _hub.AcquireForCapture(device.Id).ConfigureAwait(false);
+        if (_privacy.IsPrivacyOff)
+        {
+            _hub.ReleaseFromCapture(device.Id);
+            return;
+        }
+
         try
         {
             source = await Task.Run(() => _factory.TryOpen(device, mode)).ConfigureAwait(false);
@@ -344,6 +360,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
 
         if (source is null)
         {
+            _hub.ReleaseFromCapture(device.Id);
             layer.ClearSource();
             return;
         }
@@ -392,7 +409,6 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
                 }
 
                 _open[layer.Id] = open;
-                _hub.SetCaptureDeviceActive(open.DeviceId, true);
                 keep = true;
             }
             else if (open.TeardownTask is not null)
@@ -571,7 +587,7 @@ public sealed class CameraLayerCapturePump : IAsyncDisposable
         try { await open.Source.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
         open.Queue.Dispose();
         try { open.Cts.Dispose(); } catch { /* ignore */ }
-        _hub.SetCaptureDeviceActive(open.DeviceId, false);
+        _hub.ReleaseFromCapture(open.DeviceId);
         if (!open.PreserveCaptureIssue)
         {
             open.Layer.ClearSource();
