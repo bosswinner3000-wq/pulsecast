@@ -222,7 +222,7 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
         {
             if (_filling || value is null || ReferenceEquals(value, _mode) || value.Item.Mode is null) return;
             _mode = value;
-            Controller.ApplyCamera(_camera?.Item.Id, value.Item.Mode);
+            Controller.ApplyCameraMode(_camera?.Item.Id, value.Item.Mode);
             Refresh();
         }
     }
@@ -434,7 +434,7 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
     internal PreviewLayer? HitLayer(float x, float y)
     {
         if (!_editVertical) return _graph.HitTest(x, y);
-        return _graph.Layers.Reverse().FirstOrDefault(l =>
+        return _graph.Layers.Reverse().OrderBy(l => _service.Vertical.IsBackdrop(l) ? 1 : 0).FirstOrDefault(l =>
         {
             if (!l.Visible) return false;
             var b = BoxOf(l);
@@ -508,7 +508,12 @@ public sealed partial class SourcesViewModel : ObservableObject, IDisposable
             else WithSelected(l => _graph.SetCrop(l.Id, c[0], c[1], c[2], c[3]));
         });
 
-    private PreviewLayer? VerticalCamera() => _graph.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.CameraStub);
+    private PreviewLayer? VerticalCamera()
+    {
+        if (_graph.Selected is { Kind: PreviewLayerKind.CameraStub } selected) return selected;
+        var cameras = _graph.Layers.Where(l => l.Kind == PreviewLayerKind.CameraStub).ToList();
+        return cameras.FirstOrDefault(l => l.Visible) ?? cameras.FirstOrDefault();
+    }
 
     private float[] ReadCrop()
     {

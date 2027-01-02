@@ -312,13 +312,15 @@ internal sealed class SavedLayouts : IDisposable
     private void OnDeviceChosen(CameraDeviceInfo? chosen)
     {
         var layers = _service.Layers.Layers;
+        // Read before locking: a camera refresh holds the layout lock and then takes _gate.
+        var slotDevice = _service.Layouts.PreferredWebcamId;
         lock (_bindGate)
         lock (_gate)
         {
             foreach (var layer in layers)
             {
                 var replaced = chosen is null || CameraLayerBinder.KindForLayer(layer.Kind) == chosen.Kind
-                    || (layer.Kind == PreviewLayerKind.CameraStub && chosen.Id == _service.Layouts.PreferredWebcamId);
+                    || (layer.Kind == PreviewLayerKind.CameraStub && chosen.Id == slotDevice);
                 if (replaced) _pendingModes.Remove(layer.Id);
                 if (replaced || layer.IsBoundToDevice)
                 {

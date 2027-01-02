@@ -14,6 +14,9 @@ public sealed partial class VerticalCanvas
     /// <summary>Follows the layout viewers see, so a staged layout has no effect.</summary>
     internal bool IsCameraOnly => _layouts?.Current == NamedLayoutKind.Camera;
 
+    /// <summary>True for layers drawn beneath the others, so a full-frame camera hides no overlay.</summary>
+    internal bool IsBackdrop(PreviewLayer layer) => layer.Kind == PreviewLayerKind.CameraStub && IsCameraOnly;
+
     private VerticalLayerPlacement CameraOnlyPlacement(string layerId)
     {
         lock (_gate)
