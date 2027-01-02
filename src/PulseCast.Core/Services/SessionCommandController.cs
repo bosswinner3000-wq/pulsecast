@@ -59,6 +59,7 @@ internal sealed class SessionCommandController
             alsoSendToPlain: () => view.AlsoSendTo)
         {
             BeginCommand = BeginRemoteCommand,
+            PhoneMicrophoneInUse = () => service.PhoneCamera.IsRunning,
             NextLayout = () => NextLayoutHandler,
             ChooseLayout = kind => LayoutHandler?.Invoke(kind) == true,
             UpNext = () => UpNextName?.Invoke()

@@ -138,6 +138,7 @@ public static class RemoteControlPage
                   <div class="row" role="group" aria-labelledby="audioHeading">
                     <button type="button" id="muteMic" aria-pressed="false">Mute mic</button>
                     <button type="button" id="muteDesktop" aria-pressed="false">Mute desktop</button>
+                    <button type="button" id="mutePhone" aria-pressed="false" hidden>Mute phone mic</button>
                   </div>
                 </section>
 
@@ -168,6 +169,10 @@ public static class RemoteControlPage
                   let privacyBusy = false;
                   let privacyGeneration = 0;
                   let privacyError = '';
+                  let phoneMuted = false;
+                  let ended = false;
+                  let pollTimer = 0;
+                  let waitingFor = 0;
 
                   function setError(text) {
                     const box = document.getElementById('errorBox');
@@ -185,7 +190,7 @@ public static class RemoteControlPage
                     document.getElementById('statusBox').setAttribute('aria-busy', next ? 'true' : 'false');
                     // Privacy off stays available while another command is running.
                     document.querySelectorAll('button').forEach(function (btn) {
-                      if (btn.id !== 'privacyOff') btn.disabled = next;
+                      if (btn.id !== 'privacyOff') btn.disabled = next || ended;
                     });
                   }
 
@@ -195,7 +200,22 @@ public static class RemoteControlPage
                     box.textContent = text || '';
                   }
 
+                  // A refused code will not start working again, so stop asking.
+                  function endSession() {
+                    ended = true;
+                    waitingFor = 0;
+                    clearInterval(pollTimer);
+                    document.getElementById('statusBox').setAttribute('aria-busy', 'false');
+                    document.getElementById('streamStatus').textContent = 'Disconnected';
+                    setNotice('');
+                    commandError = '';
+                    pollError = 'Pairing expired or the code is wrong. Start PulseCast Remote on the PC again.';
+                    syncErrorBox();
+                    document.querySelectorAll('button').forEach(function (btn) { btn.disabled = true; });
+                  }
+
                   async function api(path, options) {
+                    if (ended) throw new Error(pollError);
                     const controller = new AbortController();
                     const timeoutId = setTimeout(function () { controller.abort(); }, requestTimeoutMs);
                     try {
@@ -203,7 +223,10 @@ public static class RemoteControlPage
                       const opts = Object.assign({}, options || {}, { signal: controller.signal });
                       const res = await fetch(url, opts);
                       const bodyText = await res.text();
-                      if (res.status === 403) throw new Error('Pairing expired or the code is wrong. Start PulseCast Remote on the PC again.');
+                      if (res.status === 403) {
+                        endSession();
+                        throw new Error(pollError);
+                      }
                       if (res.status === 429) throw new Error('Too many pairing attempts. Wait and try again.');
                       if (res.status === 503) {
                         if (bodyText && bodyText.indexOf('still working') >= 0) {
@@ -234,6 +257,7 @@ public static class RemoteControlPage
                   }
 
                   function paint(status) {
+                    if (ended) return;
                     document.getElementById('statusBox').setAttribute('aria-busy', busy ? 'true' : 'false');
                     document.getElementById('streamStatus').textContent = status.streamStatus || (status.streaming ? 'Streaming' : 'Not streaming');
                     const warn = document.getElementById('loadWarning');
@@ -254,6 +278,13 @@ public static class RemoteControlPage
                     deskBtn.setAttribute('aria-pressed', desktopMuted ? 'true' : 'false');
                     document.getElementById('muteStatus').textContent =
                       'Mutes: mic ' + (micMuted ? 'on' : 'off') + ', desktop ' + (desktopMuted ? 'on' : 'off');
+                    const phoneBtn = document.getElementById('mutePhone');
+                    phoneBtn.hidden = typeof status.phoneMicMuted !== 'boolean';
+                    if (!phoneBtn.hidden) {
+                      phoneMuted = status.phoneMicMuted;
+                      phoneBtn.setAttribute('aria-pressed', phoneMuted ? 'true' : 'false');
+                      document.getElementById('muteStatus').textContent += ', phone mic ' + (phoneMuted ? 'on' : 'off');
+                    }
                     document.getElementById('sessionStatus').textContent =
                       (status.privacyOff ? 'Everything is hidden' : 'Nothing is hidden')
                       + '; replay ' + (status.replayEnabled ? 'on' : 'off')
@@ -268,22 +299,35 @@ public static class RemoteControlPage
                     });
                   }
 
+                  function showLateResult(status) {
+                    if (!waitingFor || !status.lateResults) return;
+                    const result = status.lateResults.find(function (r) { return r.id === waitingFor; });
+                    if (!result) return;
+                    waitingFor = 0;
+                    noticePollsLeft = result.error ? 0 : 3;
+                    noticeStatus = status.streamStatus;
+                    setNotice(result.error ? '' : 'Done.');
+                    commandError = result.error || privacyError;
+                  }
+
                   async function refresh() {
-                    if (busy || privacyBusy) return;
+                    if (ended || busy || privacyBusy) return;
                     const generationAtStart = commandGeneration;
                     const privacyAtStart = privacyGeneration;
                     try {
                       const status = await api('/api/remote/status');
                       if (busy || privacyBusy || generationAtStart !== commandGeneration || privacyAtStart !== privacyGeneration) return;
+                      if (ended) return;
                       pollError = '';
                       if (noticePollsLeft > 0 && (--noticePollsLeft === 0 || status.streamStatus !== noticeStatus)) {
                         noticePollsLeft = 0;
                         setNotice('');
                       }
+                      showLateResult(status);
                       syncErrorBox();
                       paint(status);
                     } catch (e) {
-                      if (busy || privacyBusy || generationAtStart !== commandGeneration || privacyAtStart !== privacyGeneration) return;
+                      if (ended || busy || privacyBusy || generationAtStart !== commandGeneration || privacyAtStart !== privacyGeneration) return;
                       document.getElementById('statusBox').setAttribute('aria-busy', 'false');
                       document.getElementById('streamStatus').textContent = 'Disconnected — stay on the same Wi-Fi and keep PulseCast Remote started on the PC.';
                       pollError = e && e.message ? e.message : 'Could not reach PulseCast.';
@@ -293,7 +337,7 @@ public static class RemoteControlPage
 
                   // Runs beside any pending command so that command keeps its result and busy state.
                   async function runPrivacy(body) {
-                    if (privacyBusy) return;
+                    if (ended || privacyBusy) return;
                     privacyBusy = true;
                     privacyGeneration++;
                     const generationAtStart = commandGeneration;
@@ -315,7 +359,7 @@ public static class RemoteControlPage
 
                   async function run(body) {
                     if (body.action === 'set-privacy-off') return runPrivacy(body);
-                    if (busy) return;
+                    if (ended || busy) return;
                     const generation = ++commandGeneration;
                     const privacyAtStart = privacyGeneration;
                     privacyError = '';
@@ -327,6 +371,7 @@ public static class RemoteControlPage
                       if (generation !== commandGeneration) return;
                       commandError = status.commandError || privacyError;
                       if (status.commandPending) {
+                        waitingFor = status.commandId || 0;
                         noticePollsLeft = 5;
                         noticeStatus = status.streamStatus;
                         setNotice('PulseCast is still working on that. The status will update shortly.');
@@ -364,6 +409,9 @@ public static class RemoteControlPage
                   document.getElementById('muteDesktop').addEventListener('click', function () {
                     run({ action: 'set-desktop-muted', muted: !desktopMuted });
                   });
+                  document.getElementById('mutePhone').addEventListener('click', function () {
+                    run({ action: 'set-phone-mic-muted', muted: !phoneMuted });
+                  });
                   document.querySelectorAll('#layouts .layout').forEach(function (btn) {
                     btn.addEventListener('click', function () {
                       run({ action: 'apply-layout', layout: btn.getAttribute('data-layout') });
@@ -371,7 +419,7 @@ public static class RemoteControlPage
                   });
 
                   refresh();
-                  setInterval(refresh, 2000);
+                  pollTimer = setInterval(refresh, 2000);
                 })();
               </script>
             </body>
