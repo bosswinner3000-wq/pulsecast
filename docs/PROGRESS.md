@@ -44,7 +44,7 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 - Recordings never replace an earlier file. The default name gets the date and time (`recording-20270102-030405.mp4`). A custom name is used while free and gets the date and time after that. Each reconnect writes a new file. The saved setting is unchanged, and the main window shows the file in use.
 - "Save a copy" works when the recording path has an apostrophe.
 - RTMP stream keys keep a `?query` suffix. Diagnostics mask both parts.
-- Settings remember that an SRT server used a passphrase, without the passphrase. After a restart, Go live waits until the address with its passphrase is entered again.
+- Settings remember that an SRT server used a passphrase, without the passphrase. After a restart, Go live waits until the address with its passphrase is entered again or the user clicks "Send without encryption".
 - Automated tests only. Real UI, Dell, and live servers: **NOT RUN**.
 
 ## Frame processing (PR #30)

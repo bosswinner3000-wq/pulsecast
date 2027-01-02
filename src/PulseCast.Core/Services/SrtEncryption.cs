@@ -7,7 +7,7 @@ namespace PulseCast.App.Services;
 public static class SrtEncryption
 {
     public const string RequiredMessage =
-        "This server used encryption before. Paste the full server address again, including its ?passphrase= part.";
+        "This server used encryption before. Paste the full server address again, including its ?passphrase= part, or choose Send without encryption.";
 
     public static bool HasPassphrase(string? serverUrl)
     {
@@ -42,6 +42,13 @@ public static class SrtEncryption
 
     internal static string? Validate(string? serverUrl, bool required) =>
         required && !HasPassphrase(serverUrl) ? RequiredMessage : null;
+
+    /// <summary>True when a usable address is held back only by the missing passphrase.</summary>
+    internal static bool Blocks(string? destination, string? serverUrl, bool required) =>
+        required
+        && OutputDestination.ResolveProtocol(destination) == OutputProtocol.Srt
+        && Validate(serverUrl, required) is not null
+        && Validation.StreamConfigValidator.ValidateUrl(serverUrl, OutputProtocol.Srt) is null;
 
     private static bool IsSrt(string? serverUrl) =>
         serverUrl?.Trim().StartsWith("srt:", StringComparison.OrdinalIgnoreCase) == true;

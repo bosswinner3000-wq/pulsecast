@@ -188,6 +188,7 @@
                                         <TextBlock Text="Server address" Style="{StaticResource FieldLabel}" />
                                         <TextBlock x:Name="ServerUrlHintText" Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasServerUrlHint, Converter={StaticResource Show}}" />
                                         <TextBox x:Name="ServerUrlBox" Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Server address" />
+                                        <Button x:Name="SendWithoutEncryptionButton" Content="Send without encryption" Command="{Binding SendWithoutEncryption}" HorizontalAlignment="Left" Margin="0,0,0,8" Visibility="{Binding NeedsSrtPassphrase, Converter={StaticResource Show}}" />
                                     </StackPanel>
                                     <TextBlock Text="{Binding ProtocolNote}" Style="{StaticResource MutedText}" Margin="0,0,0,8" Visibility="{Binding HasProtocolNote, Converter={StaticResource Show}}" />
                                     <StackPanel x:Name="KeyFields" Visibility="{Binding IsStreaming, Converter={StaticResource Show}}">
@@ -270,6 +271,7 @@
 <TextBlock Text="Second server address" Style="{StaticResource FieldLabel}" />
 <TextBlock Text="{Binding ServerUrlHint}" Style="{StaticResource MutedText}" Margin="0,0,0,4" Visibility="{Binding HasAlsoServerUrlHint, Converter={StaticResource Show}}" />
 <TextBox Text="{Binding AlsoServerUrl, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" AutomationProperties.Name="Second server address" />
+<Button x:Name="SendAlsoWithoutEncryptionButton" Content="Send without encryption" Command="{Binding SendAlsoWithoutEncryption}" HorizontalAlignment="Left" Margin="0,0,0,8" AutomationProperties.Name="Send without encryption to the second destination" Visibility="{Binding AlsoNeedsSrtPassphrase, Converter={StaticResource Show}}" />
 <TextBlock Text="{Binding AlsoKeyLabel}" Style="{StaticResource FieldLabel}" />
 <PasswordBox x:Name="AlsoKeyBox" Margin="0,0,0,4" AutomationProperties.Name="{Binding AlsoKeyLabel}" PasswordChanged="OnKeyChanged" />
 <CheckBox Content="Remember my second key" IsChecked="{Binding RememberAlsoKey}" HorizontalAlignment="Left" />

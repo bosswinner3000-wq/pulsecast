@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows;
+using PulseCast.App.Models;
 using PulseCast.App.Services;
 using Xunit;
 
@@ -50,5 +52,54 @@ public class RecordingLocationTests
         var again = rig.Open();
         again.StreamKey = Rig.Key;
         Assert.Contains(SrtEncryption.RequiredMessage, again.Status);
+    });
+
+    [Fact]
+    public void SendWithoutEncryption_ShowsOnlyWhileBlocked_AndIsRemembered() => Sta.Run(() =>
+    {
+        const string server = "srt://127.0.0.1:9000";
+        const string encrypted = server + "?passphrase=dummy-passphrase";
+        using var rig = new Rig();
+        ConfigurationService.Save(new StreamPreferences
+        {
+            FirstRunCompleted = true,
+            Destination = OutputDestination.CustomSrt,
+            ServerUrl = encrypted,
+            AlsoSendTo = OutputDestination.CustomSrt,
+            AlsoServerUrl = encrypted
+        });
+
+        var vm = rig.Open();
+        var w = new MainWindow(vm);
+        vm.StreamKey = Rig.Key;
+        vm.AlsoStreamKey = Rig.Key;
+        Rig.Pump();
+        Assert.Equal(Visibility.Visible, w.SendWithoutEncryptionButton.Visibility);
+        Assert.Equal(Visibility.Visible, w.SendAlsoWithoutEncryptionButton.Visibility);
+
+        vm.ServerUrl = encrypted;
+        Rig.Pump();
+        Assert.Equal(Visibility.Collapsed, w.SendWithoutEncryptionButton.Visibility);
+        vm.ServerUrl = server;
+        Rig.Pump();
+        Assert.Equal(Visibility.Visible, w.SendWithoutEncryptionButton.Visibility);
+
+        w.SendWithoutEncryptionButton.Command.Execute(null);
+        Rig.Pump();
+        Assert.Equal(Visibility.Collapsed, w.SendWithoutEncryptionButton.Visibility);
+        Assert.Equal(Visibility.Visible, w.SendAlsoWithoutEncryptionButton.Visibility);
+        Assert.Contains("Second destination: " + SrtEncryption.RequiredMessage, vm.Status);
+        Assert.False(ConfigurationService.Load().SrtEncryptionRequired);
+        Assert.True(ConfigurationService.Load().AlsoSrtEncryptionRequired);
+
+        w.SendAlsoWithoutEncryptionButton.Command.Execute(null);
+        Rig.Pump();
+        Assert.Equal(Visibility.Collapsed, w.SendAlsoWithoutEncryptionButton.Visibility);
+        Assert.DoesNotContain(SrtEncryption.RequiredMessage, vm.Status);
+        w.Close();
+
+        var again = rig.Open();
+        Assert.False(again.NeedsSrtPassphrase);
+        Assert.False(again.AlsoNeedsSrtPassphrase);
     });
 }
