@@ -21,6 +21,28 @@ public static class PhoneWebAppPage
         + "<h1>PulseCast</h1><p>To use your phone as a camera, click Use my phone in PulseCast on your PC and scan the QR code.</p>"
         + "</body></html>");
 
+    internal const string AudioWorkletPath = "/phone-audio.js";
+
+    /// <summary>Hands microphone samples to the page in blocks of about 20 ms.</summary>
+    internal const string AudioWorklet = """
+        registerProcessor('pulsecast-mic', class extends AudioWorkletProcessor {
+          constructor() { super(); this.block = new Float32Array(1024); this.filled = 0; }
+          process(inputs) {
+            const input = inputs[0] && inputs[0][0];
+            if (!input) return true;
+            for (let i = 0; i < input.length; i++) {
+              this.block[this.filled++] = input[i];
+              if (this.filled === this.block.length) {
+                this.port.postMessage(this.block);
+                this.block = new Float32Array(1024);
+                this.filled = 0;
+              }
+            }
+            return true;
+          }
+        });
+        """;
+
     public static string RenderHtml(PhoneWebAppPageModel model) => PulseCast.App.Branding.BrandAssets.BrandPage(RenderPage(model));
 
     private static string RenderPage(PhoneWebAppPageModel model)
@@ -76,7 +98,7 @@ public static class PhoneWebAppPage
             <body>
               <main>
                 <h1>PulseCast</h1>
-                <p class="muted">Use your phone as a camera. Only video goes to your PC, so use your PC's microphone for sound.</p>
+                <p class="muted">Use your phone as a camera and microphone. Video and sound go only to your PC.</p>
                 <form id="pair" class="controls" hidden>
                   <label for="code">Code shown on your PC</label>
                   <input id="code" value="{{code}}" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
@@ -87,11 +109,13 @@ public static class PhoneWebAppPage
                   <div class="controls">
                     <button type="button" id="start" class="primary">Start camera</button>
                     <button type="button" id="flip" disabled>Flip camera</button>
+                    <button type="button" id="mic" disabled>Mute mic</button>
                     <label class="muted" for="quality">Quality</label>
                     <select id="quality">{{qualityOptions}}</select>
                   </div>
                 </section>
                 <p id="status" class="muted" role="status" aria-live="polite">Connecting…</p>
+                <p id="micStatus" class="muted" role="status" aria-live="polite"></p>
               </main>
               <script>
                 (function () {
@@ -102,7 +126,10 @@ public static class PhoneWebAppPage
                   const frameGap = 1000 / {{PhoneCameraFeed.MaxFramesPerSecond}};
                   let session = null, stream = null, facing = 'environment', hidden = false;
                   let opening = false, wanted = false, lock = null, timer = null, busy = false;
-                  let epoch = null, startedAt = null;
+                  let epoch = null, startedAt = null, lastContact = 0, cutOff = false, watchdog = null;
+                  const lostLimit = 15000;
+                  const micBtn = $('mic'), micStatus = $('micStatus');
+                  let audioCtx = null, mic = null, micRun = 0, micMuted = false, micOpening = false;
 
                   try { session = sessionStorage.getItem('pcSession'); } catch (e) {}
                   function keep(value) {
@@ -116,12 +143,12 @@ public static class PhoneWebAppPage
                     if (status.className !== cls) status.className = cls;
                   }
 
-                  async function post(path, body) {
+                  async function post(path, body, extra) {
                     const abort = new AbortController();
                     const limit = setTimeout(() => abort.abort(), 5000);
                     try {
-                      const headers = session ? { 'X-PulseCast-Session': session } : {};
-                    if (path === 'frame') headers['X-PulseCast-Epoch'] = String(startedAt);
+                      const headers = Object.assign(session ? { 'X-PulseCast-Session': session } : {}, extra);
+                      if (path === 'frame') headers['X-PulseCast-Epoch'] = String(startedAt);
                       const res = await fetch('/api/phone/' + path, { method: 'POST', headers, body: body || '', signal: abort.signal, cache: 'no-store' });
                       return res.ok ? { data: await res.json() } : { code: res.status, text: await res.text() };
                     } finally { clearTimeout(limit); }
@@ -157,13 +184,127 @@ public static class PhoneWebAppPage
                     }
                   }
 
+                  const micros = ms => String(Math.max(0, Math.round(ms * 1000)));
+
+                  // Created during the tap, because iPhone browsers keep audio off otherwise.
+                  function unlockAudio() {
+                    const Ctx = window.AudioContext || window.webkitAudioContext;
+                    if (!Ctx) return;
+                    try {
+                      if (!audioCtx) audioCtx = new Ctx();
+                      if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+                    } catch (e) { audioCtx = null; }
+                  }
+
+                  function showMic(text) {
+                    micBtn.disabled = !stream || micOpening;
+                    micBtn.textContent = mic ? 'Mute mic' : 'Turn on mic';
+                    if (text !== undefined) micStatus.textContent = text;
+                  }
+
+                  function stopMic(text) {
+                    micRun++;
+                    micOpening = false;
+                    if (mic) {
+                      mic.stream.getTracks().forEach(t => t.stop());
+                      mic.pending = [];
+                      try { mic.node.port.onmessage = null; mic.source.disconnect(); mic.node.disconnect(); } catch (e) {}
+                      mic = null;
+                    }
+                    showMic(text === undefined ? '' : text);
+                  }
+
+                  // Asked for separately from the camera, so refusing the mic leaves video running.
+                  async function startMic() {
+                    if (mic || micOpening || !stream) return;
+                    if (micMuted) { showMic('Your mic is muted.'); return; }
+                    const run = ++micRun, started = startedAt;
+                    let next = null;
+                    micOpening = true;
+                    showMic('Allow microphone access if your phone asks.');
+                    try {
+                      unlockAudio();
+                      if (!audioCtx || !audioCtx.audioWorklet) throw new Error('unsupported');
+                      if (!audioCtx.pulsecastReady) {
+                        await audioCtx.audioWorklet.addModule('{{AudioWorkletPath}}');
+                        audioCtx.pulsecastReady = true;
+                        if (run !== micRun) return;
+                      }
+                      next = await navigator.mediaDevices.getUserMedia({ video: false, audio: { channelCount: 1, echoCancellation: false } });
+                      if (run !== micRun) { next.getTracks().forEach(t => t.stop()); return; }
+                      audioCtx.resume().catch(() => {});
+                      const m = { stream: next, epoch: started, rate: Math.round(audioCtx.sampleRate), pending: [], count: 0, base: null, total: 0, first: 0, sending: false };
+                      m.source = audioCtx.createMediaStreamSource(next);
+                      m.node = new AudioWorkletNode(audioCtx, 'pulsecast-mic', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
+                      m.node.port.onmessage = e => { if (mic === m) hear(m, e.data); };
+                      m.source.connect(m.node);
+                      m.node.connect(audioCtx.destination);
+                      next.getAudioTracks()[0].addEventListener('ended', () => {
+                        if (mic === m) stopMic('The mic stopped. Video is still on. Tap Turn on mic to try again.');
+                      });
+                      mic = m;
+                      micOpening = false;
+                      showMic('Your mic is on.');
+                    } catch (e) {
+                      if (next) next.getTracks().forEach(t => t.stop());
+                      if (run !== micRun) return;
+                      micOpening = false;
+                      micMuted = true;
+                      showMic(e && e.name === 'NotAllowedError'
+                        ? 'Mic access was blocked. Video is still on. To add sound, allow the microphone in your browser settings and tap Turn on mic.'
+                        : 'The mic could not start. Video is still on.');
+                    }
+                  }
+
+                  function hear(m, block) {
+                    // Count samples for an even timeline, anchored to the clock that stamps video.
+                    const seen = performance.now() - (m.total + block.length) * 1000 / m.rate;
+                    if (m.base === null || seen < m.base || seen - m.base > 200) {
+                      if (m.base !== null && seen - m.base > 200) { m.pending = []; m.count = 0; }
+                      m.base = seen;
+                    } else m.base += Math.min(seen - m.base, block.length * 1000 / m.rate * 0.002);
+                    if (!m.count) m.first = m.total;
+                    m.total += block.length;
+                    const pcm = new Int16Array(block.length);
+                    for (let i = 0; i < block.length; i++) pcm[i] = Math.max(-1, Math.min(1, block[i])) * 32767;
+                    m.pending.push(pcm);
+                    m.count += pcm.length;
+                    while (m.count > m.rate / 4) { const old = m.pending.shift(); m.count -= old.length; m.first += old.length; }
+                    sendAudio(m);
+                  }
+
+                  async function sendAudio(m) {
+                    if (m.sending || !m.count || mic !== m) return;
+                    const body = new Int16Array(m.count);
+                    let at = 0;
+                    for (const part of m.pending) { body.set(part, at); at += part.length; }
+                    const time = m.base + m.first * 1000 / m.rate;
+                    m.pending = []; m.count = 0; m.sending = true;
+                    try {
+                      const r = await post('audio', body.buffer, { 'X-PulseCast-Epoch': String(m.epoch), 'X-PulseCast-Time': micros(time), 'X-PulseCast-Rate': String(m.rate) });
+                      if (mic === m && (r.code === 401 || (r.data && (r.data.hidden || r.data.epoch !== m.epoch)))) {
+                        stopMic();
+                        // The watchdog keeps running until the video loop stops the camera.
+                        schedule(0);
+                      }
+                    } catch (e) {
+                      // The video loop reports the lost connection.
+                    } finally {
+                      m.sending = false;
+                      if (mic === m) sendAudio(m);
+                    }
+                  }
+
                   function stopCamera() {
+                    stopMic();
+                    clearTimeout(watchdog);
                     if (stream) stream.getTracks().forEach(t => t.stop());
                     stream = null;
                     video.srcObject = null;
                     canvas.width = 0;
                     startBtn.textContent = 'Start camera';
                     flipBtn.disabled = true;
+                    showMic();
                     if (lock) { lock.release().catch(() => {}); lock = null; }
                   }
 
@@ -178,6 +319,7 @@ public static class PhoneWebAppPage
                     }
                     opening = true;
                     wanted = true;
+                    lastContact = Date.now(); cutOff = false;
                     startedAt = epoch;
                     stopCamera();
                     say('Loading camera… Allow camera access if your phone asks.');
@@ -210,6 +352,9 @@ public static class PhoneWebAppPage
                       if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { if (stream) lock = l; else l.release(); }).catch(() => {});
                       say('Sending video to your PC…');
                       schedule(0);
+                      lastContact = Date.now();
+                      watch();
+                      startMic();
                     } catch (e) {
                       wanted = false;
                       say(e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow the camera for this page in your browser settings, then tap Start camera.'
@@ -237,6 +382,22 @@ public static class PhoneWebAppPage
 
                   function schedule(ms) { clearTimeout(timer); timer = setTimeout(tick, ms); }
 
+                  // A stopped PC looks like lost Wi-Fi, so give short drops time and then turn capture off.
+                  function watch() {
+                    clearTimeout(watchdog);
+                    if (!stream) return;
+                    const left = lostLimit - (Date.now() - lastContact);
+                    if (left > 0) { watchdog = setTimeout(watch, left); return; }
+                    wanted = false;
+                    cutOff = true;
+                    stopCamera();
+                    lost('');
+                  }
+
+                  function lost(text) {
+                    say(cutOff ? 'Lost contact with your PC, so your camera and mic are off. Check that Use my phone is on in PulseCast, then tap Start camera.' : text, 'reconnecting');
+                  }
+
                   async function tick() {
                     if (!session) return;
                     if (busy) { schedule(frameGap); return; }
@@ -245,11 +406,14 @@ public static class PhoneWebAppPage
                     let next = 1000;
                     try {
                       const current = stream;
+                      const taken = performance.now();
                       const blob = current ? await grab() : null;
                       const sending = blob && stream === current;
-                      const r = await post(sending ? 'frame' : 'status', sending ? blob : '');
-                      if (r.code === 401) { showPairing('Pairing ended. Enter the code shown on your PC.', 'error'); return; }
-                      if (!r.data) { say(r.code === 429 ? r.text : 'Reconnecting', 'reconnecting'); return; }
+                      const r = await post(sending ? 'frame' : 'status', sending ? blob : '', sending ? { 'X-PulseCast-Time': micros(taken) } : undefined);
+                      if (r.code === 401) { cutOff = false; showPairing('Pairing ended. Enter the code shown on your PC.', 'error'); return; }
+                      if (!r.data) { lost(r.code === 429 ? r.text : 'Reconnecting'); return; }
+                      if (cutOff) { cutOff = false; say('Connected again. Tap Start camera to send video.'); }
+                      lastContact = Date.now();
                       epoch = r.data.epoch;
                       if (!r.data.hidden && wanted && startedAt !== null && startedAt !== epoch) {
                         wanted = false;
@@ -274,7 +438,7 @@ public static class PhoneWebAppPage
                       }
                       if (stream) next = Math.max(0, frameGap - (Date.now() - began));
                     } catch (e) {
-                      say('Reconnecting', 'reconnecting');
+                      lost('Reconnecting');
                     } finally {
                       busy = false;
                       if (session) schedule(next);
@@ -283,7 +447,11 @@ public static class PhoneWebAppPage
 
                   $('pair').addEventListener('submit', e => { e.preventDefault(); pair($('code').value.trim()); });
                   startBtn.addEventListener('click', () => {
-                    if (stream) { wanted = false; stopCamera(); say('Camera stopped.'); tellStopped(); } else startCamera();
+                    if (stream) { wanted = false; stopCamera(); say('Camera stopped.'); tellStopped(); } else { if (!micMuted) unlockAudio(); startCamera(); }
+                  });
+                  micBtn.addEventListener('click', () => {
+                    if (mic) { micMuted = true; stopMic('Your mic is muted.'); }
+                    else { micMuted = false; unlockAudio(); startMic(); }
                   });
                   flipBtn.addEventListener('click', () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); });
                   quality.addEventListener('change', () => { if (stream) startCamera(); });

@@ -721,6 +721,7 @@ public sealed partial class StreamService : IAsyncDisposable
         config.CaptureAudioPipePath = bridge.AudioPipePath;
         _captureBridge = bridge;
 
+        captureSession.PhoneAudio = PhoneCamera.Feed;
         if (fromPreview)
         {
             // Screen and cameras keep running; only sound starts now.
