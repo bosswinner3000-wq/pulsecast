@@ -46,6 +46,22 @@ jobs:
           name: PulseCast-win-x64
           path: artifacts/PulseCast
 
+  studio:
+    # WPF interface. A separate job keeps it out of the build job's time budget.
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PULSECAST_CAMERA_BACKEND: sim
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build Studio
+        run: dotnet build src/PulseCast.Studio/PulseCast.Studio.csproj -c Release -warnaserror
+      - name: Test Studio
+        run: dotnet test tests/PulseCast.Studio.Tests/PulseCast.Studio.Tests.csproj -c Release --blame-hang --blame-hang-timeout 30s --logger "console;verbosity=normal"
+
   engine-perf:
     # Report-only: there are no timing thresholds, and a failed run does not fail the workflow.
     runs-on: windows-latest

@@ -17,7 +17,8 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Engine separation, slice 1: `PulseCast.Core` (PR #27)** | **Merged** (`912f11a07bdbef0775c2ba2c1e544e24769fd7a1`) |
 | **Engine separation, slice 2: preferences and saved keys (PR #29)** | **Merged** (`ea7da3a1b9241d26c0ac5982f8bceb6cf11f618e`) |
 | **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574de58880cc2c2d5d129f3480738734f837`) |
-| **Engine separation, slice 4: remote and hotkey commands** | **In review on `cursor/core-remote-hotkeys-8a28`** |
+| **Engine separation, slice 4: remote and hotkey commands (PR #35)** | **Merged** (`c607c8bf7e426d9d2ba2db1eb37ed6a396aac786`) |
+| **Engine separation, slice 5: cameras and layouts** | **In review on `cursor/core-cameras-layouts-8a28`** |
 | **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
 
 ## Frame processing (PR #30)
@@ -26,7 +27,17 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 ## Engine separation
 
-Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free `src/PulseCast.Core` library. `HotkeyKey` replaces WinForms `Keys` with the same names and values, and `UiThreadDispatcher` implements `IUiThreadDispatcher`. Slice 2 moves preferences loading, saved-key restore and persistence, saving at start, and first-run completion from `MainForm` into `PreferencesSession`. The saved-key rules and their tests are unchanged. Slice 3 moves readiness, start/stop, status, lane status, health warnings, click-only step-down, and privacy off into `StreamSessionController`. Slice 4 moves hotkey and remote commands, replay saving, and studio Take into `SessionCommandController`, and the remote listener lifecycle into `RemoteHost`. UI-thread dispatch, timeouts, and lockouts are unchanged. Cameras and layouts move next. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free `src/PulseCast.Core` library. `HotkeyKey` replaces WinForms `Keys` with the same names and values, and `UiThreadDispatcher` implements `IUiThreadDispatcher`. Slice 2 moves preferences loading, saved-key restore and persistence, saving at start, and first-run completion from `MainForm` into `PreferencesSession`. The saved-key rules and their tests are unchanged. Slice 3 moves readiness, start/stop, status, lane status, health warnings, click-only step-down, and privacy off into `StreamSessionController`. Slice 4 moves hotkey and remote commands, replay saving, and studio Take into `SessionCommandController`, and the remote listener lifecycle into `RemoteHost`. UI-thread dispatch, timeouts, and lockouts are unchanged. Slice 5 moves camera and mode choices, Use my phone, phone rebinding, layout choice, and studio staging into `CameraLayoutController`. This completes the planned slices. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+
+## WPF interface
+
+Slice 1 (theme and shell) adds `src/PulseCast.Studio`, a .NET 10 WPF app with plain MVVM and no UI kit. It carries over the dark teal and light palettes from `AppTheme.cs` and follows the approved mockup: sources on the left, preview in the center, destination and Go live on the right, sound below, and one status line. Both side panels collapse. Replay, studio mode, and keyboard shortcuts sit under Settings > Advanced. The buttons read "Hide everything" and "Show this now".
+
+Theme switching, panel collapse, and the Settings panel work. Every engine control is disabled until later slices connect it. The installer still ships the WinForms app. `tests/PulseCast.Studio.Tests` covers palette parity, AA contrast, layout at 880×640, focus rings, and screen-reader names, and runs in the `studio` CI job. Local run: **PASS** (12 of 12). CI results are recorded on the PR. Dell theme, DPI, and screen-reader checks: **NOT RUN**.
+
+Approved default: after "Hide everything", the stream ends cleanly. This default was chosen on Jan 1, 2027 when Colin skipped the question, and he can change it. The go live slice will connect it here. The setup guide will open automatically on first launch once that slice is built.
+
+Next WPF slice: preview.
 
 ## Engine performance test in CI
 
@@ -66,6 +77,10 @@ Windows Media Foundation BGRA source-reader capture is merged from [PR #22](http
 This head hardens camera close/reopen, keeps intentional stops from looking like disconnects, releases each `MFEnumDeviceSources` activate pointer, and applies the still-valid PR #22 review fixes (exact mode identity, probe HRESULT honesty, empty-mode refresh, teardown tracking, first-frame inspector refresh).
 
 PulseCast Dev review follow-up (unfrozen round): camera modes are probed on a background worker and cached per device, cameras in use are never probed, device IDs are always MF symbolic links (a failed listing keeps the last MF list), privacy off releases the camera, unplug HRESULTs are mapped, `MFStartup`/`MFShutdown` are paired, camera frame buffers are reused, and a timed-out Flush defers reader release.
+
+### Cheaper camera compositing
+
+`CameraLayerCapturePump` hands pooled camera frames to `PreviewLayer` without copying. `LayerOverlayCompositor` reads that frame in place, scales it with precomputed offsets in `LayerScaleCache`, and reuses the result until the frame, size, or crop changes. Output pixels match the previous scaler. Landscape and vertical keep separate caches, and clearing a layer (including privacy off) drops both. The default camera mode is unchanged. In one synthetic `tools/engine-perf` run each on a cloud VM, compared with `d61f707`, the camera overlay case went from 7.45 to 6.10 ms median per frame and from 7.03 to 0.00 MiB allocated per frame. Automated test results are recorded on [PR #42](https://github.com/bosswinner3000-wq/pulsecast/pull/42). Dell hardware check and speed measurement: **NOT RUN**.
 
 ### Next hardware step
 - Colin-approved camera check in the app UI, then the batched hardware pass.
@@ -126,3 +141,7 @@ $env:PULSECAST_CAMERA_BACKEND = "sim"
 dotnet test .\tests\PulseCast.App.Tests\PulseCast.App.Tests.csproj -c Release
 dotnet test .\tests\PulseCast.AvSkew.Tests\PulseCast.AvSkew.Tests.csproj -c Release
 ```
+
+## One-clock audio mixer (PR #38)
+
+`AudioMixPipeline` mixes mic and desktop audio on one clock, producing one 10 ms chunk for every 10 ms elapsed. Each source has its own buffer with a 20 ms cushion, and idle sources contribute silence. Audio captured before FFmpeg connects to the audio pipe is discarded. Automated tests: **PASS** in Windows CI on `835fbdb`; results for the final head are recorded on the PR. Dell hardware check and A/V sync measurement: **NOT RUN**.

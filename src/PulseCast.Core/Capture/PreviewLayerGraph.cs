@@ -55,7 +55,7 @@ public sealed class PreviewLayerGraph
     public PreviewLayer AddFromCatalog(PreviewLayerKind kind)
     {
         var layer = PreviewLayer.CreateDefault(kind);
-        if (kind == PreviewLayerKind.Image && !layer.TryGetSource(out _, out _, out _))
+        if (kind == PreviewLayerKind.Image && !layer.HasLiveCapture)
         {
             // Built-in sample until the user picks a file — honest solid tile.
             layer.SetSolidSource(16, 16, 32, 140, 210);

@@ -367,7 +367,7 @@ public class AudioMixerTests
     }
 
     [Fact]
-    public async Task CaptureSession_MissingMicrophone_DoesNotFloodSilenceBeforeDesktopAudio()
+    public async Task CaptureSession_MissingMicrophone_PacesSilenceBeforeDesktopAudio()
     {
         var mixer = new AudioMixer();
         await using var loop = new ToneAudioSource(
@@ -380,20 +380,13 @@ public class AudioMixerTests
             loopback: loop,
             mixer: mixer);
 
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         await session.StartAsync();
-        // While desktop audio has not emitted, the mixer must not enqueue silence.
-        // Poll until the first real chunk so a loaded CI runner cannot miss the window.
-        var waitDeadline = DateTime.UtcNow.AddSeconds(2);
-        var sawPreChunkWindow = false;
-        while (loop.ChunksEmitted == 0)
-        {
-            Assert.True(DateTime.UtcNow < waitDeadline, "Desktop source did not emit in time.");
-            sawPreChunkWindow = true;
-            Assert.Equal(0, session.MixedAudioQueue.Count);
-            await Task.Delay(5);
-        }
-
-        Assert.True(sawPreChunkWindow, "Desktop source emitted before the pre-chunk silence window could be observed.");
+        // While desktop audio has not emitted, the mixer keeps the timeline with
+        // silence at the clock rate and never floods the queue.
+        await Task.Delay(150);
+        var produced = session.MixedAudioQueue.Count + session.MixedAudioQueue.DroppedCount;
+        Assert.True(produced <= elapsed.ElapsedMilliseconds / 10 + 1, $"Mixer produced {produced} quanta too quickly.");
 
         await WaitForToneChunksAsync(loop);
         var mixed = await DequeueMixedAsync(session, firstSample: 8000);

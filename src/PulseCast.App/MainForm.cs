@@ -17,7 +17,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
 {
     private readonly Dictionary<(float Size, bool Bold), Font> _fontCache = new();
     private readonly StreamService _streamService;
-    private bool _phoneLayersExplicitlyUnbound;
+    private readonly CameraLayoutController _cameraLayout;
 
     internal StreamService SessionService => _streamService;
     private readonly TableLayoutPanel _root = new();
@@ -124,6 +124,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     {
         _streamService = streamService ?? throw new ArgumentNullException(nameof(streamService));
         _session = new StreamSessionController(_streamService, _preferences, this);
+        _cameraLayout = new CameraLayoutController(_streamService);
         _commands = new SessionCommandController(_streamService, _session, this);
         _remote = new RemoteHost(_commands.Surface, () => new UiThreadDispatcher(this));
         Text = "PulseCast";
@@ -754,15 +755,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         _previewSurface.SetShowVertical(on);
         _layerInspector?.SetEditVertical(on);
         _verticalHonestyLabel.Visible = on;
-        if (on)
-        {
-            _verticalHonestyLabel.Text =
-                VerticalCanvas.DualDestinationHonesty + " " + VerticalCanvas.RecordingHonesty;
-        }
-        else
-        {
-            _verticalHonestyLabel.Text = string.Empty;
-        }
+        _verticalHonestyLabel.Text = CameraLayoutController.VerticalNote(on);
     }
 
     private void OnLayoutSelectionChanged(object? sender, EventArgs e)
@@ -772,14 +765,12 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             return;
         }
 
-        if (_studioModeToggle is not null && _studioModeToggle.Checked)
+        if (_cameraLayout.ChooseLayout(entry, _studioModeToggle is not null && _studioModeToggle.Checked))
         {
-            _streamService.Studio.StagePreview("layout:" + entry.DisplayName);
             RefreshStudioLookLabels();
             return;
         }
 
-        _streamService.Layouts.Apply(entry.Kind);
         RefreshLayoutHonestyLabel();
     }
 
@@ -806,7 +797,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             return;
         }
 
-        _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
+        _layoutHonestyLabel.Text = _cameraLayout.LayoutNote;
     }
 
     private Control BuildWorkspace()
@@ -1639,20 +1630,10 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             _studioProgramLabel.Visible = _studioModeToggle.Checked;
         }
 
-        if (_studioModeToggle.Checked)
-        {
-            _streamService.Studio.Enable();
-            _streamService.Studio.Transition = StudioMode.ParseTransition(_studioTransitionBox.SelectedItem?.ToString());
-            if (_layoutBox?.SelectedItem is NamedLayoutCatalog.Entry entry)
-            {
-                _streamService.Studio.StagePreview("layout:" + entry.DisplayName);
-            }
-        }
-        else
-        {
-            _streamService.Studio.Disable();
-        }
-
+        _cameraLayout.ApplyStudioMode(
+            _studioModeToggle.Checked,
+            _studioTransitionBox.SelectedItem?.ToString(),
+            _layoutBox?.SelectedItem as NamedLayoutCatalog.Entry);
         RefreshStudioLookLabels();
     }
 
@@ -1663,8 +1644,8 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             return;
         }
 
-        _studioPreviewLabel.Text = "Studio Preview: " + (_streamService.Studio.PreviewLook ?? "—");
-        _studioProgramLabel.Text = "Studio Program: " + (_streamService.Studio.ProgramLook ?? "—");
+        _studioPreviewLabel.Text = _cameraLayout.StudioPreviewText;
+        _studioProgramLabel.Text = _cameraLayout.StudioProgramText;
     }
 
     private void OnCameraHubChanged()
@@ -1692,7 +1673,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     private void RefreshCameraAndPhoneUi()
     {
         PopulateCameraDevices();
-        RefreshPhoneLayerBindings();
+        _cameraLayout.RefreshPhoneBindings();
         RefreshPhonePairingHonesty();
     }
 
@@ -1701,29 +1682,14 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         _suppressCameraUi = true;
         try
         {
-            var previousItem = _cameraBox.SelectedItem as CameraDeviceItem;
-            var previousWasNone = previousItem is not null && string.IsNullOrEmpty(previousItem.Id);
-            var previousId = previousItem?.Id;
+            var choices = _cameraLayout.ListDevices(_cameraBox.SelectedItem as CameraDeviceItem);
             _cameraBox.Items.Clear();
-            _cameraBox.Items.Add(new CameraDeviceItem(null, "(none — plug in a UVC device)"));
-            var deviceIds = new List<string>();
-            foreach (var device in _streamService.Cameras.Devices)
+            foreach (var item in choices.Items)
             {
-                var suffix = device.Kind switch
-                {
-                    CameraDeviceKind.Phone => " · phone",
-                    CameraDeviceKind.CaptureCard => " · capture card",
-                    CameraDeviceKind.VirtualCamera => " · virtual",
-                    _ => string.Empty
-                };
-                _cameraBox.Items.Add(new CameraDeviceItem(device.Id, device.PlainName + suffix));
-                deviceIds.Add(device.Id);
+                _cameraBox.Items.Add(item);
             }
 
-            _cameraBox.SelectedIndex = CameraPickerSelection.DeviceIndexAfterRefresh(
-                previousWasNone,
-                previousId,
-                deviceIds);
+            _cameraBox.SelectedIndex = choices.SelectedIndex;
             PopulateCameraModes();
             RefreshCameraHonesty();
         }
@@ -1736,21 +1702,13 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     private void PopulateCameraModes()
     {
         _cameraModeBox.Items.Clear();
-        var device = SelectedCameraDevice();
-        if (device is null || device.Modes.Count == 0)
+        var choices = _cameraLayout.ListModes(SelectedCameraId);
+        foreach (var item in choices.Items)
         {
-            _cameraModeBox.Items.Add(new CameraModeItem(null, "(no modes reported yet)"));
-            _cameraModeBox.SelectedIndex = 0;
-            return;
+            _cameraModeBox.Items.Add(item);
         }
 
-        foreach (var mode in device.Modes)
-        {
-            _cameraModeBox.Items.Add(new CameraModeItem(mode, mode.DisplayLabel));
-        }
-
-        var remembered = _streamService.Layouts.ResolvePreferredMode(device)?.IdentityKey;
-        _cameraModeBox.SelectedIndex = CameraPickerSelection.ModeIndexAfterRefresh(device.Modes, remembered);
+        _cameraModeBox.SelectedIndex = choices.SelectedIndex;
     }
 
     private void OnCameraDeviceChanged(object? sender, EventArgs e)
@@ -1776,59 +1734,16 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         RefreshCameraHonesty();
     }
 
-    private CameraDeviceInfo? SelectedCameraDevice()
-    {
-        if (_cameraBox.SelectedItem is not CameraDeviceItem item || string.IsNullOrEmpty(item.Id))
-        {
-            return null;
-        }
+    private string? SelectedCameraId => (_cameraBox.SelectedItem as CameraDeviceItem)?.Id;
 
-        return _streamService.Cameras.FindById(item.Id);
-    }
+    private CameraCaptureMode? SelectedCameraMode => (_cameraModeBox.SelectedItem as CameraModeItem)?.Mode;
 
     private void ApplySelectedCameraToLayers()
     {
-        var device = SelectedCameraDevice();
-        var modeItem = _cameraModeBox.SelectedItem as CameraModeItem;
-        _streamService.Layouts.CameraExplicitlyUnbound = device is null;
-        if (device is null)
+        if (_cameraLayout.ApplyCamera(SelectedCameraId, SelectedCameraMode))
         {
-            _phoneLayersExplicitlyUnbound = true;
+            _layoutHonestyLabel.Text = _cameraLayout.LayoutNote;
         }
-        else if (device.Kind == CameraDeviceKind.Phone)
-        {
-            _phoneLayersExplicitlyUnbound = false;
-        }
-
-        _streamService.Layouts.PreferredWebcamId =
-            device?.Kind == CameraDeviceKind.Webcam ? device.Id : null;
-
-        if (device is not null && modeItem?.Mode is not null)
-        {
-            _streamService.Layouts.RememberCameraMode(device.Id, modeItem.Mode.IdentityKey);
-        }
-
-        CameraLayerBinder.ApplyPickerSelection(
-            _streamService.Layers,
-            device,
-            modeItem?.Mode);
-
-        if (_streamService.Layouts.Current is NamedLayoutKind.ScreenAndCamera or NamedLayoutKind.Camera)
-        {
-            _streamService.Layouts.Apply(_streamService.Layouts.Current);
-            // Re-apply preferred device/mode after layout bind.
-            if (device is not null)
-            {
-                CameraLayerBinder.ApplyPickerSelection(
-                    _streamService.Layers,
-                    device,
-                    modeItem?.Mode);
-            }
-
-            _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
-        }
-
-        _streamService.Layers.NotifyMutated();
     }
 
     private void RefreshCameraHonesty()
@@ -1838,59 +1753,14 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             return;
         }
 
-        var device = SelectedCameraDevice();
-        if (device is null)
-        {
-            _cameraHonestyLabel.Text =
-                _streamService.Cameras.BackendDescription
-                + " Plug in a UVC webcam, phone, or capture card — it appears by plain name. "
-                + CameraDeviceInfo.VendorNonUvcHonesty;
-            return;
-        }
-
-        var mode = (_cameraModeBox.SelectedItem as CameraModeItem)?.Mode;
-        var vendor = device.IsUvcClassCompliant
-            ? string.Empty
-            : " " + (string.IsNullOrWhiteSpace(device.VendorHonestyNote)
-                ? CameraDeviceInfo.VendorNonUvcHonesty
-                : device.VendorHonestyNote);
-        var live = _streamService.Layers.Layers.Any(layer =>
-            string.Equals(layer.BoundDeviceId, device.Id, StringComparison.Ordinal)
-            && layer.HasLiveCapture);
-        if (!live || device.Modes.Count == 0 || mode is null)
-        {
-            _cameraHonestyLabel.Text =
-                $"{device.PlainName} — listed by plain name; {PreviewLayer.PreviewCaptureInactiveHonesty} (placeholder).{vendor}";
-            return;
-        }
-
-        _cameraHonestyLabel.Text = $"{device.PlainName} — {mode.DisplayLabel}.{vendor}";
+        _cameraHonestyLabel.Text = _cameraLayout.DescribeCamera(SelectedCameraId, SelectedCameraMode);
     }
 
     private void OnUseMyPhoneClicked()
     {
-        var result = PhoneUseMyPhoneFlow.Resolve(_streamService.Cameras, pairing: null);
-
-        if (result.Outcome == PhoneUseMyPhoneOutcome.SelectedExistingDevice && result.Device is not null)
-        {
-            _phoneLayersExplicitlyUnbound = false;
-            SelectCameraDevice(result.Device.Id);
-            EnsurePhoneLayerBound(result.Device);
-            var live = PhoneLayerHasLiveCapture(result.Device.Id);
-            _phonePairingLabel.Text = live
-                ? $"{result.Device.PlainName} selected — USB webcam or Windows connected camera. "
-                  + "PulseCast Remote is a separate opt-in control page."
-                : $"{result.Device.PlainName} selected — listed by plain name; "
-                  + $"{PreviewLayer.PreviewCaptureInactiveHonesty} (placeholder). "
-                  + "PulseCast Remote is a separate opt-in control page.";
-            _activityLabel.Text = live
-                ? $"Use my phone — {result.Device.PlainName}."
-                : $"Use my phone — {result.Device.PlainName} (placeholder; {PreviewLayer.PreviewCaptureInactiveHonesty}).";
-            return;
-        }
-
-        _phonePairingLabel.Text = SourceCatalog.PhoneBrowserPairingNotWiredHonesty;
-        _activityLabel.Text = SourceCatalog.PhoneBrowserPairingNotWiredHonesty;
+        var view = _cameraLayout.UseMyPhone(SelectCameraDevice);
+        _phonePairingLabel.Text = view.PairingText;
+        _activityLabel.Text = view.Activity;
     }
 
     private void OnPulseCastRemoteClicked()
@@ -1938,28 +1808,6 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
     }
 
-    private void EnsurePhoneLayerBound(CameraDeviceInfo device)
-    {
-        var layer = _streamService.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub)
-                    ?? _streamService.Layers.AddFromSource(SourceKind.YourPhone);
-        CameraLayerBinder.BindListedDevice(
-            layer,
-            device,
-            device.Modes.Count == 0 ? null : CameraCaptureMode.AutoPick(device.Modes));
-
-        _streamService.Layers.SetVisible(layer.Id, true);
-        _streamService.Layers.Select(layer.Id);
-        _streamService.Layers.NotifyMutated();
-    }
-
-    private void RefreshPhoneLayerBindings()
-    {
-        PhoneLayerBinding.Refresh(
-            _streamService.Layers,
-            _streamService.Cameras,
-            _phoneLayersExplicitlyUnbound);
-    }
-
     private void RefreshPhonePairingHonesty()
     {
         if (_phonePairingLabel is null)
@@ -1967,23 +1815,8 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             return;
         }
 
-        var phoneLayer = _streamService.Layers.Layers.FirstOrDefault(l => l.Kind == PreviewLayerKind.PhoneStub);
-        if (phoneLayer is { IsBoundToDevice: true })
-        {
-            _phonePairingLabel.Text = phoneLayer.HasLiveCapture
-                ? phoneLayer.HonestyNote
-                : $"{phoneLayer.DisplayName} — listed by plain name; {PreviewLayer.PreviewCaptureInactiveHonesty} (placeholder).";
-            return;
-        }
-
-        _phonePairingLabel.Text = SourceCatalog.PhoneWaitingHonesty;
+        _phonePairingLabel.Text = _cameraLayout.DescribePhone();
     }
-
-    private bool PhoneLayerHasLiveCapture(string deviceId) =>
-        _streamService.Layers.Layers.Any(layer =>
-            layer.Kind == PreviewLayerKind.PhoneStub
-            && string.Equals(layer.BoundDeviceId, deviceId, StringComparison.Ordinal)
-            && layer.HasLiveCapture);
 
     private void OnPlatformChanged()
     {
@@ -2186,16 +2019,6 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
 
         RefreshValidation();
-    }
-
-    private sealed record CameraDeviceItem(string? Id, string Label)
-    {
-        public override string ToString() => Label;
-    }
-
-    private sealed record CameraModeItem(CameraCaptureMode? Mode, string Label)
-    {
-        public override string ToString() => Label;
     }
 
     private sealed record EndpointItem(string Id, string Label)
@@ -2775,7 +2598,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             _suppressLayoutUi = false;
         }
 
-        _layoutHonestyLabel.Text = _streamService.Layouts.HonestyNote;
+        _layoutHonestyLabel.Text = _cameraLayout.LayoutNote;
     }
 
     bool ISessionCommandView.IsClosed => IsDisposed;
