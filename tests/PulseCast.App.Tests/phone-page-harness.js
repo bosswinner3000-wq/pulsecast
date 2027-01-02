@@ -37,7 +37,7 @@ class Worklet {
 const sandbox = {
   console, Object, Math, String, Promise, Error, Int16Array, URLSearchParams, AbortController,
   Date: { now: () => clock }, performance: { now: () => clock },
-  setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; },
+  setTimeout: (f, ms) => { timers.push({ f, due: clock + (ms || 0) }); return timers.length; },
   clearTimeout: id => { if (timers[id - 1]) timers[id - 1].f = null; },
   sessionStorage: { getItem: () => 'token', setItem() {}, removeItem() {} },
   location: { hash: '', search: '' }, history: { replaceState() {} },
@@ -67,10 +67,10 @@ sandbox.isSecureContext = true;
 sandbox.addEventListener = () => {};
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
-async function tick() {
-  clock += 70;
-  const due = timers.splice(0).filter(t => t.f);
-  due.forEach(t => t.f());
+async function tick(ms = 70) {
+  clock += ms;
+  const due = timers.filter(t => t.f && t.due <= clock);
+  due.forEach(t => { const f = t.f; t.f = null; if (f) f(); });
   await settle();
 }
 const count = p => posts.filter(x => x.path === p).length;
@@ -134,7 +134,9 @@ async function speak() { clock += 21; node.port.onmessage({ data: new Float32Arr
     await tick();
     assert.strictEqual(camStopped, 0, 'a short drop keeps the camera');
     down = false;
-    await tick();
+    const before = posts.length;
+    await tick(1000);
+    assert.ok(posts.length > before, 'contact resumed');
     hang = true;
     await tick();
     clock += 12000;
@@ -151,6 +153,15 @@ async function speak() { clock += 21; node.port.onmessage({ data: new Float32Arr
   state = { hidden: true, inUse: true, epoch: 1 };
   await speak();
   assert.strictEqual(micStopped, 2, 'hiding turns the mic off');
+  if (process.argv[3] === 'lost-after-hide') {
+    down = true;
+    await tick();
+    await tick(12000);
+    assert.strictEqual(camStopped, 0);
+    await tick(4000);
+    assert.strictEqual(camStopped, 1, 'contact loss still stops the camera');
+    return;
+  }
   await tick();
   assert.strictEqual(camStopped, 1);
 })().catch(e => { console.error(e); process.exit(1); });

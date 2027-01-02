@@ -646,7 +646,7 @@ These are post-1.0 and not built. See Beyond 1.0.
 - Windows-first is a choice; it is also a limit
 - Importing every OBS collection, or running OBS plugins unchanged, is not a credible near-term promise
 - Release 1.0 has no OS virtual camera output and no native phone app; both are post-1.0 and not built. A second canvas adds encoder load
-- The browser phone camera sends at most 15 frames per second. PulseCast does not announce itself on the network, and the phone's camera can be flipped only on the phone
+- The browser phone camera sends at most 15 frames per second. Its sound and picture are kept in sync across up to 400 ms of difference in network delay, and can drift apart beyond that on weak Wi-Fi. PulseCast does not announce itself on the network, and the phone's camera can be flipped only on the phone
 
 Overpowering OBS, on this page, means becoming the better default for Windows streamers who want to go live with a clear picture and few decisions — and then earning performance and reliability with published evidence. It does not mean this app already matches OBS, or that every later feature gets a visible control.
 

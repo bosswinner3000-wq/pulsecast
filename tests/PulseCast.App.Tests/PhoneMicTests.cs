@@ -349,6 +349,7 @@ public sealed class PhoneMicTests : IAsyncLifetime
     [InlineData("allow")]
     [InlineData("deny")]
     [InlineData("lost")]
+    [InlineData("lost-after-hide")]
     [InlineData("drift")]
     public async Task Page_HandlesMicPermission(string answer)
     {

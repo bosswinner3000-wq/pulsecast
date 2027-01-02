@@ -284,7 +284,7 @@ public static class PhoneWebAppPage
                       const r = await post('audio', body.buffer, { 'X-PulseCast-Epoch': String(m.epoch), 'X-PulseCast-Time': micros(time), 'X-PulseCast-Rate': String(m.rate) });
                       if (mic === m && (r.code === 401 || (r.data && (r.data.hidden || r.data.epoch !== m.epoch)))) {
                         stopMic();
-                    clearTimeout(watchdog);
+                        // The watchdog keeps running until the video loop stops the camera.
                         schedule(0);
                       }
                     } catch (e) {
