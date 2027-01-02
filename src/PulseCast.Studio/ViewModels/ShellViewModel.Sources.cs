@@ -31,7 +31,7 @@ public sealed partial class ShellViewModel
         }
 
         SourcePanel = new SourcesViewModel(_service, controller, _host.Post) { HasVertical = HasAlso };
-        Sound = new MixerViewModel(_service.Mixer);
+        Sound = new MixerViewModel(_service.Mixer, () => _service.PhoneCamera.IsRunning);
         Guide = new SetupGuideViewModel(this, FinishGuide);
         OpenSetupGuide = new RelayCommand(ShowGuide, () => _editing);
         _firstRun = !loaded.Preferences.FirstRunCompleted;

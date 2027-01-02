@@ -258,10 +258,30 @@ public class SourcesMixerTests
         Assert.Equal(PulseCast.App.Capture.Phone.PhoneCameraHost.StopLabel, s.PhoneButtonLabel);
         Assert.DoesNotContain(service.PhoneCamera.Pairing!.PairingCode, vm.Status);
 
+        vm.Sound.Refresh();
+        Layout(w);
+        AssertAccessible(w);
+        var phone = vm.Sound.Channels[2];
+        Assert.Equal("Phone microphone", phone.Name);
+        phone.Volume = 50;
+        phone.IsMuted = true;
+        Assert.Equal(0.5f, service.Mixer.Phone.Level, 2);
+        Assert.True(service.Mixer.Phone.IsMuted);
+        Assert.False(service.Mixer.Microphone.IsMuted);
+        var sliders = Descendants(w.MixerEditor).OfType<Slider>().ToList();
+        Assert.Equal(3, sliders.Count);
+        foreach (var control in Descendants(w.MixerEditor).OfType<Control>().Where(c => c is Slider or ToggleButton))
+        {
+            var bounds = control.TransformToAncestor(w.MixerEditor).TransformBounds(new Rect(control.RenderSize));
+            Assert.True(bounds.Width >= 40 && bounds.Right <= w.MixerEditor.ActualWidth + 1, $"{control.GetType().Name} at {bounds}");
+        }
+
         s.Remove.Execute(null);
         Assert.True(s.ShowPhoneControls);
         s.UseMyPhone.Execute(null);
         Assert.False(s.IsPhoneRunning);
+        vm.Sound.Refresh();
+        Assert.Equal(2, vm.Sound.Channels.Count);
         Assert.Null(s.PhoneQr);
 
         s.UseMyPhone.Execute(null);
