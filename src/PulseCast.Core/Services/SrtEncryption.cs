@@ -33,20 +33,6 @@ public static class SrtEncryption
     internal static bool Remember(string? serverUrl, bool required) =>
         IsSrt(serverUrl) && (required || HasPassphrase(serverUrl));
 
-    /// <summary>The requirement belongs to the saved server. Another server starts fresh.</summary>
-    internal static bool StillRequired(string? requiredFor, string? currentUrl) =>
-        requiredFor is not null && IsSrt(currentUrl)
-        && string.Equals(
-            ConfigurationService.SanitizePersistedServerUrl(requiredFor),
-            ConfigurationService.SanitizePersistedServerUrl(currentUrl),
-            StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>The server that needs encryption after <paramref name="serverUrl"/> is saved.</summary>
-    internal static string? AfterSave(string? requiredFor, string? serverUrl) =>
-        Remember(serverUrl, StillRequired(requiredFor, serverUrl))
-            ? ConfigurationService.SanitizePersistedServerUrl(serverUrl)
-            : null;
-
     internal static string? Validate(string? serverUrl, bool required) =>
         required && !HasPassphrase(serverUrl) ? RequiredMessage : null;
 
