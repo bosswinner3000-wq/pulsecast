@@ -172,7 +172,8 @@ public static class RemoteControlPage
                   let phoneMuted = false;
                   let ended = false;
                   let pollTimer = 0;
-                  let waitingFor = 0;
+                  let waitingFor = {};
+                  let overlapped = false;
 
                   function setError(text) {
                     const box = document.getElementById('errorBox');
@@ -203,7 +204,7 @@ public static class RemoteControlPage
                   // A refused code will not start working again, so stop asking.
                   function endSession() {
                     ended = true;
-                    waitingFor = 0;
+                    waitingFor = {};
                     clearInterval(pollTimer);
                     document.getElementById('statusBox').setAttribute('aria-busy', 'false');
                     document.getElementById('streamStatus').textContent = 'Disconnected';
@@ -303,14 +304,26 @@ public static class RemoteControlPage
                   }
 
                   function showLateResult(status) {
-                    if (!waitingFor || !status.lateResults) return;
-                    const result = status.lateResults.find(function (r) { return r.id === waitingFor; });
-                    if (!result) return;
-                    waitingFor = 0;
-                    noticePollsLeft = result.error ? 0 : 3;
-                    noticeStatus = status.streamStatus;
-                    setNotice(result.error ? '' : 'Done.');
-                    commandError = result.error || privacyError;
+                    if (!status.lateResults) return;
+                    status.lateResults.forEach(function (result) {
+                      const name = waitingFor[result.id];
+                      if (!name) return;
+                      delete waitingFor[result.id];
+                      const label = overlapped ? name + ': ' : '';
+                      if (result.error) {
+                        const text = label + result.error;
+                        commandError = overlapped && commandError ? commandError + ' ' + text : text;
+                      }
+                      if (Object.keys(waitingFor).length > 0) {
+                        noticePollsLeft = 0;
+                        setNotice('PulseCast is still working on another command.');
+                      } else {
+                        noticePollsLeft = result.error ? 0 : 3;
+                        noticeStatus = status.streamStatus;
+                        setNotice(result.error ? '' : label + 'Done.');
+                        overlapped = false;
+                      }
+                    });
                   }
 
                   async function refresh() {
@@ -372,9 +385,14 @@ public static class RemoteControlPage
                     try {
                       const status = await command(body);
                       if (generation !== commandGeneration) return;
-                      commandError = status.commandError || privacyError;
+                      const keptError = Object.keys(waitingFor).length > 0 ? commandError : '';
+                      commandError = status.commandError || keptError || privacyError;
+                      if (status.commandError && Object.keys(waitingFor).length > 0) overlapped = true;
                       if (status.commandPending) {
-                        waitingFor = status.commandId || 0;
+                        if (status.commandId) {
+                          if (Object.keys(waitingFor).length > 0) overlapped = true;
+                          waitingFor[status.commandId] = { 'go-live': 'Go live', 'stop': 'Stop', 'save-replay': 'Save replay' }[body.action] || 'Command';
+                        }
                         noticePollsLeft = 5;
                         noticeStatus = status.streamStatus;
                         setNotice('PulseCast is still working on that. The status will update shortly.');

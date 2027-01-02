@@ -228,6 +228,14 @@ public class RemoteAuditFixTests
         Assert.Contains("status.lateResults", RemoteControlPage.RenderHtml(new RemoteControlPageModel(Code, ["Screen"])));
     }
 
+    [Fact]
+    public void Page_TracksEachSlowCommandSeparately()
+    {
+        var html = RemoteControlPage.RenderHtml(new RemoteControlPageModel(Code, ["Screen"]));
+        Assert.Contains("waitingFor[status.commandId]", html, StringComparison.Ordinal);
+        Assert.Contains("delete waitingFor[result.id]", html, StringComparison.Ordinal);
+    }
+
     private static LocalLanRequest Status(string code) =>
         new("GET", "/api/remote/status", "code=" + code, null, "127.0.0.1", ClientIp: Phone);
 

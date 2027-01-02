@@ -80,6 +80,15 @@ public class RemoteAuditFixTests
         s.TogglePhoneReveal.Execute(null);
         Assert.False(s.HasPhoneQr);
 
+        // A code renewed before any refresh saw the old one end starts hidden.
+        s.TogglePhoneReveal.Execute(null);
+        var old = service.PhoneCamera.Pairing!;
+        old.Revoke();
+        s.UseMyPhone.Execute(null);
+        Assert.NotSame(old, service.PhoneCamera.Pairing);
+        Assert.True(s.CanRevealPhone);
+        Assert.False(s.HasPhoneQr);
+
         // The hotkey reaches the phone microphone while the phone camera is on.
         vm.Commands.Surface.ToggleMute();
         Assert.True(service.Mixer.Phone.IsMuted);
