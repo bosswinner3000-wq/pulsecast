@@ -61,11 +61,11 @@ windows-x64-build:
       if ($LASTEXITCODE -ne 0) { throw "dotnet --info failed with exit code $LASTEXITCODE" }
 
       Write-Host "Restoring..."
-      dotnet restore src/PulseCast.App/PulseCast.App.csproj -r win-x64 -p:Configuration=Release -p:SelfContained=false
+      dotnet restore src/PulseCast.Studio/PulseCast.Studio.csproj -r win-x64 -p:Configuration=Release -p:SelfContained=false
       if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed with exit code $LASTEXITCODE" }
 
       Write-Host "Building Release..."
-      dotnet build src/PulseCast.App/PulseCast.App.csproj -c Release -r win-x64 -p:SelfContained=false --no-restore
+      dotnet build src/PulseCast.Studio/PulseCast.Studio.csproj -c Release -r win-x64 -p:SelfContained=false --no-restore
       if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE" }
 
       $testProjects = @(Get-ChildItem -Path . -Recurse -Filter *.csproj |
@@ -83,15 +83,15 @@ windows-x64-build:
       # Test restore may rewrite project.assets.json without the win-x64 RID graph.
       # Re-restore before RID publish so --no-restore stays valid.
       Write-Host "Re-restoring for win-x64 publish..."
-      dotnet restore src/PulseCast.App/PulseCast.App.csproj -r win-x64 -p:Configuration=Release -p:SelfContained=false
+      dotnet restore src/PulseCast.Studio/PulseCast.Studio.csproj -r win-x64 -p:Configuration=Release -p:SelfContained=false
       if ($LASTEXITCODE -ne 0) { throw "dotnet restore (pre-publish) failed with exit code $LASTEXITCODE" }
 
       Write-Host "Publishing win-x64..."
-      dotnet publish src/PulseCast.App/PulseCast.App.csproj -c Release -r win-x64 --self-contained false --no-restore -o artifacts/PulseCast
+      dotnet publish src/PulseCast.Studio/PulseCast.Studio.csproj -c Release -r win-x64 --self-contained false --no-restore -o artifacts/PulseCast
       if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
-      $publishedExe = Join-Path $PWD "artifacts/PulseCast/PulseCast.App.exe"
-      foreach ($file in @($publishedExe, "artifacts/PulseCast/PulseCast.App.dll", "artifacts/PulseCast/PulseCast.App.deps.json", "artifacts/PulseCast/PulseCast.App.runtimeconfig.json")) {
+      $publishedExe = Join-Path $PWD "artifacts/PulseCast/PulseCast.Studio.exe"
+      foreach ($file in @($publishedExe, "artifacts/PulseCast/PulseCast.Studio.dll", "artifacts/PulseCast/PulseCast.Studio.deps.json", "artifacts/PulseCast/PulseCast.Studio.runtimeconfig.json")) {
         if (-not (Test-Path $file) -or (Get-Item $file).Length -eq 0) { throw "Required package file is missing or empty: $file" }
       }
       Write-Host "Published executable: $publishedExe"
@@ -101,7 +101,7 @@ windows-x64-build:
         ConvertTo-Json | Set-Content -Encoding UTF8 artifacts/PulseCast/SHA256SUMS.json
 
       Write-Host "Staging framework-dependent publish bundle for the #3 artifact pilot..."
-      dotnet publish src/PulseCast.App/PulseCast.App.csproj -c Release -r win-x64 --self-contained false --no-restore -o publish
+      dotnet publish src/PulseCast.Studio/PulseCast.Studio.csproj -c Release -r win-x64 --self-contained false --no-restore -o publish
       if ($LASTEXITCODE -ne 0) { throw "dotnet publish to publish/ failed with exit code $LASTEXITCODE" }
 
       Get-ChildItem publish -File -Exclude hashes.txt | Get-FileHash -Algorithm SHA256 |

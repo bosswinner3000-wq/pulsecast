@@ -1,6 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Same colors as src/PulseCast.App/UI/AppTheme.cs. -->
+    <!-- Dark palette. ThemeTests checks AA contrast. -->
     <SolidColorBrush x:Key="BackgroundBrush" Color="#11181F" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#19232C" />
     <SolidColorBrush x:Key="ElevatedBrush" Color="#212E39" />

@@ -1,140 +1,55 @@
-using System.Windows.Forms;
 using PulseCast.App.Capture;
 using PulseCast.App.Capture.Camera;
-using PulseCast.App.UI;
 using Xunit;
 
 namespace PulseCast.App.Tests;
 
 public class CameraCaptureIssueNotificationTests
 {
-    [Fact]
-    public void Inspector_RefreshesHonestyLabel_WhenCaptureIssueChanges()
+    private static PreviewLayer BoundCamera()
     {
-        RunSta(() =>
-        {
-            var graph = new PreviewLayerGraph();
-            var camera = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
-            var device = new CameraDeviceInfo(
-                "sim-small-cam",
-                "Acme UVC",
-                CameraDeviceKind.Webcam,
-                IsUvcClassCompliant: true,
-                Modes: new[] { new CameraCaptureMode(8, 8, 30, "YUY2") },
-                VendorHonestyNote: string.Empty);
-            CameraLayerBinder.Bind(camera, device, device.Modes[0]);
-            using var panel = new LayerInspectorPanel(graph);
-            var label = FindControl<Label>(panel, "layerHonestyLabel");
-            Assert.DoesNotContain("disconnected", label.Text, StringComparison.OrdinalIgnoreCase);
-            var notifications = 0;
-            camera.CaptureIssueChanged += () => notifications++;
-
-            camera.SetCaptureIssue("Camera disconnected. Reconnect it or choose another camera.");
-
-            Assert.Equal(1, notifications);
-            Assert.Contains("disconnected", label.Text, StringComparison.OrdinalIgnoreCase);
-        });
+        var graph = new PreviewLayerGraph();
+        var camera = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
+        var device = new CameraDeviceInfo(
+            "sim-small-cam",
+            "Acme UVC",
+            CameraDeviceKind.Webcam,
+            IsUvcClassCompliant: true,
+            Modes: new[] { new CameraCaptureMode(8, 8, 30, "YUY2") },
+            VendorHonestyNote: string.Empty);
+        CameraLayerBinder.Bind(camera, device, device.Modes[0]);
+        return camera;
     }
 
     [Fact]
-    public void FirstLiveFrame_NotifiesInspector_WhenPlaceholderHasNoIssue()
+    public void CaptureIssue_NotifiesAndUpdatesHonesty()
     {
-        RunSta(() =>
-        {
-            var graph = new PreviewLayerGraph();
-            var camera = graph.AddFromCatalog(PreviewLayerKind.CameraStub);
-            var device = new CameraDeviceInfo(
-                "sim-small-cam",
-                "Acme UVC",
-                CameraDeviceKind.Webcam,
-                IsUvcClassCompliant: true,
-                Modes: new[] { new CameraCaptureMode(8, 8, 30, "YUY2") },
-                VendorHonestyNote: string.Empty);
-            CameraLayerBinder.Bind(camera, device, device.Modes[0]);
-            using var panel = new LayerInspectorPanel(graph);
-            var label = FindControl<Label>(panel, "layerHonestyLabel");
-            Assert.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, label.Text, StringComparison.OrdinalIgnoreCase);
-            var notifications = 0;
-            camera.CaptureIssueChanged += () => notifications++;
+        var camera = BoundCamera();
+        Assert.DoesNotContain("disconnected", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        var notifications = 0;
+        camera.CaptureIssueChanged += () => notifications++;
 
-            camera.SetSolidSource(8, 8, 11, 22, 33);
+        camera.SetCaptureIssue("Camera disconnected. Reconnect it or choose another camera.");
 
-            Assert.Equal(1, notifications);
-            Assert.DoesNotContain(PreviewLayer.PreviewCaptureInactiveHonesty, label.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("placeholder", label.Text, StringComparison.OrdinalIgnoreCase);
-
-            camera.SetSolidSource(8, 8, 12, 23, 34);
-            Assert.Equal(1, notifications);
-        });
+        Assert.Equal(1, notifications);
+        Assert.Contains("disconnected", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static T FindControl<T>(Control parent, string name) where T : Control
+    [Fact]
+    public void FirstLiveFrame_NotifiesOnce_WhenPlaceholderHasNoIssue()
     {
-        foreach (Control child in parent.Controls)
-        {
-            if (child is T match && child.Name == name)
-            {
-                return match;
-            }
+        var camera = BoundCamera();
+        Assert.Contains(PreviewLayer.PreviewCaptureInactiveHonesty, camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        var notifications = 0;
+        camera.CaptureIssueChanged += () => notifications++;
 
-            if (child.HasChildren)
-            {
-                var nested = FindControlOrDefault<T>(child, name);
-                if (nested is not null)
-                {
-                    return nested;
-                }
-            }
-        }
+        camera.SetSolidSource(8, 8, 11, 22, 33);
 
-        throw new InvalidOperationException($"Control {name} was not found.");
-    }
+        Assert.Equal(1, notifications);
+        Assert.DoesNotContain(PreviewLayer.PreviewCaptureInactiveHonesty, camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("placeholder", camera.HonestyNote, StringComparison.OrdinalIgnoreCase);
 
-    private static T? FindControlOrDefault<T>(Control parent, string name) where T : Control
-    {
-        foreach (Control child in parent.Controls)
-        {
-            if (child is T match && child.Name == name)
-            {
-                return match;
-            }
-
-            if (child.HasChildren)
-            {
-                var nested = FindControlOrDefault<T>(child, name);
-                if (nested is not null)
-                {
-                    return nested;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static void RunSta(Action body)
-    {
-        Exception? threadFault = null;
-        using var done = new ManualResetEventSlim(false);
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                body();
-            }
-            catch (Exception ex)
-            {
-                threadFault = ex;
-            }
-            finally
-            {
-                done.Set();
-            }
-        });
-        thread.IsBackground = true;
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(done.Wait(TimeSpan.FromSeconds(10)), "STA capture issue notification test timed out.");
-        Assert.True(threadFault is null, threadFault?.ToString());
+        camera.SetSolidSource(8, 8, 12, 23, 34);
+        Assert.Equal(1, notifications);
     }
 }

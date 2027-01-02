@@ -236,7 +236,8 @@ public sealed class SourcesViewModel : ObservableObject, IDisposable
         if (picked.Id is not null || _lastCamera?.Id is null) _lastCamera = picked;
         Fill(() =>
         {
-            Cameras = choices.Items.Select(i => new CameraChoice(i)).ToList();
+            // Unchanged entries keep their object, or the picker can go blank after a refresh.
+            Cameras = choices.Items.Select(i => Cameras.FirstOrDefault(c => c.Item == i) ?? new CameraChoice(i)).ToList();
             _camera = Cameras[choices.SelectedIndex];
             Raise(nameof(Cameras));
             Raise(nameof(Camera));

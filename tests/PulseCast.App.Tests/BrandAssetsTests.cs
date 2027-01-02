@@ -1,9 +1,7 @@
 using System.Drawing;
 using System.Text.RegularExpressions;
-using System.Windows.Forms;
 using PulseCast.App.Branding;
 using PulseCast.App.Capture.Phone;
-using PulseCast.App.UI;
 using Xunit;
 
 namespace PulseCast.App.Tests;
@@ -30,9 +28,10 @@ public class BrandAssetsTests
         using var mark = new Bitmap(stream);
         var rim = mark.GetPixel(64, 4);
         var tile = mark.GetPixel(64, 112);
-        Assert.True(AppTheme.MeetsNonTextContrast(rim, AppTheme.Dark.Background));
-        Assert.True(AppTheme.MeetsNonTextContrast(tile, AppTheme.Light.Background));
-        Assert.True(AppTheme.MeetsNonTextContrast(Color.White, tile));
+        // Background colors of the WPF palettes in src/PulseCast.Studio/Theme.
+        Assert.True(StandsOut(rim, Color.FromArgb(17, 24, 31)));
+        Assert.True(StandsOut(tile, Color.FromArgb(241, 246, 247)));
+        Assert.True(StandsOut(Color.White, tile));
     }
 
     [Fact]
@@ -70,28 +69,12 @@ public class BrandAssetsTests
         Assert.All(files, f => Assert.False(Regex.IsMatch(File.ReadAllText(f), @"early[\s-]+build", RegexOptions.IgnoreCase), f));
     }
 
-    [Fact]
-    public void WinFormsWindows_ShowLogoAndIcon()
+    // WCAG contrast for graphics: 3:1.
+    private static bool StandsOut(Color a, Color b)
     {
-        Exception? fault = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                using var form = new MainForm { SuppressFirstRunGuide = true };
-                Assert.Same(BrandLogo.WindowIcon, form.Icon);
-                Assert.IsType<BrandLogoBox>(form.Controls.Find("brandLogo", true).Single());
-
-                using var guide = new FirstRunGuideForm();
-                Assert.Same(BrandLogo.WindowIcon, guide.Icon);
-                var logo = guide.Controls.Find("guideLogo", true).Single();
-                Assert.DoesNotContain(guide.Controls.OfType<Label>(), l => l.Bounds.IntersectsWith(logo.Bounds));
-            }
-            catch (Exception ex) { fault = ex; }
-        }) { IsBackground = true };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(25)));
-        if (fault is not null) throw fault;
+        static double Ch(byte v) { var c = v / 255.0; return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
+        static double L(Color c) => 0.2126 * Ch(c.R) + 0.7152 * Ch(c.G) + 0.0722 * Ch(c.B);
+        var (x, y) = (L(a), L(b));
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05) >= 3.0;
     }
 }

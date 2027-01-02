@@ -63,7 +63,7 @@ Read `docs/PROGRESS.md` and `docs/ARCHITECTURE.md` at session start, alongside t
   `. .\scripts\Ensure-DotNet.ps1` to provision into `.work/` if the SDK is missing. Do not change
   `global.json` or `TargetFramework` without asking Colin.
 - There is **no `.sln` file** — build/test the project files directly:
-  `src/PulseCast.App/PulseCast.App.csproj`, `tests/PulseCast.App.Tests/...`, `tests/PulseCast.AvSkew.Tests/...`.
+  `src/PulseCast.Studio/PulseCast.Studio.csproj`, `tests/PulseCast.App.Tests/...`, `tests/PulseCast.Studio.Tests/...`, `tests/PulseCast.AvSkew.Tests/...`.
 - **Always set `PULSECAST_CAMERA_BACKEND=sim` for automated tests.** Real Media Foundation /
   DeviceWatcher enumeration can hang parallel tests and touch physical webcams. Clear the variable
   (`Remove-Item Env:PULSECAST_CAMERA_BACKEND`) before launching the real app for hardware checks.

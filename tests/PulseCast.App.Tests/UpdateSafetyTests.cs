@@ -4,11 +4,9 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Windows.Forms;
 using PulseCast.App.Models;
 using PulseCast.App.Services;
 using PulseCast.App.Tests.Fakes;
-using PulseCast.App.UI;
 using Velopack.Locators;
 using Velopack.Sources;
 using Xunit;
@@ -270,11 +268,11 @@ public sealed class UpdateSafetyTests : IDisposable
             <?xml version="1.0" encoding="utf-8"?>
             <package xmlns="http://schemas.microsoft.com/packaging/2010/07/nuspec.xsd"><metadata>
             <id>PulseCastApp</id><version>{version}</version><title>PulseCast</title><authors>PulseCast</authors>
-            <description>PulseCast</description><channel>win</channel><mainExe>PulseCast.App.exe</mainExe><os>win</os><rid>win-x64</rid>
+            <description>PulseCast</description><channel>win</channel><mainExe>PulseCast.Studio.exe</mainExe><os>win</os><rid>win-x64</rid>
             </metadata></package>
             """);
         Add("lib/app/pulsecast.installed", version);
-        Add("lib/app/PulseCast.App.exe", "exe");
+        Add("lib/app/PulseCast.Studio.exe", "exe");
         if (extraEntry is not null) Add(extraEntry, "x");
         return package;
     }
@@ -444,66 +442,40 @@ public class UpdateSafetyHostTests : IDisposable
         Assert.False(service.PhoneCamera.IsRunning);
     }
 
-    [Fact]
-    public void NoRollback_AddsNoControls() => WithForm(null, (form, _, _, _) =>
-        Assert.Empty(form.Controls.Find("rollbackButton", true)));
-
-    [Fact]
-    public void OneClick_RollsBack() => WithForm("1.0.0", (form, host, _, rollback) =>
+    [Fact(Timeout = 20000)]
+    public Task StopRightAfterEncoderExit_KeepsRollback() => WithSession("1.0.0", async (session, _, _, rollback) =>
     {
-        var button = Find<Button>(form, "rollbackButton");
-        Assert.True(button.Visible);
-        Assert.True(form.ClientRectangle.Contains(form.RectangleToClient(button.RectangleToScreen(button.ClientRectangle))));
-        Assert.Contains("1.0.0", Find<Label>(form, "updateSafetyText").Text);
-        button.PerformClick();
-        Pump(() => form.IsDisposed);
-        Assert.True(host.Finish());
-        Assert.Equal(1, rollback.Rollbacks);
-    });
-
-    [Fact]
-    public void CleanSession_RemovesRollback() => WithForm("1.0.0", (form, host, service, rollback) =>
-    {
-        GoLive(form, service);
-        host.Refresh();
-        Assert.False(Find<Button>(form, "rollbackButton").Visible);
-        Assert.False(rollback.Discarded);
-        Find<Button>(form, "stopStreamButton").PerformClick();
-        Pump(() => rollback.Discarded);
-        host.Refresh();
-        Assert.False(Find<Button>(form, "rollbackButton").Visible);
-    });
-
-    [Fact]
-    public void StopRightAfterEncoderExit_KeepsRollback() => WithForm("1.0.0", (form, _, service, rollback) =>
-    {
-        GoLive(form, service);
+        await session.StartAsync(Config(), null, default);
         using var encoder = Process.GetProcessById(_process!.Id); // the service may dispose its own handle
         encoder.Kill(entireProcessTree: true);
         encoder.WaitForExit();
-        var stop = form.Session.StopAsync();
-        Pump(() => stop.IsCompleted);
+        await session.StopAsync();
         Assert.False(rollback.Discarded);
     });
 
     private Process? _process;
 
-    [Fact]
-    public void ClosingDuringReconnectBackoff_DefersUpdate() => WithForm(null, (form, host, service, _) =>
+    [Fact(Timeout = 20000)]
+    public Task ClosingDuringReconnectBackoff_DefersUpdate() => WithSession(null, async (session, updater, service, _) =>
     {
         service.AutoRepublishOnRtmpDisconnect = true;
         service.RepublishBackoff = TimeSpan.FromSeconds(20);
-        GoLive(form, service, StreamStatus.Reconnecting);
-        var settle = Stopwatch.StartNew();
-        Pump(() => settle.ElapsedMilliseconds > 1000);
-        form.Close();
-        Pump(() => form.IsDisposed);
-        Assert.False(host.Finish());
+        await session.StartAsync(Config(), null, default);
+        var clock = Stopwatch.StartNew();
+        while (service.Status != StreamStatus.Reconnecting)
+        {
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), "Timed out.");
+            await Task.Delay(10);
+        }
+        await Task.Delay(1000);
+        updater.NoteCloseRequested(session.BlocksUpdate);
+        await session.StopAsync();
+        Assert.False(updater.TryApplyAtExit(false));
     }, disconnects: true);
 
+    private static StreamConfig Config() => MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows, "h264_mf");
 
-
-    private void WithForm(string? previous, Action<MainForm, QuietUpdateHost, StreamService, UpdateSafetyTests.FakeRollback> body, bool disconnects = false)
+    private async Task WithSession(string? previous, Func<StreamSessionController, QuietUpdater, StreamService, UpdateSafetyTests.FakeRollback, Task> body, bool disconnects = false)
     {
         var service = new StreamService(info => disconnects
             ? MockHardwareHarness.CreateRedirectedProcess(info, "exit -10053", "exit 1")
@@ -515,64 +487,32 @@ public class UpdateSafetyHostTests : IDisposable
             DrainDeadline = TimeSpan.FromMilliseconds(200),
             EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf"]))
         };
-        var rollback = new UpdateSafetyTests.FakeRollback { Previous = previous };
-        var updater = new QuietUpdater(new QuietUpdaterTests.FakeSource(), _dir, () => false, rollback);
-        updater.BeginLaunch();
-        updater.CheckOnceAsync().GetAwaiter().GetResult();
-        Exception? fault = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                using var form = new MainForm(service)
-                {
-                    SuppressFirstRunGuide = true, StartPosition = FormStartPosition.Manual,
-                    Location = new Point(-4000, -4000), Size = new Size(880, 640)
-                };
-                using var host = new QuietUpdateHost(form, updater);
-                host.Start();
-                form.Show();
-                Application.DoEvents();
-                body(form, host, service, rollback);
-            }
-            catch (Exception ex)
-            {
-                fault = ex;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
         try
         {
-            Assert.True(thread.Join(TimeSpan.FromSeconds(25)), "STA update safety test timed out.");
-            Assert.Null(fault);
+            var rollback = new UpdateSafetyTests.FakeRollback { Previous = previous };
+            var updater = new QuietUpdater(new QuietUpdaterTests.FakeSource(), _dir, () => false, rollback);
+            updater.BeginLaunch();
+            await updater.CheckOnceAsync();
+            var session = new StreamSessionController(service, new PreferencesSession(), new View(), () => true);
+            session.CleanSessionCompleted += updater.NoteCleanSession;
+            await body(session, updater, service, rollback);
         }
         finally
         {
-            MockHardwareHarness.DeleteQuietly(stubDir);
+            await MockHardwareHarness.DisposeQuietly(service, dir: stubDir);
         }
     }
 
-    private static void GoLive(MainForm form, StreamService service, StreamStatus expected = StreamStatus.Running)
+    private sealed class View : IStreamSessionView
     {
-        Find<ComboBox>(form, "destinationComboBox").SelectedItem = OutputDestination.LocalTest;
-        Find<TextBox>(form, "serverUrlTextBox").Text = "rtmp://localhost/live";
-        Find<TextBox>(form, "streamKeyTextBox").Text = "update-dummy";
-        Find<ComboBox>(form, "inputKindComboBox").SelectedIndex = 0;
-        Find<Button>(form, "startStreamButton").PerformClick();
-        Pump(() => service.Status == expected && !form.Session.StartRequested);
-    }
-
-    private static T Find<T>(Control root, string name) where T : Control => (T)root.Controls.Find(name, true)[0];
-
-    private static void Pump(Func<bool> done)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!done())
-        {
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), "Timed out.");
-            Application.DoEvents();
-            Thread.Sleep(10);
-        }
+        public string ActivityText { get; set; } = string.Empty;
+        public string CurrentStreamKey => MockHardwareHarness.SecretStreamKey;
+        public string CurrentAlsoStreamKey => string.Empty;
+        public void ShowStatusText(string text) { }
+        public void SetStartEnabled(bool enabled) { }
+        public void SetStopEnabled(bool enabled) { }
+        public void SetEditingEnabled(bool enabled) { }
+        public void ShowStatus(SessionStatusView view) { }
+        public void RefreshReadiness() { }
     }
 }
