@@ -224,7 +224,7 @@ public sealed class LayerInspectorPanel : Panel
         _addBox.Tag = "input";
         _addBox.AccessibleName = "Add source";
         _addBox.AccessibleDescription =
-            "Choose a plain-name source. Your screen and Window stay in Settings; cameras and capture cards bind by plain name; phone stays a placeholder.";
+            "Choose a plain-name source. Your screen and Window stay in Settings; cameras and capture cards bind by plain name; connect a phone with Use my phone.";
         foreach (var entry in SourceCatalog.Addable)
         {
             _addBox.Items.Add(entry);
@@ -459,7 +459,7 @@ public sealed class LayerInspectorPanel : Panel
         _honestyLabel.AutoEllipsis = true;
         _honestyLabel.Tag = "muted";
         _honestyLabel.Text =
-            "No Studio Mode. Cameras and cards appear by plain name; phone stays a placeholder until 3.3.";
+            "No Studio Mode. Cameras and cards appear by plain name; connect a phone with Use my phone.";
 
         layout.Controls.Add(_titleLabel, 0, 0);
         layout.Controls.Add(addRow, 0, 1);

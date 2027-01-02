@@ -74,6 +74,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     private Label _cameraHonestyLabel = null!;
     private Button _useMyPhoneButton = null!;
     private Label _phonePairingLabel = null!;
+    private PhoneQrForm? _phoneQrForm;
     private Button _pulseCastRemoteButton = null!;
     private Label _remotePairingLabel = null!;
     private ComboBox _platformBox = null!;
@@ -301,16 +302,14 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
                         _platformBox.SelectedIndex = index;
                     }
 
-                    if (!string.IsNullOrWhiteSpace(guide.SuggestedServerUrl))
-                    {
-                        _urlBox.Text = guide.SuggestedServerUrl;
-                    }
+                    _urlBox.Text = OutputSettingsRules.ServerUrlAfterChange(destination, _urlBox.Text);
                 }
                 finally
                 {
                     _suppressPlatformUrlWrite = false;
                 }
 
+                ApplyAdvancedVisibility();
                 // First-run implies Windows Capture for a real screen.
                 _inputKindBox.SelectedIndex = 1;
             }
@@ -475,6 +474,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             _streamService.HealthChanged -= OnHealthChanged;
             _streamService.Layouts.Changed -= OnLayoutSessionChanged;
             _streamService.Cameras.Changed -= OnCameraHubChanged;
+            _streamService.PhoneCamera.Changed -= OnPhoneCameraChanged;
             _commands.DisableHotkeys();
             StopLanRemote();
             foreach (var font in _fontCache.Values)
@@ -1310,9 +1310,10 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             Margin = new Padding(0, 8, 8, 4),
             AccessibleName = "Use my phone",
             AccessibleDescription =
-                "Select a plugged-in or Windows-connected phone. Wi-Fi browser pairing is not wired yet."
+                "Select a plugged-in or Windows-connected phone, or connect one through its browser over Wi-Fi."
         };
         _useMyPhoneButton.Click += (_, _) => OnUseMyPhoneClicked();
+        _streamService.PhoneCamera.Changed += OnPhoneCameraChanged;
         layout.Controls.Add(_useMyPhoneButton, 0, 32);
 
         _phonePairingLabel = CreateLabel(
@@ -1366,8 +1367,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
                 _saveACopyToggle.Checked = _recordToggle.Checked;
             }
 
-            _recordPathBox.Enabled = _recordToggle.Checked
-                || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString());
+            _recordPathBox.Enabled = UsesRecordingPath();
             RefreshValidation();
         };
         layout.Controls.Add(_recordToggle, 0, 34);
@@ -1812,7 +1812,51 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     {
         var view = _cameraLayout.UseMyPhone(SelectCameraDevice);
         _phonePairingLabel.Text = view.PairingText;
+        _useMyPhoneButton.Text = _useMyPhoneButton.AccessibleName = _cameraLayout.PhoneButtonText;
         _activityLabel.Text = view.Activity;
+        RefreshPhoneQr(open: true);
+    }
+
+    private void RefreshPhoneQr(bool open)
+    {
+        var key = _cameraLayout.PhoneQrKey;
+        if (_phoneQrForm is { IsDisposed: false } shown)
+        {
+            if (shown.Key == key)
+            {
+                return;
+            }
+
+            shown.Dismiss();
+        }
+
+        _phoneQrForm = null;
+        if (open && key is not null && _cameraLayout.CreatePhoneQrPng() is { } png)
+        {
+            var dialog = new PhoneQrForm(key, png, _phonePairingLabel.Text, AppTheme.Current(_isLightTheme));
+            // Cancelling stops pairing, so the next click on Use my phone shows a fresh code.
+            dialog.FormClosed += (_, _) =>
+            {
+                if (!dialog.Dismissed && _cameraLayout.PhoneQrKey == key)
+                {
+                    _phoneQrForm = null;
+                    OnUseMyPhoneClicked();
+                }
+            };
+            _phoneQrForm = dialog;
+            dialog.Show(this);
+        }
+    }
+
+    private void OnPhoneCameraChanged()
+    {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+
+        try { BeginInvoke(RefreshPhonePairingHonesty); }
+        catch (InvalidOperationException) { /* closing */ }
     }
 
     private void OnPulseCastRemoteClicked()
@@ -1826,6 +1870,9 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     private void StopLanRemote()
     {
         _remote.Stop();
+        _streamService.PhoneCamera.Stop();
+        _phoneQrForm?.Dismiss();
+        _phoneQrForm = null;
         if (_pulseCastRemoteButton is not null)
         {
             _pulseCastRemoteButton.Text = RemoteHost.StartLabel;
@@ -1868,6 +1915,8 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
 
         _phonePairingLabel.Text = _cameraLayout.DescribePhone();
+        _useMyPhoneButton.Text = _useMyPhoneButton.AccessibleName = _cameraLayout.PhoneButtonText;
+        RefreshPhoneQr(open: false);
     }
 
     private void OnPlatformChanged()
@@ -1893,6 +1942,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             }
         }
 
+        ApplyServerUrlVisibility();
         ApplyDestinationUiState();
         RefreshValidation();
     }
@@ -1903,9 +1953,9 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         var recordOnly = OutputDestination.IsRecordOnly(destination);
         var protocolLabel = OutputDestination.ProtocolLabel(destination);
         var editing = _platformBox.Enabled;
-        _urlLabel.Text = recordOnly
+        SetServerUrlLabel(_urlLabel, recordOnly
             ? "Server URL (not used)"
-            : $"Server URL · {protocolLabel}";
+            : $"Server URL · {protocolLabel}", destination);
         _urlBox.Enabled = editing && !recordOnly;
         _keyBox.Enabled = editing && !recordOnly;
         _destinationHonestyLabel.Visible = OutputSettingsRules.ShowsProtocolNote(destination);
@@ -1919,6 +1969,17 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         }
 
         ApplyAlsoSendToUiState();
+    }
+
+    private static void SetServerUrlLabel(Label label, string text, string destination)
+    {
+        if (OutputSettingsRules.ShowsServerUrlHint(destination))
+        {
+            text += Environment.NewLine + OutputDestination.OtherPlatformHint;
+        }
+
+        label.Text = text;
+        label.AccessibleName = text;
     }
 
     private void OnAlsoSendToChanged()
@@ -1944,25 +2005,37 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         RefreshValidation();
     }
 
+    private bool UsesRecordingPath() => VerticalRecording.UsesRecordingPath(
+        _recordToggle.Checked,
+        _platformBox.SelectedItem?.ToString(),
+        _alsoSendToBox.SelectedItem?.ToString());
+
     private void ApplyAlsoSendToUiState()
     {
+        if (_recordPathBox is not null && _recordToggle is not null)
+        {
+            _recordPathBox.Enabled = _platformBox.Enabled && UsesRecordingPath();
+        }
+
         var also = _alsoSendToBox.SelectedItem?.ToString() ?? DualOutput.Off;
         var enabled = DualOutput.IsEnabled(also);
         var editing = _platformBox.Enabled;
+        var publish = VerticalRecording.NeedsPublishDetails(also);
+        _alsoHonestyLabel.Text = VerticalRecording.DescribeChoice(also, _recordPathBox?.Text);
         _alsoHonestyLabel.Visible = enabled;
-        _alsoUrlLabel.Visible = enabled;
-        _alsoUrlBox.Visible = enabled;
-        _alsoKeyLabel.Visible = enabled;
-        _alsoKeyBox.Visible = enabled;
-        _saveAlsoStreamKeyToggle.Visible = enabled;
+        _alsoUrlLabel.Visible = publish;
+        _alsoUrlBox.Visible = publish;
+        _alsoKeyLabel.Visible = publish;
+        _alsoKeyBox.Visible = publish;
+        _saveAlsoStreamKeyToggle.Visible = publish;
         _alsoLaneStatusLabel.Visible = enabled;
-        _alsoUrlBox.Enabled = editing && enabled;
-        _alsoKeyBox.Enabled = editing && enabled;
-        _saveAlsoStreamKeyToggle.Enabled = editing && enabled;
+        _alsoUrlBox.Enabled = editing && publish;
+        _alsoKeyBox.Enabled = editing && publish;
+        _saveAlsoStreamKeyToggle.Enabled = editing && publish;
         if (enabled)
         {
             var protocol = OutputDestination.ProtocolLabel(also);
-            _alsoUrlLabel.Text = $"Also server URL · {protocol}";
+            SetServerUrlLabel(_alsoUrlLabel, $"Also server URL · {protocol}", also);
         }
 
         UpdateStreamKeyLabels();
@@ -1980,8 +2053,6 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
     private void ApplyAdvancedVisibility()
     {
         var advanced = _advancedToggle.Checked;
-        var destination = _platformBox.SelectedItem?.ToString() ?? OutputDestination.LocalTest;
-        var needsUrl = OutputSettingsRules.NeedsServerUrl(destination);
         foreach (var control in new Control[]
                  {
                      _encoderLabel, _encoderBox, _inputLabel, _inputKindBox,
@@ -1992,13 +2063,20 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             control.Visible = advanced;
         }
 
-        // Custom / SRT / WHIP need the URL even in Basic; named platforms keep URL behind Advanced.
-        _urlLabel.Visible = advanced || needsUrl;
-        _urlBox.Visible = advanced || needsUrl;
+        ApplyServerUrlVisibility();
 
         ApplyDestinationUiState();
         // Destination already sets URL; Basic still needs the key + video quality + screen/mic.
         EnsurePickButtonVisibleInSettingsCard();
+    }
+
+    // Other platform / SRT / WHIP need the URL even in Basic; named platforms keep URL behind Advanced.
+    private void ApplyServerUrlVisibility()
+    {
+        var destination = _platformBox.SelectedItem?.ToString() ?? OutputDestination.LocalTest;
+        var visible = _advancedToggle.Checked || OutputSettingsRules.NeedsServerUrl(destination);
+        _urlLabel.Visible = visible;
+        _urlBox.Visible = visible;
     }
 
     private void PopulateAudioEndpoints()
@@ -2463,7 +2541,12 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         };
         _encoderBox.SelectedIndexChanged += (_, _) => RefreshValidation();
         _bitrateBox.ValueChanged += (_, _) => RefreshValidation();
-        _recordPathBox.TextChanged += (_, _) => RefreshValidation();
+        _recordPathBox.TextChanged += (_, _) =>
+        {
+            _alsoHonestyLabel.Text = VerticalRecording.DescribeChoice(
+                _alsoSendToBox.SelectedItem?.ToString(), _recordPathBox.Text);
+            RefreshValidation();
+        };
         _recordToggle.CheckedChanged += (_, _) => RefreshValidation();
         _replayBufferToggle.CheckedChanged += (_, _) =>
         {
@@ -2804,8 +2887,7 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         _advancedToggle.Enabled = enabled;
         _recordToggle.Enabled = enabled;
         _saveACopyToggle.Enabled = enabled;
-        _recordPathBox.Enabled = enabled && (_recordToggle.Checked
-            || OutputDestination.IsRecordOnly(_platformBox.SelectedItem?.ToString()));
+        _recordPathBox.Enabled = enabled && UsesRecordingPath();
         _tlsVerifyToggle.Enabled = enabled;
         _tlsCaBox.Enabled = enabled;
         if (enabled)

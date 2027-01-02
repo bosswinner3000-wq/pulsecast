@@ -86,6 +86,10 @@ public static class ConfigurationService
                 prefs.Platform = OutputDestination.ToPlatform(prefs.Destination);
             }
 
+            prefs.Destination = OutputDestination.NormalizeSaved(prefs.Destination);
+            prefs.Platform = StreamingPlatform.NormalizeSaved(prefs.Platform);
+            prefs.AlsoSendTo = OutputDestination.NormalizeSaved(prefs.AlsoSendTo);
+
             preferences = prefs;
             return true;
         }
