@@ -128,6 +128,44 @@ public sealed class StallBlameTests : IDisposable
         }
     }
 
+    [Theory(Timeout = 20000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VideoEncoderLostDuringTheCheck_DoesNotEndTheOtherLane(bool replacePipes)
+    {
+        await using var session = Session();
+        await session.StartAsync();
+        await using var bridge = Bridge(session);
+        var limit = TimeSpan.FromSeconds(2);
+        var primary = Signal();
+        bridge.WatchLaneWrites(false, limit, () => primary.TrySetResult());
+        bridge.WatchLaneWrites(true, limit, () => { });
+        bridge.BeginAccept();
+        try
+        {
+            Drain(Connect(bridge.VideoPipePath), _ => { });
+            var audio = Connect(bridge.AudioPipePath);
+            await Block(audio);
+            var verticalAudio = Connect(bridge.VerticalAudioPipePath!);
+            var vertical = Connect(bridge.VerticalVideoPipePath!);
+            await Block(vertical);
+
+            // Audio reaching this lane means the check has begun.
+            await Block(verticalAudio);
+            Drain(verticalAudio, _ => { });
+            if (replacePipes) bridge.ReopenVerticalPipes();
+            else PipeTestIo.Close(vertical);
+            Drain(audio, _ => { });
+
+            await Task.Delay(limit);
+            Assert.False(primary.Task.IsCompleted, "A failed write was taken for recovery.");
+        }
+        finally
+        {
+            await bridge.StopAsync();
+        }
+    }
+
     private static CaptureSession Session() => new(
         new FakeVideoCaptureSource(W, H, 10, 20, 30, TimeSpan.FromMinutes(5)),
         new FakeAudioCaptureSource(AudioEndpointRole.Microphone), null);

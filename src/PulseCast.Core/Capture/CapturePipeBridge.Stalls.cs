@@ -106,14 +106,19 @@ public sealed partial class CapturePipeBridge
         _watchedPipes[audioLane, VerticalWriteWatchdog.Audio]!.Bypass();
         var patience = TimeSpan.FromSeconds(Math.Min(3, limit.TotalSeconds / 2));
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var resumed = false;
-        while (!resumed && clock.Elapsed < patience)
+        bool ended = false, resumed = false;
+        while (!ended && clock.Elapsed < patience)
         {
             await Task.Delay(20).ConfigureAwait(false);
-            lock (_landscapeGate) resumed = video.Since != since;
+            lock (_landscapeGate)
+            {
+                ended = video.Since != since;
+                resumed = video.LastDelivered >= since; // A later write may have finished too.
+            }
         }
 
-        var blamed = resumed ? audioLane : videoLane;
+        // A write that failed shows only that its encoder is gone, so nobody is blamed.
+        int? blamed = resumed ? audioLane : ended ? null : videoLane;
         lock (_landscapeGate)
         {
             if (_stopping) return;
@@ -128,10 +133,16 @@ public sealed partial class CapturePipeBridge
                 }
             }
 
-            Blame(blamed);
+            if (blamed is null)
+            {
+                for (var lane = 0; lane < 2; lane++) ArmLane(lane, watches[lane].Limit, watches[lane].OnStall);
+                return;
+            }
+
+            Blame(blamed.Value);
         }
 
-        try { watches[blamed].OnStall(); } catch { /* The encoder may already be gone. */ }
+        try { watches[blamed.Value].OnStall(); } catch { /* The encoder may already be gone. */ }
     }
 
     private void Blame(int lane)
@@ -164,6 +175,9 @@ public sealed partial class CapturePipeBridge
 
         public long Since { get; private set; } = long.MaxValue;
 
+        /// <summary>When the newest write that succeeded began.</summary>
+        public long LastDelivered { get; private set; }
+
         public void Adopt(VerticalWriteWatchdog watchdog)
         {
             if (Since != long.MaxValue) watchdog.Begin(stream);
@@ -182,6 +196,7 @@ public sealed partial class CapturePipeBridge
             }
 
             TaskCompletionSource? bypass = null;
+            var delivered = false;
             lock (owner._landscapeGate)
             {
                 Since = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -196,6 +211,7 @@ public sealed partial class CapturePipeBridge
                 if (bypass is null || write.IsCompleted)
                 {
                     await write.ConfigureAwait(false);
+                    delivered = true;
                     return;
                 }
 
@@ -207,11 +223,13 @@ public sealed partial class CapturePipeBridge
                 }
 
                 await task.ConfigureAwait(false);
+                delivered = true;
             }
             finally
             {
                 lock (owner._landscapeGate)
                 {
+                    if (delivered) LastDelivered = Since;
                     Since = long.MaxValue;
                     _bypass = null;
                     owner._laneWatchdogs[lane]?.End(stream);
