@@ -19,7 +19,7 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574de58880cc2c2d5d129f3480738734f837`) |
 | **Engine separation, slice 4: remote and hotkey commands (PR #35)** | **Merged** (`c607c8bf7e426d9d2ba2db1eb37ed6a396aac786`) |
 | **Engine separation, slice 5: cameras and layouts (PR #46)** | **Merged** (`62bc7c63178636d0e3027ca9e02a3b1c0420f586`) |
-| **Saved layouts and sources** | **In review on `cursor/saved-layouts-8a28`** |
+| **Saved layouts and sources** | **Merged (#51, `f6e1acf`)** |
 | **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
 
 | **Engine separation, slice 5: cameras and layouts** | **In review on `cursor/core-cameras-layouts-8a28`** |
@@ -51,7 +51,7 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 ## Saved layouts and sources
 
-`SavedLayouts` in Core keeps the layout, layers, vertical placement, and camera choice in the versioned `pulsecast-layouts.json`, beside `pulsecast.json` so updates keep it. The file has no fields for stream keys or destinations. A missing camera is remembered until it is plugged in or the user picks another. An unreadable file is set aside and defaults load. The screen or window is picked again after each launch. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
+`SavedLayouts` in Core keeps the layout, layers, vertical placement, and camera choice in the versioned `pulsecast-layouts.json`, beside `pulsecast.json` so updates keep it. The file has no fields for stream keys or destinations. A missing camera is remembered until it is plugged in or the user picks another, including when it is unplugged mid-session. The camera picker shows the restored webcam. An unreadable file is set aside and defaults load. The screen or window is picked again after each launch. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## WPF interface
 
