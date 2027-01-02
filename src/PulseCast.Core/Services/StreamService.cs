@@ -1998,17 +1998,20 @@ public sealed class StreamService : IAsyncDisposable
 
         Preview.Changed -= OnPreviewFrameForOutputs;
         _previewOutputsAttached = false;
+        Replay.EndTimeline();
     }
 
     private void OnPreviewFrameForOutputs()
     {
+        // Read before copying so a frame from before Privacy off is never admitted.
+        var replayEpoch = Replay.Epoch;
         if (!Preview.TryGetLatest(out var bgra, out var width, out var height) || bgra.Length == 0)
         {
             return;
         }
 
         var fps = _activeConfig?.CaptureFrameRate > 0 ? _activeConfig.CaptureFrameRate : 30.0;
-        Replay.AdmitFrame(bgra, width, height, TimeSpan.FromSeconds(1.0 / fps));
+        Replay.QueueFrame(bgra, width, height, TimeSpan.FromSeconds(1.0 / fps), replayEpoch);
         VirtualCamera.PushFrame(bgra);
         if (Studio.IsEnabled)
         {
