@@ -226,7 +226,7 @@ public class MainWindowTests
         foreach (var c in controls)
         {
             Assert.False(string.IsNullOrWhiteSpace(UIElementAutomationPeer.CreatePeerForElement(c).GetName()), $"{c.GetType().Name} has no name");
-            Assert.Same(w.FindResource("FocusRing"), c.FocusVisualStyle);
+            Assert.Same(c.FindResource("FocusRing"), c.FocusVisualStyle);
         }
 
         var peer = UIElementAutomationPeer.CreatePeerForElement(w.SourcesPanel);

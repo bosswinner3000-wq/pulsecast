@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using PulseCast.App.Models;
 
 namespace PulseCast.App.Services;
 
@@ -136,18 +137,25 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
         Directory.CreateDirectory(dataDirectory);
         var config = Path.Combine(dataDirectory, AppDataPaths.ConfigFileName);
         var savedConfig = Path.Combine(SettingsDirectory, AppDataPaths.ConfigFileName);
-        var current = ReadObject(config);
-        var hasPrimary = File.Exists(Path.Combine(dataDirectory, StreamKeyStore.FileName(StreamKeySlot.Primary)));
-        var hasAlso = File.Exists(Path.Combine(dataDirectory, StreamKeyStore.FileName(StreamKeySlot.Also)));
+        // Read choices the way the app does. A missing, empty, or malformed file states no choice.
+        var current = LoadChoices(config);
+        var hasPrimary = KeyMayExist(StreamKeySlot.Primary);
+        var hasAlso = KeyMayExist(StreamKeySlot.Also);
 
         foreach (var file in Directory.EnumerateFiles(SettingsDirectory, "*.json"))
         {
             var name = Path.GetFileName(file);
             var bytes = File.ReadAllBytes(file);
-            if (name == AppDataPaths.ConfigFileName && ReadObject(file) is { } saved
-                && KeepKeyChoices(saved, current, hasPrimary, hasAlso))
+            // A malformed snapshot is restored as is; the app keeps saved keys when it cannot read settings.
+            if (name == AppDataPaths.ConfigFileName && LoadChoices(file) is { } before && ReadObject(file) is { } saved
+                && KeepKeyChoices(saved, before, current, hasPrimary, hasAlso))
             {
                 bytes = Serialize(saved);
+            }
+            else if (name == AppDataPaths.ConfigFileName && IsBlank(file))
+            {
+                var fresh = new JsonObject();
+                if (KeepKeyChoices(fresh, new StreamPreferences(), current, hasPrimary, hasAlso)) bytes = Serialize(fresh);
             }
 
             WriteAtomic(Path.Combine(dataDirectory, name), bytes);
@@ -159,24 +167,55 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
             File.Delete(Path.Combine(dataDirectory, AppDataPaths.LayoutsFileName));
         }
 
-        if (!File.Exists(savedConfig) && File.Exists(config))
+        if (!File.Exists(savedConfig))
         {
             var fresh = new JsonObject();
-            if (KeepKeyChoices(fresh, current, hasPrimary, hasAlso)) WriteAtomic(config, Serialize(fresh));
+            if (KeepKeyChoices(fresh, new StreamPreferences(), current, hasPrimary, hasAlso)) WriteAtomic(config, Serialize(fresh));
             else File.Delete(config);
+        }
+    }
+
+    private static bool IsBlank(string path) => string.IsNullOrWhiteSpace(File.ReadAllText(path));
+
+    private static StreamPreferences? LoadChoices(string path)
+    {
+        try
+        {
+            return File.Exists(path) && !IsBlank(path) && ConfigurationService.TryLoad(path, out var prefs) ? prefs : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private bool KeyMayExist(StreamKeySlot slot)
+    {
+        try
+        {
+            return (File.GetAttributes(Path.Combine(dataDirectory, StreamKeyStore.FileName(slot))) & FileAttributes.Directory) == 0;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
         }
     }
 
     // The current choice wins: restoring an older "off" would
     // make the next launch delete it, and restoring an older "on" would undo opting out.
-    private static bool KeepKeyChoices(JsonObject saved, JsonObject? current, bool hasPrimary, bool hasAlso) =>
-        KeepKeyChoice(saved, current, "SaveKeyForReuse", hasPrimary)
-        | KeepKeyChoice(saved, current, "SaveAlsoKeyForReuse", hasAlso);
+    // With no readable current choice, an existing key is always kept.
+    private static bool KeepKeyChoices(JsonObject saved, StreamPreferences before, StreamPreferences? current, bool hasPrimary, bool hasAlso) =>
+        KeepKeyChoice(saved, "SaveKeyForReuse", before.SaveKeyForReuse,
+            current?.SaveKeyForReuse ?? (hasPrimary || before.SaveKeyForReuse))
+        | KeepKeyChoice(saved, "SaveAlsoKeyForReuse", before.SaveAlsoKeyForReuse,
+            current?.SaveAlsoKeyForReuse ?? (hasAlso || before.SaveAlsoKeyForReuse));
 
-    private static bool KeepKeyChoice(JsonObject saved, JsonObject? current, string name, bool hasKey)
+    private static bool KeepKeyChoice(JsonObject saved, string name, bool before, bool wanted)
     {
-        var before = Flag(saved, name);
-        var wanted = current is not null ? Flag(current, name) : hasKey || before;
         if (before == wanted) return false;
         foreach (var key in saved.Select(p => p.Key).Where(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray())
         {
@@ -186,10 +225,6 @@ internal sealed class UpdateRollbackStore(string root, string dataDirectory)
         saved[name] = wanted;
         return true;
     }
-
-    private static bool Flag(JsonObject obj, string name) =>
-        obj.Any(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase)
-                     && p.Value is JsonValue v && v.TryGetValue<bool>(out var on) && on);
 
     private static JsonObject? ReadObject(string path)
     {
