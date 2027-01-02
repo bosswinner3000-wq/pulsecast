@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 using PulseCast.App.Services;
 using PulseCast.App.Tests.Fakes;
@@ -30,6 +31,12 @@ public class MainFormStartStopTests
                 };
                 form.Show();
                 Application.DoEvents();
+                // DoEvents drops the UI context that Application.Run keeps, which would move
+                // start and stop continuations onto the thread pool.
+                WindowsFormsSynchronizationContext.AutoInstall = false;
+                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                var session = (StreamSessionController)typeof(MainForm)
+                    .GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
                 T Find<T>(string name) where T : Control => (T)form.Controls.Find(name, true)[0];
 
                 Find<ComboBox>("destinationComboBox").SelectedItem = OutputDestination.LocalTest;
@@ -51,16 +58,17 @@ public class MainFormStartStopTests
 
                 stop.PerformClick();
                 // "Stopped" can arrive before the start call unwinds, so wait for the final "Ready".
-                Pump(() => start.Enabled && status.Text == "Ready", status);
+                Pump(() => session.StopInFlight.IsCompleted && start.Enabled && status.Text == "Ready", status);
                 Assert.False(stop.Enabled);
                 Assert.True(Find<TextBox>("serverUrlTextBox").Enabled);
 
                 start.PerformClick();
-                Pump(() => activity.Text.StartsWith("Launch args:", StringComparison.Ordinal)
+                Pump(() => !session.StartRequested && activity.Text.StartsWith("Launch args:", StringComparison.Ordinal)
                     && status.Text.StartsWith("Running", StringComparison.Ordinal), status);
                 Find<Button>("privacyOffButton").PerformClick();
                 Assert.True(service.Preview.IsPrivacyCoverVisible);
-                Pump(() => start.Enabled && status.Text.StartsWith("Stream ended", StringComparison.Ordinal), status);
+                Pump(() => session.StopInFlight.IsCompleted && start.Enabled
+                    && status.Text.StartsWith("Stream ended", StringComparison.Ordinal), status);
                 Assert.False(stop.Enabled);
                 Assert.Equal(StreamStatus.Stopped, service.Status);
                 Assert.True(service.Preview.IsPrivacyCoverVisible);
@@ -68,6 +76,10 @@ public class MainFormStartStopTests
             catch (Exception ex)
             {
                 fault = ex;
+            }
+            finally
+            {
+                WindowsFormsSynchronizationContext.AutoInstall = true;
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
