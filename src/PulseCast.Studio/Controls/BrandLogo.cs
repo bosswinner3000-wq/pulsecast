@@ -91,4 +91,9 @@ public static class AboutInfo
 {
     public static string VersionText { get; } =
         "Version " + (typeof(AboutInfo).Assembly.GetName().Version?.ToString(3) ?? "unknown");
+
+    public static string CopyrightText { get; } =
+        "Copyright © 2026-2027 Colin Letourneau. All rights reserved. " +
+        "This covers Colin Letourneau's own PulseCast code. Unauthorized copying is prohibited. " +
+        "Third-party components such as FFmpeg keep their own licenses.";
 }

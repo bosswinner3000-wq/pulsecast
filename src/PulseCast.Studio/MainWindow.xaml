@@ -296,6 +296,8 @@
                                         <TextBlock Text="{x:Static c:AboutInfo.VersionText}" Style="{StaticResource MutedText}" />
                                     </StackPanel>
                                 </StackPanel>
+                                <TextBlock x:Name="AboutCopyright" Text="{x:Static c:AboutInfo.CopyrightText}" Style="{StaticResource MutedText}"
+                                           TextWrapping="Wrap" Margin="0,8,0,0" />
                                 <ContentControl x:Name="AboutToolsHost" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource AboutToolsView}" />
                             </StackPanel>
                         </ScrollViewer>

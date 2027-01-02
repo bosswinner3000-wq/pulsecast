@@ -17,7 +17,8 @@ Clone:
 https://github.com/bosswinner3000-wq/pulsecast.git
 ```
 
-Issues, pull requests, Windows CI, and releases for PulseCast live on that GitHub project.
+Issues, pull requests, and Windows CI for PulseCast live on that GitHub project.
+Releases and app updates come from the public [pulsecast-releases](https://github.com/bosswinner3000-wq/pulsecast-releases) repository.
 The former GitLab project and older GitHub mirrors are historical; do not treat them as active development remotes.
 
 ## Project docs and safety rules
@@ -38,3 +39,10 @@ The former GitLab project and older GitHub mirrors are historical; do not treat 
 - Simple UI
 - OBS benchmarking
 - Native Windows capture in future milestones
+
+## Copyright
+
+Copyright (c) 2026-2027 Colin Letourneau. All rights reserved.
+
+This covers Colin Letourneau's own PulseCast code. Unauthorized copying is prohibited. See [`LICENSE`](LICENSE).
+Third-party components such as FFmpeg keep their own licenses.
