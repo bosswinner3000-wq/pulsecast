@@ -27,6 +27,14 @@ public static class WasapiEndpointEnumerator
     internal static IReadOnlyList<AudioEndpointInfo> EnumerateAllRenderDevices()
         => Enumerate(AudioEndpointRole.Loopback, eDataFlow.eRender, requireAll: true);
 
+    /// <summary>Null when listing failed, so a failure is not mistaken for a PC without devices.</summary>
+    internal static IReadOnlyList<AudioEndpointInfo>? TryEnumerate(AudioEndpointRole role)
+    {
+        var list = Enumerate(role, role == AudioEndpointRole.Microphone ? eDataFlow.eCapture : eDataFlow.eRender,
+            requireAll: false, out var failed);
+        return failed && list.Count == 0 ? null : list;
+    }
+
     public static AudioEndpointInfo ResolveMicrophone(string? requestedId)
         => Resolve(requestedId, EnumerateMicrophones(), DefaultMicrophoneId, "Default microphone", AudioEndpointRole.Microphone);
 
@@ -55,8 +63,13 @@ public static class WasapiEndpointEnumerator
         return match ?? (list.FirstOrDefault(e => e.IsDefault) ?? list[0]);
     }
 
-    private static unsafe IReadOnlyList<AudioEndpointInfo> Enumerate(AudioEndpointRole role, eDataFlow flow, bool requireAll = false)
+    private static IReadOnlyList<AudioEndpointInfo> Enumerate(AudioEndpointRole role, eDataFlow flow, bool requireAll = false)
+        => Enumerate(role, flow, requireAll, out _);
+
+    private static unsafe IReadOnlyList<AudioEndpointInfo> Enumerate(
+        AudioEndpointRole role, eDataFlow flow, bool requireAll, out bool failed)
     {
+        failed = false;
         var results = new List<AudioEndpointInfo>();
         uint activeCount = 0;
         IMMDeviceEnumerator? enumerator = null;
@@ -89,6 +102,7 @@ public static class WasapiEndpointEnumerator
             if (enumerator.EnumAudioEndpoints(flow, (int)DeviceState.Active, out var collectionPtr) != 0
                 || collectionPtr == IntPtr.Zero)
             {
+                failed = true;
                 return results;
             }
 
@@ -96,6 +110,7 @@ public static class WasapiEndpointEnumerator
             {
                 if (CollectionGetCount(collectionPtr, out var count) != 0)
                 {
+                    failed = true;
                     return results;
                 }
 
@@ -147,6 +162,7 @@ public static class WasapiEndpointEnumerator
         }
         catch (COMException)
         {
+            failed = true;
             // Enumeration failed — return empty; callers treat as unavailable.
         }
         finally
@@ -157,6 +173,7 @@ public static class WasapiEndpointEnumerator
             }
         }
 
+        if (results.Count != activeCount) failed = true;
         return requireAll && results.Count != activeCount ? [] : results;
     }
 

@@ -17,30 +17,59 @@ public static class CaptureSessionFactory
     {
         ArgumentNullException.ThrowIfNull(videoItem);
         var (mic, loop) = CreateAudio(microphoneDeviceId, loopbackDeviceId);
-        var video = new WgcCaptureSource(videoItem);
-        return new CaptureSession(video, mic, loop, mixer: mixer) { MonitorPlaybackEnabled = true };
+        return Create(new WgcCaptureSource(videoItem), mic, loop, mixer);
     }
+
+    internal static CaptureSession Create(
+        IVideoCaptureSource? video,
+        IAudioCaptureSource? microphone,
+        IAudioCaptureSource? loopback,
+        AudioMixer? mixer)
+        => new(video, microphone, loopback, mixer: mixer) { MonitorPlaybackEnabled = true, RealAudioDevices = true };
 
     internal static (IAudioCaptureSource? Microphone, IAudioCaptureSource? Loopback) CreateAudio(
         string? microphoneDeviceId,
         string? loopbackDeviceId)
-    {
-        var micInfo = WasapiEndpointEnumerator.ResolveMicrophone(microphoneDeviceId);
-        var loopInfo = WasapiEndpointEnumerator.ResolveLoopback(loopbackDeviceId);
+        => CreateAudio(
+            microphoneDeviceId,
+            loopbackDeviceId,
+            WasapiEndpointEnumerator.TryEnumerate(AudioEndpointRole.Microphone),
+            WasapiEndpointEnumerator.TryEnumerate(AudioEndpointRole.Loopback));
 
-        // Resolve() may rewrite Id to the default sentinel; map back to a real device id for WASAPI open.
-        var mic = new WasapiCaptureSource(ResolveConcrete(micInfo, WasapiEndpointEnumerator.EnumerateMicrophones()));
-        var loop = new WasapiCaptureSource(ResolveConcrete(loopInfo, WasapiEndpointEnumerator.EnumerateLoopbackRenderDevices()));
-        return (mic, loop);
+    /// <summary>A null list means listing failed; an empty list means there are no devices.</summary>
+    internal static (IAudioCaptureSource? Microphone, IAudioCaptureSource? Loopback) CreateAudio(
+        string? microphoneDeviceId,
+        string? loopbackDeviceId,
+        IReadOnlyList<AudioEndpointInfo>? microphones,
+        IReadOnlyList<AudioEndpointInfo>? loopbacks)
+        => (CreateSource(microphoneDeviceId, microphones, WasapiEndpointEnumerator.DefaultMicrophoneId, AudioEndpointRole.Microphone),
+            CreateSource(loopbackDeviceId, loopbacks, WasapiEndpointEnumerator.DefaultLoopbackId, AudioEndpointRole.Loopback));
+
+    /// <summary>Null when this PC has no such device, so the session runs without it.</summary>
+    private static IAudioCaptureSource? CreateSource(
+        string? requestedId,
+        IReadOnlyList<AudioEndpointInfo>? list,
+        string defaultId,
+        AudioEndpointRole role)
+    {
+        var id = string.IsNullOrWhiteSpace(requestedId) ? defaultId : requestedId;
+        if (list is null)
+        {
+            // Listing failed: open the chosen device, or the Windows default, and fail loudly if that cannot open.
+            var isDefault = id.StartsWith("@default/", StringComparison.OrdinalIgnoreCase);
+            return new WasapiCaptureSource(new AudioEndpointInfo(id, id, role, isDefault));
+        }
+
+        if (list.Count == 0)
+        {
+            return null;
+        }
+
+        return new WasapiCaptureSource(ResolveConcrete(new AudioEndpointInfo(id, id, role, IsDefault: true), list));
     }
 
     private static AudioEndpointInfo ResolveConcrete(AudioEndpointInfo resolved, IReadOnlyList<AudioEndpointInfo> list)
     {
-        if (list.Count == 0)
-        {
-            return resolved;
-        }
-
         if (resolved.Id.StartsWith("@default/", StringComparison.OrdinalIgnoreCase))
         {
             var concrete = list.FirstOrDefault(e => e.IsDefault) ?? list[0];
