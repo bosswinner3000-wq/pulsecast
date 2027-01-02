@@ -7,7 +7,7 @@ namespace PulseCast.App.Tests;
 
 /// <summary>
 /// Milestone 1.5 mock hardware matrix: Auto encoder probe / selection / fallback
-/// across NVENC, QSV, AMF, and x264 without a Dell GPU.
+/// across NVENC, QSV, AMF, and Windows without a Dell GPU.
 /// </summary>
 public class MockHardwareEncoderMatrixTests
 {
@@ -17,7 +17,7 @@ public class MockHardwareEncoderMatrixTests
     [InlineData("h264_amf", "AMF", "h264_amf")]
     public async Task Probe_Auto_SelectsListedHardwareEncoder(string hardwareId, string label, string expectedId)
     {
-        var runner = new FakeFfmpegProbeRunner(["libx264", hardwareId]);
+        var runner = new FakeFfmpegProbeRunner(["h264_mf", hardwareId]);
         var probe = new FfmpegProbe(runner);
         var result = await probe.ProbeAsync("ffmpeg-mock", verifyHardwareRuntime: true);
 
@@ -34,7 +34,7 @@ public class MockHardwareEncoderMatrixTests
     public async Task Probe_Auto_FallsThroughNvencThenQsvThenAmf_WhenRuntimeFails()
     {
         var runner = new FakeFfmpegProbeRunner(
-            ["libx264", "h264_nvenc", "h264_qsv", "h264_amf"],
+            ["h264_mf", "h264_nvenc", "h264_qsv", "h264_amf"],
             runtimeOkHardware: ["h264_amf"]);
         var probe = new FfmpegProbe(runner);
         var result = await probe.ProbeAsync("ffmpeg-mock", verifyHardwareRuntime: true);
@@ -50,29 +50,29 @@ public class MockHardwareEncoderMatrixTests
     }
 
     [Fact]
-    public async Task Probe_Auto_FallsBackToX264_WhenAllHardwareRuntimeProbesFail()
+    public async Task Probe_Auto_FallsBackToWindows_WhenAllHardwareRuntimeProbesFail()
     {
         var runner = new FakeFfmpegProbeRunner(
-            ["libx264", "h264_nvenc", "h264_qsv", "h264_amf"],
+            ["h264_mf", "h264_nvenc", "h264_qsv", "h264_amf"],
             runtimeOkHardware: []);
         var probe = new FfmpegProbe(runner);
         var result = await probe.ProbeAsync("ffmpeg-mock", verifyHardwareRuntime: true);
 
-        Assert.Contains("libx264", result.EncoderIds);
+        Assert.Contains("h264_mf", result.EncoderIds);
         Assert.DoesNotContain("h264_nvenc", result.EncoderIds);
         Assert.DoesNotContain("h264_qsv", result.EncoderIds);
         Assert.DoesNotContain("h264_amf", result.EncoderIds);
 
         var selection = EncoderSelectionPolicy.Select(EncoderLabels.Auto, result);
-        Assert.Equal(EncoderLabels.X264, selection.SelectedLabel);
-        Assert.Equal("libx264", selection.FfmpegId);
+        Assert.Equal(EncoderLabels.Windows, selection.SelectedLabel);
+        Assert.Equal("h264_mf", selection.FfmpegId);
         Assert.True(selection.FellBack);
     }
 
     [Fact]
     public async Task Probe_VersionTimeout_IsReportedAsFailure()
     {
-        var runner = new FakeFfmpegProbeRunner(["libx264", "h264_nvenc"], versionTimeout: true);
+        var runner = new FakeFfmpegProbeRunner(["h264_mf", "h264_nvenc"], versionTimeout: true);
         var probe = new FfmpegProbe(runner);
         var result = await probe.ProbeAsync("ffmpeg-mock", verifyHardwareRuntime: true);
 
@@ -84,13 +84,13 @@ public class MockHardwareEncoderMatrixTests
     [InlineData("h264_nvenc", "NVENC")]
     [InlineData("h264_qsv", "QSV")]
     [InlineData("h264_amf", "AMF")]
-    [InlineData(null, "x264")]
+    [InlineData(null, "Windows")]
     public async Task StartAsync_AutoProbe_LaunchesSelectedEncoder(string? hardwareId, string expectedLabel)
     {
         var listed = hardwareId is null
-            ? new[] { "libx264" }
-            : new[] { "libx264", hardwareId };
-        var expectedId = hardwareId ?? "libx264";
+            ? new[] { "h264_mf" }
+            : new[] { "h264_mf", hardwareId };
+        var expectedId = hardwareId ?? "h264_mf";
         var stub = MockHardwareHarness.CreateStubFfmpeg(out var dir);
         var captured = new List<string[]>();
         StreamService? service = null;
@@ -125,7 +125,7 @@ public class MockHardwareEncoderMatrixTests
         {
             service = MockHardwareHarness.CreateIdleService(stub, captured);
             service.EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(
-                ["libx264", "h264_nvenc", "h264_qsv"],
+                ["h264_mf", "h264_nvenc", "h264_qsv"],
                 runtimeOkHardware: ["h264_qsv"]));
 
             await service.StartAsync(MockHardwareHarness.SyntheticConfig(EncoderLabels.Auto));
@@ -157,7 +157,7 @@ public class MockHardwareEncoderMatrixTests
             })
             {
                 FfmpegPath = stub,
-                EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["libx264"], versionTimeout: true)),
+                EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf"], versionTimeout: true)),
                 GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
                 ForcedExitDeadline = TimeSpan.FromSeconds(2),
                 DrainDeadline = TimeSpan.FromMilliseconds(200)
@@ -175,7 +175,7 @@ public class MockHardwareEncoderMatrixTests
     }
 
     [Fact(Timeout = 20000)]
-    public async Task StartAsync_HardwareLaunchFailure_FallsBackToX264()
+    public async Task StartAsync_HardwareLaunchFailure_FallsBackToWindows()
     {
         var stub = MockHardwareHarness.CreateStubFfmpeg(out var dir);
         var calls = 0;
@@ -197,7 +197,7 @@ public class MockHardwareEncoderMatrixTests
             {
                 FfmpegPath = stub,
                 AllowEncoderFallback = true,
-                EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["libx264", "h264_nvenc"])),
+                EncoderProbe = new FfmpegProbe(new FakeFfmpegProbeRunner(["h264_mf", "h264_nvenc"])),
                 GracefulQuitDeadline = TimeSpan.FromMilliseconds(200),
                 ForcedExitDeadline = TimeSpan.FromSeconds(2),
                 DrainDeadline = TimeSpan.FromMilliseconds(200)
@@ -207,8 +207,8 @@ public class MockHardwareEncoderMatrixTests
             Assert.Equal(StreamStatus.Running, service.Status);
             Assert.Equal(2, calls);
             Assert.True(service.LastEncoderSelection!.FellBack);
-            Assert.Equal("libx264", service.LastEncoderSelection.FfmpegId);
-            Assert.Contains("libx264", secondArgs ?? Array.Empty<string>());
+            Assert.Equal("h264_mf", service.LastEncoderSelection.FfmpegId);
+            Assert.Contains("h264_mf", secondArgs ?? Array.Empty<string>());
             Assert.DoesNotContain("h264_nvenc", secondArgs ?? Array.Empty<string>());
 
             await service.StopAsync();

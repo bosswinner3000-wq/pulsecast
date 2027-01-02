@@ -293,7 +293,7 @@ public class SessionCommandControllerTests : IAsyncLifetime
 
     private sealed class FakeView : IStreamSessionView, ISessionCommandView
     {
-        public StreamConfig Config { get; } = MockHardwareHarness.SyntheticConfig(EncoderLabels.X264, "libx264");
+        public StreamConfig Config { get; } = MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows, "h264_mf");
         public Func<Task> Start { get; set; } = () => Task.CompletedTask;
         public Action SyncReplay { get; set; } = () => { };
         public Task LastStart { get; private set; } = Task.CompletedTask;

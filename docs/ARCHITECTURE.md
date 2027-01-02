@@ -46,3 +46,6 @@ by repeating the latest frame (at most 1 second per catch-up). `StreamHealthMoni
 3-second window and does not count those repeats as real frames.
 The pipeline bridge to FFmpeg remains CPU named
 pipes.
+
+Auto selects NVENC, QSV, AMF, then the Windows Media Foundation encoder (`h264_mf`), which also
+encodes replays. See `docs/FFMPEG.md`.

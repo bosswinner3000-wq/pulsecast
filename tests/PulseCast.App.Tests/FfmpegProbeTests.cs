@@ -36,13 +36,13 @@ public class FfmpegProbeTests
             Encoders:
              V..... = Video
              A..... = Audio
-             V..... libx264              libx264 H.264 / AVC
+             V..... h264_mf              H264 via MediaFoundation
              V..... h264_nvenc           NVIDIA NVENC H.264 encoder
              A..... aac                  AAC (Advanced Audio Coding)
             """;
 
         var ids = FfmpegProbe.ParseEncoderIds(sample);
-        Assert.Contains("libx264", ids);
+        Assert.Contains("h264_mf", ids);
         Assert.Contains("h264_nvenc", ids);
         Assert.Contains("aac", ids);
     }
@@ -58,7 +58,7 @@ public class FfmpegProbeTests
             TimedOut: false));
         runner.Enqueue(new ProcessOutputResult(
             0,
-            " V..... libx264              libx264 H.264\n V..... h264_qsv             Intel Quick Sync\n",
+            " V..... h264_mf              H264 via MediaFoundation\n V..... h264_qsv             Intel Quick Sync\n",
             string.Empty,
             TimedOut: false));
 
@@ -67,9 +67,9 @@ public class FfmpegProbeTests
 
         Assert.Null(result.Failure);
         Assert.Equal("ffmpeg version 6.1.1 Copyright (c) 2000-2023", result.VersionLine);
-        Assert.Contains("libx264", result.EncoderIds);
+        Assert.Contains("h264_mf", result.EncoderIds);
         Assert.Contains("h264_qsv", result.EncoderIds);
-        Assert.True(FfmpegProbe.SupportsVideoEncoder(result, "libx264"));
+        Assert.True(FfmpegProbe.SupportsVideoEncoder(result, "h264_mf"));
     }
 
     [Fact]
@@ -96,22 +96,53 @@ public class FfmpegProbeTests
             TimedOut: false));
         runner.Enqueue(new ProcessOutputResult(
             0,
-            " V..... libx264              libx264 H.264\n V..... h264_nvenc           NVIDIA\n V..... h264_qsv             QSV\n",
+            " V..... h264_mf              H264 via MediaFoundation\n V..... h264_nvenc           NVIDIA\n V..... h264_qsv             QSV\n",
             string.Empty,
             TimedOut: false));
         // Runtime encode for nvenc fails, qsv succeeds.
         runner.Enqueue(new ProcessOutputResult(1, string.Empty, "NVENC missing", TimedOut: false));
+        runner.Enqueue(new ProcessOutputResult(0, string.Empty, string.Empty, TimedOut: false));
+        // h264_mf is verified last.
         runner.Enqueue(new ProcessOutputResult(0, string.Empty, string.Empty, TimedOut: false));
 
         var probe = new FfmpegProbe(runner);
         var result = await probe.ProbeAsync(@"C:\tools\ffmpeg.exe", verifyHardwareRuntime: true);
 
         Assert.Null(result.Failure);
-        Assert.Contains("libx264", result.EncoderIds);
+        Assert.Contains("h264_mf", result.EncoderIds);
         Assert.DoesNotContain("h264_nvenc", result.EncoderIds);
         Assert.Contains("h264_qsv", result.EncoderIds);
         Assert.True(FfmpegProbe.IsHardwareEncoderId("h264_nvenc"));
-        Assert.False(FfmpegProbe.IsHardwareEncoderId("libx264"));
+        Assert.False(FfmpegProbe.IsHardwareEncoderId("h264_mf"));
+    }
+
+    [Fact]
+    public void ParseEncoderIds_ReadsRealFlagColumns()
+    {
+        var ids = FfmpegProbe.ParseEncoderIds(
+            " V....D h264_mf              H264 via MediaFoundation (codec h264)\n" +
+            " VFS..D h264_nvenc           NVIDIA\n A....D aac                  AAC\n");
+        Assert.Equal(["h264_mf", "h264_nvenc", "aac"], ids);
+    }
+
+    [Theory]
+    [InlineData("Auto")]
+    [InlineData("Windows")]
+    [InlineData("NVENC")]
+    public async Task ProbeAsync_FailedMediaFoundationEncode_ExplainsMediaFeaturePack(string requested)
+    {
+        var runner = new FakeRunner();
+        runner.Enqueue(new ProcessOutputResult(0, "ffmpeg version 8.0\n", string.Empty, TimedOut: false));
+        runner.Enqueue(new ProcessOutputResult(0, " V....D h264_mf   H264 via MediaFoundation\n", string.Empty, TimedOut: false));
+        runner.Enqueue(new ProcessOutputResult(1, string.Empty, "could not find any MFT", TimedOut: false));
+
+        var result = await new FfmpegProbe(runner).ProbeAsync("ffmpeg", verifyHardwareRuntime: true);
+        var selection = EncoderSelectionPolicy.Select(requested, result);
+
+        Assert.True(result.FallbackRuntimeFailed);
+        Assert.DoesNotContain("h264_mf", result.EncoderIds);
+        Assert.Empty(selection.FfmpegId);
+        Assert.Contains("Media Feature Pack", selection.Explanation);
     }
 
     [Fact]
@@ -122,7 +153,7 @@ public class FfmpegProbeTests
         runner.Enqueue(new ProcessOutputResult(1, string.Empty, "fail", TimedOut: false));
 
         var probe = new FfmpegProbe(runner);
-        Assert.True(await probe.TryRuntimeEncodeAsync("ffmpeg", "libx264"));
+        Assert.True(await probe.TryRuntimeEncodeAsync("ffmpeg", "h264_mf"));
         Assert.False(await probe.TryRuntimeEncodeAsync("ffmpeg", "h264_nvenc"));
     }
 

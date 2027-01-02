@@ -21,8 +21,8 @@ public class MockHardwareRtmpsRecordingTests
         {
             service = MockHardwareHarness.CreateIdleService(stub, captured);
             var config = MockHardwareHarness.SyntheticConfig(
-                EncoderLabels.X264,
-                resolved: "libx264",
+                EncoderLabels.Windows,
+                resolved: "h264_mf",
                 serverUrl: "rtmps://ingest.example.com/app");
             config.TlsCaFilePath = Path.Combine(dir, "ca.pem");
 
@@ -61,7 +61,7 @@ public class MockHardwareRtmpsRecordingTests
         {
             Assert.False(Directory.Exists(recordingDir));
             service = MockHardwareHarness.CreateIdleService(stub, captured);
-            var config = MockHardwareHarness.SyntheticConfig(EncoderLabels.X264, resolved: "libx264");
+            var config = MockHardwareHarness.SyntheticConfig(EncoderLabels.Windows, resolved: "h264_mf");
             config.RecordLocally = true;
             config.LocalRecordingPath = recordingPath;
 
@@ -100,8 +100,8 @@ public class MockHardwareRtmpsRecordingTests
         {
             service = MockHardwareHarness.CreateIdleService(stub, captured);
             var config = MockHardwareHarness.SyntheticConfig(
-                EncoderLabels.X264,
-                resolved: "libx264",
+                EncoderLabels.Windows,
+                resolved: "h264_mf",
                 serverUrl: "rtmps://ingest.example.com/app");
             config.RecordLocally = true;
             config.LocalRecordingPath = Path.Combine(dir, "copy.mp4");
@@ -168,8 +168,8 @@ public class MockHardwareRtmpsRecordingTests
             };
 
             var config = MockHardwareHarness.SyntheticConfig(
-                EncoderLabels.X264,
-                resolved: "libx264",
+                EncoderLabels.Windows,
+                resolved: "h264_mf",
                 serverUrl: "rtmps://ingest.example.com/app");
             var start = service.StartAsync(config);
             await runningAgain.Task.WaitAsync(TimeSpan.FromSeconds(10));

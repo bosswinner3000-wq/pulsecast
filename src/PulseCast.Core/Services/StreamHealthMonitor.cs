@@ -70,7 +70,8 @@ public sealed class StreamHealthMonitor
     /// <summary>
     /// First progress samples skipped after start and after reconnect.
     /// Ten samples is about 5 seconds at FFmpeg's 0.5 s progress cadence.
-    /// A healthy 720p libx264 veryfast ramp stays under 0.90x for nine samples.
+    /// Calibrated on a 720p libx264 ramp that stayed under 0.90x for nine samples.
+    /// Synthetic 720p and 1080p h264_mf encodes stayed above 1.0x, so the count is unchanged.
     /// </summary>
     public const int DefaultWarmupSamples = 10;
 

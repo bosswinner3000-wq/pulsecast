@@ -165,9 +165,71 @@ public class ReplayBufferTests
         var args = FfmpegReplayMp4Muxer.BuildArgumentList(@"C:\tmp\frame_%05d.jpg", 30, @"C:\tmp\out.mp4");
         Assert.Contains("-f", args);
         Assert.Contains("image2", args);
-        Assert.Contains("libx264", args);
+        Assert.Contains("h264_mf", args);
         Assert.Contains("yuv420p", args);
         Assert.Contains("+faststart", args);
+        Assert.Contains("-b:v", args);
+        Assert.Contains("120", FfmpegReplayMp4Muxer.BuildArgumentList("f", 300, "o"));
+    }
+
+    [Fact]
+    public void FfmpegMuxer_MissingMediaFoundation_ExplainsMediaFeaturePack()
+    {
+        Assert.Contains("Media Feature Pack", FfmpegReplayMp4Muxer.DescribeFailure("[h264_mf] could not find any MFT for the given media type"));
+        Assert.DoesNotContain("Media Feature Pack", FfmpegReplayMp4Muxer.DescribeFailure("disk full"));
+    }
+
+    [RealH264MfFact]
+    public void FfmpegMuxer_RealH264Mf_WritesMp4ForTinyFrames() => AssertRealMux(16, 16);
+
+    [RealH264MfFact]
+    public void FfmpegMuxer_RealH264Mf_WritesMp4ForOddFrames()
+    {
+        AssertRealMux(321, 181);
+
+        // Frames from the background encoder go through the same h264_mf muxer.
+        var dir = Path.Combine(Path.GetTempPath(), "pulsecast-replay-" + Guid.NewGuid().ToString("N"));
+        var now = TimeSpan.Zero;
+        var frame = ReplayJpeg.SolidBgra(321, 181, 32, 64, 96);
+        using var buffer = new ReplayBuffer
+        {
+            SaveDirectoryOverride = dir,
+            MuxerOverride = new FfmpegReplayMp4Muxer(RealH264MfFactAttribute.FfmpegPath),
+            ClockForTests = () => now
+        };
+        buffer.Enable(10);
+        try
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                buffer.QueueFrame(frame, 321, 181, TimeSpan.FromSeconds(1.0 / 30), buffer.Epoch);
+                Assert.True(buffer.WaitForPendingEncodes(TimeSpan.FromSeconds(10)));
+                now += TimeSpan.FromMilliseconds(500);
+            }
+
+            Assert.True(buffer.TrySaveReplay(out var path, out var error), error);
+            Assert.True(FfmpegReplayMp4Muxer.LooksLikeMp4(path!));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static void AssertRealMux(int width, int height)
+    {
+        var ffmpeg = RealH264MfFactAttribute.FfmpegPath;
+        var jpeg = ReplayJpeg.EncodeBgra(ReplayJpeg.SolidBgra(width, height, 32, 64, 96), width, height);
+        var frames = Enumerable.Repeat(new ReplayJpegFrame(jpeg, TimeSpan.FromMilliseconds(33), width, height), 10).ToList();
+        var output = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".mp4");
+        try
+        {
+            Assert.True(new FfmpegReplayMp4Muxer(ffmpeg).TryMux(frames, output, out var error), error);
+        }
+        finally
+        {
+            File.Delete(output);
+        }
     }
 
     [Fact]

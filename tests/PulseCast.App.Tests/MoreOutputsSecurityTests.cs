@@ -38,7 +38,7 @@ public class MoreOutputsSecurityTests
             Destination = OutputDestination.CustomWhip,
             ServerUrl = "https://example.com/whip",
             StreamKey = token,
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500
         };
 
@@ -55,7 +55,7 @@ public class MoreOutputsSecurityTests
             Destination = OutputDestination.CustomWhip,
             ServerUrl = "https://example.com/whip",
             StreamKey = string.Empty,
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500
         };
 
@@ -70,7 +70,7 @@ public class MoreOutputsSecurityTests
             Destination = OutputDestination.CustomSrt,
             ServerUrl = "srt://127.0.0.1:9000?passphrase=super-secret-pass",
             StreamKey = "live/demo",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500
         };
         var srtSummary = FfmpegCommandBuilder.BuildDiagnosticSummary(srt);
@@ -83,7 +83,7 @@ public class MoreOutputsSecurityTests
             Destination = OutputDestination.CustomWhip,
             ServerUrl = "https://example.com/whip/endpoint",
             StreamKey = "whip-bearer-token",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500
         };
         var whipSummary = FfmpegCommandBuilder.BuildDiagnosticSummary(whip);
@@ -107,7 +107,7 @@ public class MoreOutputsSecurityTests
             Destination = OutputDestination.CustomWhip,
             ServerUrl = "https://example.com/whip",
             StreamKey = token,
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500
         };
 
@@ -135,7 +135,7 @@ public class MoreOutputsSecurityTests
         ConfigurationService.Save(new StreamPreferences
         {
             ServerUrl = "srt://encoder.example:9000?passphrase=do-not-persist&streamid=abc",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 6000,
             Destination = OutputDestination.CustomSrt,
             Platform = StreamingPlatform.Custom
@@ -165,7 +165,7 @@ public class MoreOutputsSecurityTests
             Destination = OutputDestination.CustomSrt,
             ServerUrl = "srt://127.0.0.1:9000",
             StreamKey = "pub",
-            Encoder = "x264",
+            Encoder = "Windows",
             BitrateKbps = 2500,
             RecordLocally = true,
             LocalRecordingPath = @"C:\Videos\PulseCast\srt-copy.mp4",
