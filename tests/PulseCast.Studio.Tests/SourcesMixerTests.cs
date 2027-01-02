@@ -305,6 +305,51 @@ public class SourcesMixerTests
         Assert.Equal(0, vm.Sound.Channels[1].Meter);
     });
 
+    private sealed class FakeOutputs : IMonitorOutputBackend
+    {
+        public List<AudioEndpointInfo> Devices { get; } =
+            [new("speakers", "Speakers", AudioEndpointRole.Loopback, true), new("phones", "Headphones", AudioEndpointRole.Loopback, false)];
+        public IReadOnlyList<AudioEndpointInfo> ListOutputs() => Devices;
+        public IMonitorOutput? Open(string deviceId) => null;
+    }
+
+    [Fact]
+    public void Monitoring_DrivesTheEngineAndKeepsAMissingDevice() => Run(rig =>
+    {
+        var vm = rig.Open();
+        var monitor = rig.Service.Mixer.Monitor;
+        var outputs = new FakeOutputs();
+        monitor.Backend = outputs;
+        var w = new MainWindow(vm);
+        var sound = vm.Sound;
+        sound.ToggleFilters.Execute(null);
+        Assert.False(sound.IsMonitoring);
+
+        sound.Channels[0].IsMonitored = true;
+        Layout(w);
+        AssertAccessible(w);
+        Assert.True(rig.Service.Mixer.Microphone.MonitoringEnabled);
+        Assert.True(sound.IsMonitoring);
+        Assert.Equal(HeadphoneMonitor.WaitingStatus, sound.MonitorStatus);
+        Assert.Equal(3, w.MixerEditor.MonitorDeviceBox.Items.Count);
+        Assert.Equal(sound.MonitorDevices[0], w.MixerEditor.MonitorDeviceBox.SelectedItem);
+
+        w.MixerEditor.MonitorDeviceBox.SelectedIndex = 2;
+        Assert.Equal("phones", monitor.DeviceId);
+        outputs.Devices.RemoveAt(1);
+        sound.LoadMonitorDevices();
+        Layout(w);
+        Assert.Equal("phones", monitor.DeviceId);
+        Assert.Equal("phones", ((MonitorDeviceChoice)w.MixerEditor.MonitorDeviceBox.SelectedItem).Id);
+
+        monitor.SetSessionStatus(HeadphoneMonitor.NeedsSecondDeviceStatus);
+        sound.Refresh();
+        Assert.Equal(HeadphoneMonitor.NeedsSecondDeviceStatus, sound.MonitorStatus);
+        sound.Channels[0].IsMonitored = false;
+        Assert.False(sound.IsMonitoring);
+        w.Close();
+    });
+
     [Fact]
     public void Window_ShowsNamedControlsAndDragsLayers() => Run(rig =>
     {

@@ -1,13 +1,22 @@
 <UserControl x:Class="PulseCast.Studio.Views.MixerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:cap="clr-namespace:PulseCast.App.Capture;assembly=PulseCast.Core"
              Focusable="False">
     <DockPanel>
         <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center" Margin="4,0,16,0">
             <TextBlock Text="Sound" Style="{StaticResource Heading}" />
             <Button Content="{Binding FiltersLabel}" Command="{Binding ToggleFilters}" MinHeight="26" MinWidth="96" Padding="8,2" Margin="0,4,0,2" FontSize="13"
-                    AutomationProperties.Name="{Binding FiltersLabel}" AutomationProperties.HelpText="Sound filters for each source" />
+                    AutomationProperties.Name="{Binding FiltersLabel}" AutomationProperties.HelpText="Monitoring and filters for each sound" />
         </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,6,12,2" Visibility="{Binding IsMonitoring, Converter={StaticResource Show}}">
+            <TextBlock Text="{x:Static cap:HeadphoneMonitor.DeviceLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+            <ComboBox x:Name="MonitorDeviceBox" Width="220" Margin="0,2,12,2" ItemsSource="{Binding MonitorDevices}" SelectedItem="{Binding MonitorDevice}"
+                      DropDownOpened="OnMonitorDevicesOpened" AutomationProperties.Name="{x:Static cap:HeadphoneMonitor.DeviceLabel}"
+                      AutomationProperties.HelpText="Playback device for monitored audio" />
+            <TextBlock Text="{Binding MonitorStatus}" Style="{StaticResource MutedText}" VerticalAlignment="Center" MaxHeight="36"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding MonitorStatus}" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
         <ItemsControl ItemsSource="{Binding Channels}" Focusable="False" VerticalAlignment="Center">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -28,6 +37,8 @@
                                      AutomationProperties.Name="{Binding MeterName}" />
                         <WrapPanel Margin="4,6,0,0"
                                    Visibility="{Binding DataContext.AreFiltersOpen, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource Show}}">
+                            <CheckBox Content="{x:Static cap:HeadphoneMonitor.ToggleLabel}" IsChecked="{Binding IsMonitored}" Margin="0,0,12,0"
+                                      ToolTip="{Binding MonitorHelp}" AutomationProperties.Name="{Binding MonitorName}" AutomationProperties.HelpText="{Binding MonitorHelp}" />
                             <CheckBox Content="Reduce noise" IsChecked="{Binding ReduceNoise}" Margin="0,0,12,0" AutomationProperties.Name="{Binding NoiseName}" />
                             <CheckBox Content="Clearer voice" IsChecked="{Binding ClearerVoice}" Margin="0,0,12,0" AutomationProperties.Name="{Binding EqName}" />
                             <CheckBox Content="Even out volume" IsChecked="{Binding EvenOutVolume}" AutomationProperties.Name="{Binding CompressorName}" />

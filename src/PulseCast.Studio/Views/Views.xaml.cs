@@ -55,6 +55,8 @@ public partial class MixerView : UserControl
         Loaded += (_, _) => _timer.Start();
         Unloaded += (_, _) => _timer.Stop();
     }
+
+    private void OnMonitorDevicesOpened(object? sender, EventArgs e) => (DataContext as MixerViewModel)?.LoadMonitorDevices();
 }
 
 public partial class SetupGuideView : UserControl
