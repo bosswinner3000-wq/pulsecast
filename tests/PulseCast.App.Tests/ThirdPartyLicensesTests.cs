@@ -79,6 +79,13 @@ public class ThirdPartyLicensesTests : IDisposable
             Assert.Matches("^[0-9a-f]{64}$", component.GetProperty("sha256").GetString());
         }
 
+        // The FFmpeg download and the in-app source link must stay on the public releases repository.
+        using var pin = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "scripts", "ffmpeg-release.json")));
+        foreach (var key in new[] { "binaryUrl", "sourceUrl" })
+        {
+            Assert.StartsWith(VelopackUpdateSource.FeedUrl + "/releases/download/", pin.RootElement.GetProperty(key).GetString());
+        }
+
         // Test workflows must not hand out FFmpeg binaries.
         var build = File.ReadAllText(Path.Combine(root.FullName, ".github", "workflows", "ffmpeg-build.yml"));
         Assert.DoesNotContain("upload-artifact", build);
