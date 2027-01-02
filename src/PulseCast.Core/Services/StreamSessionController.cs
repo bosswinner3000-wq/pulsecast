@@ -104,6 +104,9 @@ internal sealed class StreamSessionController
     /// </summary>
     public bool IsBusy => StartRequested || IsActive || _service.Lanes.AnyBusy || _stopping;
 
+    /// <summary>True while live, recording, starting, stopping, or saving a replay.</summary>
+    public bool BlocksUpdate => IsBusy || !StopInFlight.IsCompleted || _service.Replay.IsSaving;
+
     public SessionReadiness CheckReadiness(StreamConfig config, bool hasCaptureSource)
     {
         if (!StreamConfigValidator.TryValidate(config, out var problem))

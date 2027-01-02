@@ -16,7 +16,8 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 | **6.1 phase 2: installer (PR #25)** | **Merged** (`dce15d7c8541e9c66054e0b858a9cdfa43f5b70c`) |
 | **Engine separation, slice 1: `PulseCast.Core` (PR #27)** | **Merged** (`912f11a07bdbef0775c2ba2c1e544e24769fd7a1`) |
 | **Engine separation, slice 2: preferences and saved keys (PR #29)** | **Merged** (`ea7da3a1b9241d26c0ac5982f8bceb6cf11f618e`) |
-| **Engine separation, slice 3: start/stop and health** | **In review on `cursor/core-start-stop-health-8a28`** |
+| **Engine separation, slice 3: start/stop and health (PR #32)** | **Merged** (`b698574`) |
+| **6.1 phase 3: quiet updates** | **In review on `cursor/quiet-updates-a6f9`** |
 
 ## Frame processing (PR #30)
 
@@ -44,10 +45,12 @@ The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was foun
 
 ## Milestone 6.1
 
-Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg and updates are not included yet.
+Plan: `docs/MILESTONE-6.1.md`. Phase 1 adds `AppDataPaths`. Installed builds (marked by `pulsecast.installed` beside the executable) keep settings and saved-key ciphertext in `%LOCALAPPDATA%\PulseCast\data`. Dev builds and tests are unchanged. Phase 2 adds an unsigned Velopack installer that ships the marker. FFmpeg is not included yet.
+
+Phase 3 adds quiet updates from GitHub Releases. They download in the background and apply when the app closes while idle, or on the next launch if it was closed during a session. `scripts/Test-Installer.ps1 -UpdateFeed` passed on a Windows Server 2022 cloud VM (0.6.1 to 0.6.2 from a local feed; settings and a dummy saved key survived). Updating from a real GitHub release: **NOT RUN** (no release is published). Dell check: **NOT RUN**.
 
 ### Exact next step
-- With Colin's approval, 6.1 phase 3 (quiet updates).
+- 6.1 phase 5 (local crash and performance reports). Phase 4 (bundled FFmpeg) is handled separately.
 
 ## Live camera capture (PR #22)
 

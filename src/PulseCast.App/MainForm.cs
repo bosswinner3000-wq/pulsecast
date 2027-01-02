@@ -409,6 +409,8 @@ public class MainForm : Form, IStreamSessionView
         }
     }
 
+    internal bool BlocksUpdate => _session.BlocksUpdate || _replaySaveInFlight;
+
     private bool _closeAfterStop;
     private bool _stopInProgress;
     private bool _replaySaveInFlight;
