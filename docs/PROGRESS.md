@@ -34,9 +34,23 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 `SavedLayouts` in Core keeps the layout, layers, vertical placement, and camera choice in the versioned `pulsecast-layouts.json`, beside `pulsecast.json` so updates keep it. The file has no fields for stream keys or destinations. A missing camera is remembered until it is plugged in or the user picks another. An unreadable file is set aside and defaults load. The screen or window is picked again after each launch. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
+## WPF interface
+
+Slice 1 (theme and shell) adds `src/PulseCast.Studio`, a .NET 10 WPF app with plain MVVM and no UI kit. It carries over the dark teal and light palettes from `AppTheme.cs` and follows the approved mockup: sources on the left, preview in the center, destination and Go live on the right, sound below, and one status line. Both side panels collapse. Replay, studio mode, and keyboard shortcuts sit under Settings > Advanced. The buttons read "Hide everything" and "Show this now".
+
+Theme switching, panel collapse, and the Settings panel work. Every engine control is disabled until later slices connect it. The installer still ships the WinForms app. `tests/PulseCast.Studio.Tests` covers palette parity, AA contrast, layout at 880×640, focus rings, and screen-reader names, and runs in the `studio` CI job. Local run: **PASS** (12 of 12). CI results are recorded on the PR. Dell theme, DPI, and screen-reader checks: **NOT RUN**.
+
+Approved default: after "Hide everything", the stream ends cleanly. This default was chosen on Jan 1, 2027 when Colin skipped the question, and he can change it. The go live slice will connect it here. The setup guide will open automatically on first launch once that slice is built.
+
+Next WPF slice: preview.
+
 ## Engine performance test in CI
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
+
+## Background replay encoding
+
+Live replay frames are copied into a one-frame slot and encoded on a background worker with a reused bilinear downscaler. Each frame lasts until the next one arrives, and saving repeats frames on a fixed grid so that timing is kept. Privacy off discards queued and in-flight frames and any save still in progress. Local tests with `PULSECAST_CAMERA_BACKEND=sim`: new replay tests **PASS**. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
 ## Milestone 6.3
 
