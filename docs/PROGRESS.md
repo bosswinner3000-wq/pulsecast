@@ -45,7 +45,7 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 
 ## Stream keys stay with their server
 
-Changing the destination or the server (scheme, host, or port) sets the stream key aside in memory and clears both key boxes. Choosing that server again brings the key back. Saved ciphertext is never deleted by a switch. Saving a remembered key also saves its destination, and a small file beside the ciphertext records which server the key belongs to. The ciphertext format is unchanged, and keys from earlier versions load with the saved destination. One key per output is remembered on disk. Rollback keeps the destination that matches each saved key. Custom SRT and WHIP start with an empty address outside developer options. Real UI and installer rollback: **NOT RUN**.
+Changing the destination or the server (scheme, host, or port) sets the stream key aside in memory and clears both key boxes. Choosing that server again brings the key back. Saved ciphertext is never deleted by a switch. Saving a remembered key also saves its destination, and a small file beside the ciphertext records which server the key belongs to. The ciphertext format is unchanged, and keys from earlier versions load with the saved destination. One key per output is remembered on disk. A key whose server can't be determined stays aside. If an older key can't be pinned, only that output's destination is held back while other settings save. A key typed before its address is fixed to that server when the address field loses focus. Rollback keeps the destination that matches each saved key. Custom SRT and WHIP start with an empty address outside developer options. Real UI and installer rollback: **NOT RUN**.
 
 ## Engine timing and overload detection
 

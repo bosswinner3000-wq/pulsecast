@@ -63,26 +63,31 @@ internal static class StreamKeyBinding
 
     internal static string Hash(byte[] ciphertext) => Convert.ToHexString(SHA256.HashData(ciphertext));
 
-    internal static string? CurrentHash(StreamKeySlot slot, string? directory = null)
+    /// <summary>False when the ciphertext may exist but cannot be read. A missing file gives a null hash.</summary>
+    internal static bool TryHash(StreamKeySlot slot, out string? hash, string? directory = null)
     {
-        try
-        {
-            var path = Path.Combine(directory ?? StreamKeyStore.StorageDirectory, StreamKeyStore.FileName(slot));
-            return File.Exists(path) ? Hash(File.ReadAllBytes(path)) : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        hash = null;
+        if (!TryReadBytes(Path.Combine(directory ?? StreamKeyStore.StorageDirectory, StreamKeyStore.FileName(slot)), out var bytes)) return false;
+        if (bytes is not null) hash = Hash(bytes);
+        return true;
     }
 
-    /// <summary>The bound server, or null for keys saved by earlier versions.</summary>
-    internal static StreamKeyTarget? Read(StreamKeySlot slot, string? directory = null)
+    /// <summary>The bound server, or null when there is none or it cannot be read.</summary>
+    internal static StreamKeyTarget? Read(StreamKeySlot slot, string? directory = null) =>
+        TryRead(slot, out var target, directory) ? target : null;
+
+    /// <summary>
+    /// False when ownership is uncertain. True with a null target means a key saved by an earlier version.
+    /// </summary>
+    internal static bool TryRead(StreamKeySlot slot, out StreamKeyTarget? target, string? directory = null)
     {
-        var entries = ReadEntries(PathFor(slot, directory));
-        if (entries.Length == 0 || CurrentHash(slot, directory) is not { } hash) return null;
+        target = null;
+        if (!TryReadEntries(PathFor(slot, directory), out var entries)) return false;
+        if (entries.Length == 0) return true;
+        if (!TryHash(slot, out var hash, directory)) return false;
         var entry = entries.FirstOrDefault(e => e.Ciphertext == hash);
-        return entry is null ? null : StreamKeyTarget.Of(entry.Destination, entry.ServerUrl);
+        if (entry is not null) target = StreamKeyTarget.Of(entry.Destination, entry.ServerUrl);
+        return true;
     }
 
     /// <summary>Binds <paramref name="hash"/> and keeps the entry of the ciphertext still on disk.</summary>
@@ -92,8 +97,9 @@ internal static class StreamKeyBinding
         var path = PathFor(slot);
         try
         {
-            var current = CurrentHash(slot);
-            var entries = ReadEntries(path);
+            // Without knowing the current pair, replacing this file could orphan it.
+            if (!TryHash(slot, out var current) || !TryReadBytes(path, out var bytes)) return false;
+            var entries = Parse(bytes) ?? [];
             var entry = new Entry(hash, target.Destination, target.ServerUrl);
             if (entries.Length == 1 && entries[0] == entry) return true;
             var kept = entries.Where(e => e.Ciphertext == current && e.Ciphertext != hash).Take(1);
@@ -105,6 +111,49 @@ internal static class StreamKeyBinding
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
+        }
+    }
+
+    private static bool TryReadBytes(string path, out byte[]? bytes)
+    {
+        bytes = null;
+        try
+        {
+            bytes = File.ReadAllBytes(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryReadEntries(string path, out Entry[] entries)
+    {
+        entries = [];
+        if (!TryReadBytes(path, out var bytes)) return false;
+        if (Parse(bytes) is not { } parsed) return false;
+        entries = parsed;
+        return true;
+    }
+
+    private static Entry[]? Parse(byte[]? bytes)
+    {
+        if (bytes is null) return [];
+        try
+        {
+            var entries = JsonSerializer.Deserialize<Entry[]>(bytes);
+            return entries is not null && entries.All(e => e is { Ciphertext: not null, Destination: not null, ServerUrl: not null })
+                ? entries
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 
@@ -123,19 +172,6 @@ internal static class StreamKeyBinding
         }
     }
 
-    private static Entry[] ReadEntries(string path)
-    {
-        try
-        {
-            if (!File.Exists(path)) return [];
-            var entries = JsonSerializer.Deserialize<Entry[]>(File.ReadAllBytes(path)) ?? [];
-            return entries.Where(e => e is { Ciphertext: not null, Destination: not null, ServerUrl: not null }).ToArray();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return [];
-        }
-    }
 }
 
 /// <summary>
@@ -167,9 +203,11 @@ internal sealed class StreamKeyShelf
             return key;
         }
 
+        _awaitingServer = Unaddressed(owner);
         if (!shown.Sends || owner.SameServer(shown)) return key;
         _aside.Add((owner, key));
         _owner = null;
+        _awaitingServer = false;
         return string.Empty;
     }
 
@@ -220,6 +258,7 @@ internal sealed class StreamKeyShelf
             if (owner.SameServer(next))
             {
                 _owner = next;
+                _awaitingServer = Unaddressed(next);
                 return key;
             }
 
@@ -233,8 +272,12 @@ internal sealed class StreamKeyShelf
         var found = _aside[index].Key;
         _aside.RemoveAt(index);
         _owner = next;
+        _awaitingServer = Unaddressed(next);
         return found;
     }
+
+    // Only a key that never had any address may adopt the first one entered later.
+    private static bool Unaddressed(StreamKeyTarget target) => target.Sends && target.ServerUrl.Length == 0;
 
     private void PutAside(StreamKeyTarget owner, string key)
     {

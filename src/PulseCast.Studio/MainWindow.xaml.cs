@@ -61,6 +61,8 @@ public partial class MainWindow : Window
 
         Preview.Attach(viewModel.Preview);
         viewModel.PropertyChanged += OnViewModelChanged;
+        AddHandler(LostFocusEvent, new RoutedEventHandler(OnAddressLeft), true);
+        AddHandler(LostKeyboardFocusEvent, new RoutedEventHandler(OnAddressLeft), true);
         ConnectAdvanced(viewModel);
         Loaded += OnLoaded;
         Closing += OnClosing;
@@ -96,6 +98,16 @@ public partial class MainWindow : Window
         var box = (PasswordBox)sender;
         if (box == KeyBox) ViewModel.StreamKey = box.Password;
         else ViewModel.AlsoStreamKey = box.Password;
+    }
+
+    private void OnAddressLeft(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not TextBox box) return;
+        switch (box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path?.Path)
+        {
+            case nameof(ShellViewModel.ServerUrl): ViewModel.SettleServer(StreamKeySlot.Primary); break;
+            case nameof(ShellViewModel.AlsoServerUrl): ViewModel.SettleServer(StreamKeySlot.Also); break;
+        }
     }
 
     private bool _syncingKey;

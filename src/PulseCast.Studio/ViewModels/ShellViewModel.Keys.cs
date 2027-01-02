@@ -32,6 +32,9 @@ public sealed partial class ShellViewModel
         return notice;
     }
 
+    /// <summary>Call when the user leaves an address field.</summary>
+    internal void SettleServer(StreamKeySlot slot) => ShowNotice(_preferences.SettleKey(slot));
+
     private void MoveServer(StreamKeySlot slot, string name)
     {
         var notice = MoveKey(slot);
