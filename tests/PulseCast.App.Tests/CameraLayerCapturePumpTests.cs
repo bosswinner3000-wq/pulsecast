@@ -698,6 +698,52 @@ public class CameraLayerCapturePumpTests
         Assert.Equal(72, canvas[2]);
     }
 
+    [Fact(Timeout = 15000)]
+    public async Task Pump_HandsOffPooledFrame_AndPrivacyOffDropsItWithBothScaledCopies()
+    {
+        var enumerator = new SimulatedCameraDeviceEnumerator();
+        enumerator.Add(SmallWebcam());
+        using var hub = new CameraDeviceHub(enumerator, new SimulatedCameraHotPlugWatcher());
+        var graph = new PreviewLayerGraph();
+        new LayoutSession(graph, hub).Apply(NamedLayoutKind.Camera);
+        var camera = Assert.Single(graph.Layers, l => l.Kind == PreviewLayerKind.CameraStub);
+        camera.StubB = 200;
+        var source = new ControllableCameraSource();
+        var factory = new FakeCameraCaptureSourceFactory { CreateSource = (_, _) => source };
+        await using var pump = new CameraLayerCapturePump(graph, hub, factory);
+        var privacy = new PrivacyGate();
+        await pump.StartAsync(privacy, new CopyAccounting());
+
+        var released = 0;
+        var buffer = SyntheticFrames.Solid(8, 8, 11, 22, 33);
+        var sample = new VideoFrameSample(8, 8, 0, 1, buffer);
+        sample.ReleaseOnDispose(_ => Interlocked.Increment(ref released));
+        Assert.True(source.TryEnqueue(sample));
+        Assert.True(await WaitUntilAsync(() => camera.HasLiveCapture));
+
+        var held = camera.AcquireSource();
+        Assert.NotNull(held);
+        Assert.Same(buffer, held.Bgra);
+        held.Release();
+        Assert.Equal(0, Volatile.Read(ref released));
+
+        var vertical = new VerticalCanvas(8, 16) { Enabled = true };
+        LayerOverlayCompositor.Apply(new byte[16 * 8 * 4], 16, 8, graph);
+        LayerOverlayCompositor.ApplyWithPlacements(new byte[8 * 16 * 4], 8, 16, graph, vertical);
+        Assert.True(camera.LandscapeScale.HoldsPixels);
+        Assert.True(camera.VerticalScale.HoldsPixels);
+
+        privacy.PrivacyOff();
+
+        Assert.False(camera.HasLiveCapture);
+        Assert.Equal(1, Volatile.Read(ref released));
+        Assert.False(camera.LandscapeScale.HoldsPixels);
+        Assert.False(camera.VerticalScale.HoldsPixels);
+        var after = new byte[16 * 8 * 4];
+        LayerOverlayCompositor.Apply(after, 16, 8, graph);
+        Assert.Equal(200, after[0]);
+    }
+
     private sealed class ControllableCameraSource : IVideoCaptureSource
     {
         private readonly ManualResetEventSlim _failureGate = new(true);
@@ -761,6 +807,8 @@ public class CameraLayerCapturePumpTests
                 SourceClosed?.Invoke();
             }
         }
+
+        public bool TryEnqueue(VideoFrameSample sample) => _sink?.TryEnqueue(sample) ?? false;
 
         public bool TryEnqueue(byte b, byte g, byte r)
         {

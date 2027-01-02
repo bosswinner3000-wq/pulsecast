@@ -26,6 +26,10 @@ Slice 1 moves `Capture`, `Services`, `Models`, and `Validation` into the UI-free
 
 `tools/engine-perf` runs a short, report-only engine measurement in Windows CI. See `tools/engine-perf/README.md`.
 
+## Cheaper camera compositing
+
+`CameraLayerCapturePump` hands pooled camera frames to `PreviewLayer` without copying. `LayerOverlayCompositor` reads that frame in place, scales it with precomputed offsets in `LayerScaleCache`, and reuses the result until the frame, size, or crop changes. Output pixels match the previous scaler. Landscape and vertical keep separate caches, and clearing a layer (including privacy off) drops both. The default camera mode is unchanged. On a cloud VM, `tools/engine-perf` measured 7.91 MiB allocated per frame with the camera overlay, down from 14.94; its timings were too noisy to compare. Automated test results are recorded on the PR. Dell hardware check and speed measurement: **NOT RUN**.
+
 ## Camera mode probe fix
 
 The Dell live camera tests on `dd109bc` **FAILED** (3 of 3): the camera was found but reported no modes. Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-20270101-211707`. `NoMoreTypes` held `0xC00D36B3` (`MF_E_INVALIDSTREAMNUMBER`) instead of `0xC00D36B9` (`MF_E_NO_MORE_TYPES`), so every mode listing threw at the end. A test now checks the value against a real source reader. Retest on the Dell with only the constant changed on `dd109bc`: **PASS** (3 of 3). Evidence: `C:\PulseCast\.evidence\main-dd109bc-camera-fix-20270101-212058`.
