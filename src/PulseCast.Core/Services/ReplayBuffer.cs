@@ -174,7 +174,24 @@ public sealed partial class ReplayBuffer : IDisposable
     public bool TrySaveReplay(out string? path, out string? error)
         => TrySaveReplay(requestedPath: null, out path, out error);
 
+    private int _savesInFlight;
+
+    internal bool IsSaving => Volatile.Read(ref _savesInFlight) > 0;
+
     public bool TrySaveReplay(string? requestedPath, out string? path, out string? error)
+    {
+        Interlocked.Increment(ref _savesInFlight);
+        try
+        {
+            return TrySaveReplayCore(requestedPath, out path, out error);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _savesInFlight);
+        }
+    }
+
+    private bool TrySaveReplayCore(string? requestedPath, out string? path, out string? error)
     {
         path = null;
         if (_disposed)
