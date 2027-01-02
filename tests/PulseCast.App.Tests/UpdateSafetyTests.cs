@@ -200,6 +200,61 @@ public sealed class UpdateSafetyTests : IDisposable
         Assert.Equal(hasKey, File.Exists(KeyFile));
     }
 
+    [Theory]
+    [InlineData(null, """{"BitrateKbps":"bad"}""")]
+    [InlineData("""{"SaveKeyForReuse":false}""", """{"BitrateKbps":"bad"}""")]
+    [InlineData("""{"SaveKeyForReuse":true}""", """{"BitrateKbps":"bad"}""")]
+    [InlineData("""{"SaveKeyForReuse":false}""", """{"SaveKeyForReuse":"yes"}""")]
+    [InlineData("""{"SaveKeyForReuse":false}""", """{"SettingsVersion":99}""")]
+    [InlineData("""{"SaveKeyForReuse":false}""", "not json")]
+    [InlineData("""{"SaveKeyForReuse":false}""", "")]
+    [InlineData("""{"SaveKeyForReuse":false}""", null)]
+    [InlineData(null, null)]
+    [InlineData("", """{"SaveKeyForReuse":true,"SaveAlsoKeyForReuse":true}""")]
+    [InlineData("""{"BitrateKbps":"bad"}""", """{"SaveKeyForReuse":true}""")]
+    [InlineData("not json", "not json")]
+    public void Rollback_WithMalformedSettings_KeepsSavedKeys(string? before, string? after)
+    {
+        var previous = AppDataPaths.DataDirectory;
+        AppDataPaths.UseDirectoryForTests(_data);
+        StreamKeyStore.StorageDirectory = _data;
+        try
+        {
+            if (before is not null) File.WriteAllText(Config, before);
+            _store.Prepare("1.0.0", "1.1.0", FakePackage());
+            File.Delete(Config);
+            if (after is not null) File.WriteAllText(Config, after);
+            foreach (var slot in new[] { StreamKeySlot.Primary, StreamKeySlot.Also })
+            {
+                Assert.True(StreamKeyStore.TrySave(slot, "rollback-dummy-key", out _));
+            }
+
+            _store.MarkRequested(_store.Read()!, true);
+            _store.Reconcile("1.0.0");
+
+            // The next launch of the earlier version, which deletes keys whose reuse is off.
+            var session = new PreferencesSession();
+            var restored = session.RestoreKeys(session.Load());
+            Assert.Equal("rollback-dummy-key", restored.PrimaryKey);
+            Assert.Equal("rollback-dummy-key", restored.AlsoKey);
+        }
+        finally
+        {
+            StreamKeyStore.ResetForTests();
+            AppDataPaths.UseDirectoryForTests(previous);
+        }
+    }
+
+    [Fact]
+    public async Task StagedCheck_WaitsItsTurnInsteadOfRefusing()
+    {
+        var package = MakePackage(Path.Combine(_dir, "feed"), "1.0.1");
+        Directory.CreateDirectory(Path.GetDirectoryName(_store.StagingDirectory)!);
+        using var held = new FileStream(_store.StagingDirectory + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        await Assert.ThrowsAsync<IOException>(() => StagedUpdateCheck.RunAsync(
+            package, "1.0.1", _store.StagingDirectory, _data, default, (_, _, _) => Task.FromResult(0)));
+    }
+
     private static string MakePackage(string dir, string version, string? extraEntry = null)
     {
         Directory.CreateDirectory(dir);
@@ -377,6 +432,16 @@ public class UpdateSafetyHostTests : IDisposable
 
         Assert.Equal(config, File.ReadAllBytes(ConfigurationService.ConfigFilePath));
         Assert.Equal(key, File.ReadAllBytes(StreamKeyStore.FilePath(StreamKeySlot.Primary)));
+    }
+
+    [Fact]
+    public async Task SafeMode_KeepsThePhoneCameraOff()
+    {
+        await using var service = new StreamService();
+        SafeMode.IsActive = true;
+        var view = new CameraLayoutController(service).UseMyPhone(_ => { });
+        Assert.Contains("Safe Mode", view.Activity);
+        Assert.False(service.PhoneCamera.IsRunning);
     }
 
     [Fact]

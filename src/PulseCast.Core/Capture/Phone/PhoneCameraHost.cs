@@ -49,6 +49,8 @@ internal sealed class PhoneCameraHost : IDisposable
     /// <summary>Returns null on success, or a plain message.</summary>
     public string? Start()
     {
+        if (Services.SafeMode.IsActive) return "The phone camera is off in Safe Mode.";
+
         Stop();
         var address = _findAddress();
         if (address is null)
