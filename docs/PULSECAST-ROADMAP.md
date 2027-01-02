@@ -566,6 +566,7 @@ Release 1.0 is the point where the approved scope below is done, not a date. The
 - Headphone monitoring plays audio
 - A phone can be used as a camera through its browser over local HTTPS, with a self-signed certificate and a one-time trust prompt on the phone
 - The browser phone camera also sends the phone's microphone over the same paired, local-only HTTPS connection. It has its own mixer channel with volume and mute, stays in sync with phone video (drift at most 33 ms, skew at most 50 ms), is silenced by Hide everything, and leaves video working when microphone access is refused
+- Image layers load common picture files, including PNG transparency. Users add one from the Add list with a normal file picker, place and resize it, see it in preview and output, and get it back with saved layouts. Missing or unreadable files fail gracefully
 - A simple timed Fade transition works
 
 ### Update safety and benchmark (6.2, 6.3)
