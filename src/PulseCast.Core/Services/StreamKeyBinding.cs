@@ -53,7 +53,7 @@ internal sealed record StreamKeyTarget(string Destination, string ServerUrl)
 /// </summary>
 internal static class StreamKeyBinding
 {
-    private sealed record Entry(string Ciphertext, string Destination, string ServerUrl);
+    private sealed record Entry(string Ciphertext, string Destination, string ServerUrl, bool Unknown = false);
 
     internal static string FileName(StreamKeySlot slot) =>
         slot == StreamKeySlot.Also ? "pulsecast.also.streamkey-server" : "pulsecast.streamkey-server";
@@ -86,6 +86,7 @@ internal static class StreamKeyBinding
         if (entries.Length == 0) return true;
         if (!TryHash(slot, out var hash, directory)) return false;
         var entry = entries.FirstOrDefault(e => e.Ciphertext == hash);
+        if (entry is { Unknown: true }) return false;
         if (entry is not null) target = StreamKeyTarget.Of(entry.Destination, entry.ServerUrl);
         return true;
     }
@@ -99,7 +100,8 @@ internal static class StreamKeyBinding
         {
             // Without knowing the current pair, replacing this file could orphan it.
             if (!TryHash(slot, out var current) || !TryReadBytes(path, out var bytes)) return false;
-            var entries = Parse(bytes) ?? [];
+            // A damaged file leaves the current key's owner unknown in case replacing that key fails.
+            var entries = Parse(bytes) ?? (current is null ? [] : [new Entry(current, string.Empty, string.Empty, Unknown: true)]);
             var entry = new Entry(hash, target.Destination, target.ServerUrl);
             if (entries.Length == 1 && entries[0] == entry) return true;
             var kept = entries.Where(e => e.Ciphertext == current && e.Ciphertext != hash).Take(1);

@@ -93,6 +93,38 @@ public sealed class RollbackDestinationTests : IDisposable
         Assert.Equal(legacy, File.ReadAllText(Config));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Rollback_WithUnknownOwnership_LeavesNoServer(bool atRequest)
+    {
+        var package = Path.Combine(_dir, "old.nupkg");
+        File.WriteAllText(package, "old");
+        File.WriteAllText(Config, Before);
+        _store.Prepare("1.0.0", "1.1.0", package);
+        File.WriteAllText(Config, After);
+        File.WriteAllBytes(KeyFile(StreamKeySlot.Primary), [1, 2, 3]);
+        File.WriteAllText(Path.Combine(_data, StreamKeyBinding.FileName(StreamKeySlot.Primary)), "garbage");
+
+        var result = Config;
+        if (atRequest)
+        {
+            _store.KeepKeyDestinationsForRollback();
+            result = Path.Combine(_dir, "updates", "rollback", "settings", "pulsecast.json");
+        }
+        else
+        {
+            _store.MarkRequested(_store.Read()!, true);
+            _store.Reconcile("1.0.0");
+        }
+
+        Assert.True(ConfigurationService.TryLoad(result, out var prefs));
+        PreferencesSession.Normalize(prefs);
+        Assert.Equal(OutputDestination.CustomRtmp, prefs.Destination);
+        Assert.Equal(string.Empty, prefs.ServerUrl);
+        Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(KeyFile(StreamKeySlot.Primary)));
+    }
+
     [Fact]
     public void Rollback_RestoresTheOldDestinationWhereNoKeyIsSaved()
     {

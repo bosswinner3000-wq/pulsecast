@@ -41,7 +41,9 @@ internal sealed partial class UpdateRollbackStore
 
             var now = current is null ? null : Effective(slot, current);
             var wanted = now;
-            if (StreamKeyBinding.Read(slot, dataDirectory) is { Sends: true } bound && (now is null || !bound.SameServer(now))) wanted = bound;
+            // With unknown ownership, leave no server so an earlier version cannot send the key anywhere.
+            if (!StreamKeyBinding.TryRead(slot, out var bound, dataDirectory)) wanted = StreamKeyTarget.Of(OutputDestination.CustomRtmp, string.Empty);
+            else if (bound is { Sends: true } && (now is null || !bound.SameServer(now))) wanted = bound;
             if (wanted is null || wanted == Effective(slot, before)) continue;
 
             if (also)
