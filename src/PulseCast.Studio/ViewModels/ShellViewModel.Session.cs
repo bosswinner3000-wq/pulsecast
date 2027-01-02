@@ -647,7 +647,8 @@ public sealed partial class ShellViewModel : IStreamSessionView
             "Stream Key is required." => "Enter your stream key to go live.",
             "Also send to: Stream Key is required." => "Enter the second stream key in Settings under Advanced.",
             "Stopped" => _endedByHiding ? "Everything is hidden." : IsRecordOnly ? "Recording ended." : "Stream ended.",
-            _ when text == WgcCapability.Describe() && !_host.CaptureSupported() => "Screen capture is not available on this PC.",
+            // Match the text only: probing capture support on every status update can stall the UI.
+            _ when text.StartsWith("WGC unsupported", StringComparison.Ordinal) => "Screen capture is not available on this PC.",
             _ => text
         };
     }
