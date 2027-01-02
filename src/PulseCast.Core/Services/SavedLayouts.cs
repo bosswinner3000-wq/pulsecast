@@ -574,6 +574,7 @@ internal sealed class SavedLayouts : IDisposable
                 else if (mode is null && _pendingModes.TryGetValue(layer.Id, out var pending) && pending.DeviceId == deviceId) mode = pending.Mode;
             }
 
+            deviceId ??= _cameras.AwaitedPhone(layer);
             if (deviceId is not null && mode is null) mode = state.Modes.GetValueOrDefault(deviceId);
             var saved = new SavedLayer
             {
