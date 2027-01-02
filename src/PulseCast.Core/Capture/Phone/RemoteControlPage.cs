@@ -119,7 +119,7 @@ public static class RemoteControlPage
                   <h2>Status</h2>
                   <p id="streamStatus">Loading status…</p>
                   <p id="loadWarning" class="warn" hidden></p>
-                  <p id="syncStatus" class="muted">Sync: waiting for the PC.</p>
+                  <p id="syncStatus" class="muted" hidden></p>
                   <p id="muteStatus" class="muted">Mutes: waiting for the PC.</p>
                   <p id="sessionStatus" class="muted">Hidden, replay, studio, and virtual camera status appear here.</p>
                   <p id="commandNotice" role="status" hidden></p>
@@ -268,8 +268,11 @@ public static class RemoteControlPage
                       warn.hidden = true;
                       warn.textContent = '';
                     }
-                    document.getElementById('syncStatus').textContent =
-                      'Sync: mic — ' + (status.micSync || 'Not measured yet') + '; desktop — ' + (status.desktopSync || 'Not measured yet');
+                    const sync = document.getElementById('syncStatus');
+                    const measured = [['mic', status.micSync], ['desktop', status.desktopSync]]
+                      .filter(s => s[1] && s[1] !== 'Not measured yet').map(s => s[0] + ' — ' + s[1]);
+                    sync.hidden = measured.length === 0;
+                    sync.textContent = measured.length ? 'Sync: ' + measured.join('; ') : '';
                     micMuted = !!status.micMuted;
                     desktopMuted = !!status.desktopMuted;
                     const micBtn = document.getElementById('muteMic');
