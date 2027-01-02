@@ -142,6 +142,15 @@ internal static class MockHardwareHarness
         return new Process { StartInfo = template, EnableRaisingEvents = true };
     }
 
+    /// <summary>Exits at once with <paramref name="code"/>. cmd.exe starts much faster than PowerShell on CI.</summary>
+    public static Process CreateExitProcess(ProcessStartInfo template, int code)
+    {
+        template.ArgumentList.Clear();
+        template.FileName = "cmd.exe";
+        template.Arguments = "/c exit " + code;
+        return new Process { StartInfo = template, EnableRaisingEvents = true };
+    }
+
     public static async Task DisposeQuietly(
         StreamService? service,
         CaptureSession? session = null,

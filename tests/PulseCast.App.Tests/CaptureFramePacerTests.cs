@@ -102,6 +102,26 @@ public class CaptureFramePacerTests
         Assert.True(pacer.DelayUntilEmit(now) > TimeSpan.Zero);
     }
 
+    [Theory]
+    [InlineData(false, 2, 5)]
+    [InlineData(true, 7, 0)]
+    public void SlowWrites_EndCatchUp_UnlessTestIgnoresThem(bool ignore, int expectedWritten, int expectedSkipped)
+    {
+        var pacer = new CaptureFramePacer(10) { IgnoreSlowWrites = ignore };
+        pacer.DelayUntilEmit(TimeSpan.Zero);
+        var now = TimeSpan.FromMilliseconds(800);
+        pacer.DelayUntilEmit(now);
+
+        var written = 0;
+        while (pacer.ContinueCatchUp(written, TimeSpan.FromMilliseconds(200), now))
+        {
+            written++;
+        }
+
+        Assert.Equal(expectedWritten, written);
+        Assert.Equal(expectedSkipped, pacer.SkippedFrames);
+    }
+
     [Fact]
     public void SlowCompose_WithFastWrites_KeepsWallClock()
     {

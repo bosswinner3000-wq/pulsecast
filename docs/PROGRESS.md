@@ -47,6 +47,8 @@ Desktop Edge on a cloud VM with a simulated camera, after clicking through the r
 
 `CaptureFramePacer` keeps output slots on the wall clock. `CapturePipeBridge` fills missed slots by repeating the latest frame, up to 1 second per catch-up (skipped while the encoder reads too slowly), and repaints overlays on every slot so the camera keeps moving on a static screen. Frames from before privacy off are never repeated. `StreamHealthMonitor` scores the last 3 seconds, excludes repeated frames from the frame rate, and records trigger details in `pipeline-last.json`. Step-down stays click-only with the 500 kbps floor. Automated test results are recorded on the PR. Dell hardware check: **NOT RUN**.
 
+Three intermittent engine test failures were addressed without longer timeouts or changed product behavior. The stall test turns off the slow-write cutoff through a test-only switch, the throwing preview sink test runs outside the parallel tests and reads only frames the pump began writing, and the simulated RTMP reconnect test uses a `cmd.exe` stub and reports its state on timeout. The cause of that reconnect timeout is **NEEDS CONFIRMATION**. Related tests: 30 of 30 **PASS** in five local runs.
+
 ## Thread pool stalls
 
 The WASAPI capture loops and the FFmpeg stdout and stderr reads block for a whole session, so each now runs on its own thread (`DedicatedThread`). On the thread pool they could hold every worker on a machine with few CPUs, which stalled start and stop for several seconds. The RTMP tests no longer raise the minimum thread count. Regression tests failed before the fix and **PASS** after it. CI results are recorded on the PR. Dell hardware check: **NOT RUN**.

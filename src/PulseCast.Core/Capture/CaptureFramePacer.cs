@@ -49,6 +49,9 @@ public sealed class CaptureFramePacer
 
     public int MaxCatchUpFrames { get; }
 
+    /// <summary>Test seam: keeps filling missed slots however long the writes take.</summary>
+    internal bool IgnoreSlowWrites { get; set; }
+
     /// <summary>Missed slots to fill before the slot just claimed.</summary>
     public int CatchUpFrames { get; private set; }
 
@@ -94,7 +97,7 @@ public sealed class CaptureFramePacer
     /// <param name="now">Current time on the clock passed to <see cref="DelayUntilEmit"/>.</param>
     internal bool ContinueCatchUp(int written, TimeSpan spent, TimeSpan now)
     {
-        var slow = written >= 2 && spent.Ticks >= _period.Ticks * written * CongestedWriteRatio;
+        var slow = !IgnoreSlowWrites && written >= 2 && spent.Ticks >= _period.Ticks * written * CongestedWriteRatio;
         if (written >= CatchUpFrames)
         {
             // Slots that passed during a fast burst are filled too, so the new frame

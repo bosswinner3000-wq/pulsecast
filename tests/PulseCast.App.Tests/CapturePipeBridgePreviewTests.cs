@@ -4,6 +4,8 @@ using Xunit;
 
 namespace PulseCast.App.Tests;
 
+// Runs after the parallel tests, whose load can hold the pump past the 2 s cover wait.
+[Collection(VerticalRecordingCollection.Name)]
 public class CapturePipeBridgePreviewTests
 {
     [Fact]
@@ -36,32 +38,32 @@ public class CapturePipeBridgePreviewTests
         Assert.Equal(9, first[0]);
         Assert.True(Volatile.Read(ref throws) >= 1);
 
-        session.Privacy.PrivacyOff(session.VideoQueue);
         var throwsAfterCover = Volatile.Read(ref throws);
+        long writesStarted;
+        lock (session.Privacy.TransitionLock)
+        {
+            session.Privacy.PrivacyOff(session.VideoQueue);
+            writesStarted = bridge.VideoWritesStarted;
+        }
+
         var scratch = new byte[expectedLength];
+        for (long read = 1; read < writesStarted; read++)
+        {
+            // A repeat begun before privacy off blocks the pump until it is read. Read only
+            // writes that began: a timed-out read stays pending and swallows the resumed frame.
+            var drained = await PipeTestIo.ReadExactAsync(client, scratch, TimeSpan.FromSeconds(2));
+            Assert.Equal(expectedLength, drained);
+        }
+
         var coverDeadline = DateTime.UtcNow.AddSeconds(2);
         while (DateTime.UtcNow < coverDeadline && Volatile.Read(ref throws) <= throwsAfterCover)
         {
-            // Prefer waiting for the preview cover. Short pipe reads time out and leave a
-            // pending overlapped read that later swallows the resumed frame.
             await Task.Delay(10);
         }
 
-        if (Volatile.Read(ref throws) <= throwsAfterCover)
-        {
-            // The pump republishes the last frame on the 1 fps clock. If that write is
-            // waiting for a reader, drain one completed frame so the pump can observe
-            // privacy-off. Do not start another read until this one finishes.
-            var drained = await PipeTestIo.ReadExactAsync(client, scratch, TimeSpan.FromSeconds(2));
-            Assert.Equal(expectedLength, drained);
-            coverDeadline = DateTime.UtcNow.AddSeconds(2);
-            while (DateTime.UtcNow < coverDeadline && Volatile.Read(ref throws) <= throwsAfterCover)
-            {
-                await Task.Delay(10);
-            }
-        }
-
-        Assert.True(Volatile.Read(ref throws) > throwsAfterCover, "Privacy cover should notify the preview sink.");
+        Assert.True(
+            Volatile.Read(ref throws) > throwsAfterCover,
+            $"Privacy cover should notify the preview sink ({writesStarted} writes started).");
 
         session.Privacy.EnableCapture();
         Assert.True(session.VideoQueue.TryEnqueue(new VideoFrameSample(4, 2, 2, 1, Solid(4, 2, 4, 5, 6))));
