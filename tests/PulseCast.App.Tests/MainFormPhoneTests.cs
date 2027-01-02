@@ -59,6 +59,8 @@ public class MainFormPhoneTests
             Assert.Contains("https://127.0.0.1:", pairing!.Text, StringComparison.Ordinal);
             Assert.Contains(host.Pairing!.PairingCode, pairing.Text, StringComparison.Ordinal);
             Assert.Equal("Stop phone camera", usePhone.Text);
+            var qr = Assert.Single(form.OwnedForms, f => f.Name == "phoneQrForm");
+            Assert.NotNull(((PictureBox)qr.Controls.Find("phoneQrImage", true)[0]).Image);
             Assert.DoesNotContain(
                 form.SessionService.Layers.Layers,
                 l => l.Kind == PreviewLayerKind.PhoneStub && l.HasLiveCapture);
@@ -67,6 +69,7 @@ public class MainFormPhoneTests
             Application.DoEvents();
             Assert.False(host.IsRunning);
             Assert.Equal("Use my phone", usePhone.Text);
+            Assert.True(qr.IsDisposed);
             AssertHonestPairingCopy(pairing.Text);
             Directory.Delete(dir, recursive: true);
         });

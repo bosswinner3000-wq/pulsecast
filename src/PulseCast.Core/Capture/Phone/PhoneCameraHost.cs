@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using PulseCast.App.Capture.Camera;
+using QRCoder;
 
 namespace PulseCast.App.Capture.Phone;
 
@@ -130,7 +131,8 @@ internal sealed class PhoneCameraHost : IDisposable
         var state = _server.Router.State;
         if (state == PhonePairingState.ShowingQr)
         {
-            return $"On your phone, on the same Wi-Fi, open {_address} and enter code {_pairing.PairingCode}. "
+            return $"Scan the QR code with your phone's camera while it is on the same Wi-Fi. "
+                + $"Or open {_address} and enter code {_pairing.PairingCode}. "
                 + "The first time, your phone warns that the connection is not private. That is expected: "
                 + "on iPhone tap Show Details, then visit this website; on Android tap Advanced, then Proceed.";
         }
@@ -143,6 +145,23 @@ internal sealed class PhoneCameraHost : IDisposable
         return state == PhonePairingState.Reconnecting
             ? "Reconnecting to your phone. Keep the PulseCast page open on it with the camera on."
             : "Your phone is connected over Wi-Fi. Its picture shows while you are live. Video only.";
+    }
+
+    /// <summary>Link that pairs in one scan. The code rides in the fragment, which browsers do not send.</summary>
+    internal string? QrPayload =>
+        _server is not null && _pairing is { IsActive: true } && _server.Router.State == PhonePairingState.ShowingQr
+            ? $"{_address}/#code={Uri.EscapeDataString(_pairing.PairingCode)}"
+            : null;
+
+    /// <summary>PNG of the pairing QR code, or null when there is nothing to pair.</summary>
+    public byte[]? CreateQrPng()
+    {
+        if (QrPayload is not { } payload)
+        {
+            return null;
+        }
+
+        return PngByteQRCodeHelper.GetQRCode(payload, QRCodeGenerator.ECCLevel.M, 8);
     }
 
     private static IPAddress? FindLanAddress()

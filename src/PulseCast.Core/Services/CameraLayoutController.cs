@@ -222,6 +222,11 @@ internal sealed class CameraLayoutController
             ? PhoneCameraHost.StopLabel
             : "Use my phone";
 
+    /// <summary>Identifies the QR code to show now, or null. Contains the pairing code.</summary>
+    public string? PhoneQrKey => _service.PhoneCamera.QrPayload;
+
+    public byte[]? CreatePhoneQrPng() => _service.PhoneCamera.CreateQrPng();
+
     private PhoneUseView StartBrowserPhone()
     {
         var error = _service.PhoneCamera.Start();

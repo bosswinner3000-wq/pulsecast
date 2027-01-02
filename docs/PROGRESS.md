@@ -23,14 +23,14 @@ Windows CI: `.github/workflows/windows-build.yml` with `PULSECAST_CAMERA_BACKEND
 
 ## Browser phone camera with local HTTPS
 
-Colin approved local HTTPS on Jan 2, 2027. When no USB or Phone Link camera is listed, Use my phone starts an HTTPS listener on the PC's private network address and shows an address and a pairing code. The certificate is self-signed, created on the PC, reused across runs, and stored as DPAPI CurrentUser ciphertext. The user accepts the phone browser's certificate warning. The browser decides how long to remember that choice.
+Colin approved local HTTPS on Jan 2, 2027. When no USB or Phone Link camera is listed, Use my phone starts an HTTPS listener on the PC's private network address and shows a QR code that pairs in one scan, with the address and pairing code as a fallback. The QR code is generated with QRCoder (MIT). The certificate is self-signed, created on the PC, reused across runs, and stored as DPAPI CurrentUser ciphertext. The user accepts the phone browser's certificate warning. The browser decides how long to remember that choice.
 
 - The page sends JPEG frames over HTTPS, up to 15 fps at 720p or 1080p, with flip camera. Frames reach the Your phone layer through the normal camera pump. This replaces the WebRTC transport named in the roadmap.
 - The pairing code keeps its 30-minute expiry and per-client lockout. It is exchanged for a random session token that expires after 30 idle minutes or 12 hours in total. One phone at a time. Read timeouts and the 16-connection cap match the remote.
 - After 5 seconds without frames both sides show Reconnecting, and the feed resumes without pairing again. Privacy off drops phone frames and turns off the phone camera; the user taps Start camera again after the next Go live.
-- Not built: QR code, phone microphone audio, network announcement, and flipping the camera from the PC. PulseCast Remote stays on HTTP with its own code.
+- Not built: phone microphone audio, network announcement, and flipping the camera from the PC. PulseCast Remote stays on HTTP with its own code.
 
-Desktop Edge on a cloud VM with a simulated camera, after clicking through the real certificate warning: **PASS** for pairing, frames reaching the layer, flip, quality, reconnect, privacy blanking, reload, and stop. Automated test results are recorded on the PR. Real iPhone Safari and Android Chrome, Dell check, and frames reaching an encoder: **NOT RUN**. Public reports disagree on whether iOS Safari allows the camera after clicking through a self-signed certificate warning: **NEEDS CONFIRMATION**.
+Desktop Edge on a cloud VM with a simulated camera, after clicking through the real certificate warning: **PASS** for decoding the QR code and pairing from its link, manual pairing, frames reaching the layer, flip, quality, reconnect, privacy blanking, reload, and stop. Automated test results are recorded on the PR. Real iPhone Safari and Android Chrome, Dell check, and frames reaching an encoder: **NOT RUN**. Public reports disagree on whether iOS Safari allows the camera after clicking through a self-signed certificate warning: **NEEDS CONFIRMATION**.
 
 ## Frame processing (PR #30)
 

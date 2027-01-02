@@ -268,10 +268,13 @@ public static class PhoneWebAppPage
                     schedule(0);
                   });
 
-                  const linked = new URLSearchParams(location.search).get('code');
-                  if (linked) history.replaceState(null, '', '/');
-                  if (session) showCamera();
-                  else if (linked) pair(linked);
+                  const linked = new URLSearchParams(location.hash.slice(1)).get('code') || new URLSearchParams(location.search).get('code');
+                  if (linked) {
+                    history.replaceState(null, '', '/');
+                    keep(null);
+                    pair(linked);
+                  }
+                  else if (session) showCamera();
                   else showPairing('Enter the code shown on your PC.');
                 })();
               </script>

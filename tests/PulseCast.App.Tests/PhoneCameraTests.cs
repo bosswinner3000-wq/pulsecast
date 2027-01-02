@@ -241,6 +241,13 @@ public sealed class PhoneCameraTests : IDisposable
         var code = host.Pairing!.PairingCode;
         Assert.Contains(code, view.PairingText);
         Assert.DoesNotContain(code, view.Activity);
+        Assert.EndsWith("/#code=" + code, controller.PhoneQrKey);
+        using (var png = new MemoryStream(controller.CreatePhoneQrPng()!))
+        using (var qr = new System.Drawing.Bitmap(png))
+        {
+            Assert.Equal(qr.Width, qr.Height);
+            Assert.True(qr.Width >= 200);
+        }
 
         using var cert = new LocalHttpsCertificate(_dir).LoadOrCreate(IPAddress.Loopback);
         using var handler = new HttpClientHandler
@@ -252,6 +259,7 @@ public sealed class PhoneCameraTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, (await http.PostAsync(PhoneCameraRouter.FramePath, new ByteArrayContent(Jpeg))).StatusCode);
 
         var paired = await (await http.PostAsync(PhoneCameraRouter.PairPath, new StringContent(code))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Null(controller.CreatePhoneQrPng());
         http.DefaultRequestHeaders.Add("X-PulseCast-Session", paired.GetProperty("session").GetString());
         (await http.PostAsync(PhoneCameraRouter.FramePath, new ByteArrayContent(Jpeg))).EnsureSuccessStatusCode();
 
