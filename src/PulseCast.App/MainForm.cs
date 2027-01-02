@@ -1459,12 +1459,12 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 10,
+            RowCount = 11,
             Tag = "surface"
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
-        for (var row = 0; row < 10; row++)
+        for (var row = 0; row < 11; row++)
         {
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         }
@@ -1570,6 +1570,24 @@ public class MainForm : Form, IStreamSessionView, ISessionCommandView
         layout.Controls.Add(_hotkeySaveReplayBox, 1, 8);
         layout.Controls.Add(takeHotkeyLabel, 0, 9);
         layout.Controls.Add(_hotkeyTakeBox, 1, 9);
+
+        var licensesButton = new Button
+        {
+            Name = "licensesButton",
+            Text = ThirdPartyLicenses.Title,
+            Tag = "secondary",
+            AutoSize = true,
+            MinimumSize = new Size(160, 32),
+            Margin = new Padding(0, 8, 0, 3),
+            AccessibleName = ThirdPartyLicenses.Title
+        };
+        licensesButton.Click += (_, _) =>
+        {
+            using var dialog = new LicensesForm(ThirdPartyLicenses.Load(), _isLightTheme);
+            dialog.ShowDialog(this);
+        };
+        layout.Controls.Add(licensesButton, 0, 10);
+        layout.SetColumnSpan(licensesButton, 2);
 
         ApplyReplayBufferUiState();
         ApplyStudioModeUiState();

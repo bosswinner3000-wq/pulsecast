@@ -5,7 +5,9 @@ Output goes to artifacts/installer. Nothing is uploaded or published.
 #>
 param(
     [string]$Version,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    # Test builds only. Leaves FFmpeg out, so the result is not a release candidate.
+    [switch]$WithoutFfmpeg
 )
 $ErrorActionPreference = 'Stop'
 
@@ -40,6 +42,15 @@ try {
     dotnet publish $project -c Release -r win-x64 --self-contained true "-p:Version=$Version" -o $publish
     if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
+    if ($WithoutFfmpeg) {
+        Write-Warning 'Building a test installer without FFmpeg.'
+    }
+    else {
+        # Inside the package, so updates replace FFmpeg with the app. The source archive
+        # lands beside the installer and must be published with it.
+        & (Join-Path $PSScriptRoot 'Add-BundledFfmpeg.ps1') -OutputDirectory (Join-Path $publish 'ffmpeg') -SourceDirectory $releases
+    }
+
     # Tells AppDataPaths to keep settings outside the install folder.
     Set-Content -Path (Join-Path $publish 'pulsecast.installed') -Value $Version -Encoding ascii
 
@@ -52,7 +63,7 @@ finally { Pop-Location }
 
 $setup = Get-ChildItem $releases -Filter '*Setup.exe' | Select-Object -First 1
 if (-not $setup) { throw 'vpk did not produce an installer.' }
-$sums = Get-ChildItem $releases -File | Where-Object { $_.Extension -in '.exe', '.nupkg' } | ForEach-Object {
+$sums = Get-ChildItem $releases -File | Where-Object { $_.Extension -in '.exe', '.nupkg', '.tar' } | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
 }
 Set-Content -Path (Join-Path $releases 'SHA256SUMS.txt') -Value $sums -Encoding ascii

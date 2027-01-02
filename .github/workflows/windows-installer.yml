@@ -15,6 +15,8 @@ on:
       - .github/workflows/windows-installer.yml
       - scripts/Build-Installer.ps1
       - scripts/Test-Installer.ps1
+      - scripts/Add-BundledFfmpeg.ps1
+      - scripts/ffmpeg-release.json
       - src/PulseCast.App/Program.cs
       - src/PulseCast.App/PulseCast.App.csproj
       - src/PulseCast.Core/PulseCast.Core.csproj
@@ -33,19 +35,29 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Choose FFmpeg mode
+        shell: pwsh
+        run: |
+          $pin = Get-Content -Raw scripts/ffmpeg-release.json | ConvertFrom-Json
+          if (-not $pin.binaryUrl) {
+            Write-Host '::notice::No stored FFmpeg build is pinned yet. Testing the installer without FFmpeg.'
+            'WITHOUT_FFMPEG=1' >> $env:GITHUB_ENV
+          }
       - name: Build installer
         shell: pwsh
         env:
           INSTALLER_VERSION: ${{ inputs.version }}
-        run: ./scripts/Build-Installer.ps1 -Version $env:INSTALLER_VERSION
+        run: ./scripts/Build-Installer.ps1 -Version $env:INSTALLER_VERSION -WithoutFfmpeg:([bool]$env:WITHOUT_FFMPEG)
       - name: Build a newer version for the update test
         shell: pwsh
-        run: ./scripts/Build-Installer.ps1 -Version 999.0.0 -OutputDirectory artifacts/installer-next
+        run: ./scripts/Build-Installer.ps1 -Version 999.0.0 -OutputDirectory artifacts/installer-next -WithoutFfmpeg:([bool]$env:WITHOUT_FFMPEG)
       - name: Test install, launch, update, and uninstall
         shell: pwsh
-        run: ./scripts/Test-Installer.ps1 -Setup artifacts/installer/releases/PulseCastApp-win-Setup.exe -UpdateFeed artifacts/installer-next/releases
+        run: ./scripts/Test-Installer.ps1 -Setup artifacts/installer/releases/PulseCastApp-win-Setup.exe -UpdateFeed artifacts/installer-next/releases -WithoutFfmpeg:([bool]$env:WITHOUT_FFMPEG)
+      # A bundled installer may only be distributed with its source archive,
+      # so this test workflow uploads checksums only.
       - uses: actions/upload-artifact@v4
         with:
-          name: PulseCast-installer-win-x64
-          path: artifacts/installer/releases
+          name: PulseCast-installer-checksums
+          path: artifacts/installer/releases/SHA256SUMS.txt
           if-no-files-found: error

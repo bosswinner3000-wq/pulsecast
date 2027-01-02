@@ -1,0 +1,16 @@
+{
+  "build": "9.0.2-pulsecast1",
+  "binaryUrl": "",
+  "binarySha256": "",
+  "sourceUrl": "",
+  "sourceSha256": "",
+  "required": {
+    "encoders": ["h264_mf", "h264_nvenc", "h264_qsv", "h264_amf", "aac", "libopus"],
+    "decoders": ["rawvideo", "pcm_s16le", "wrapped_avframe", "mjpeg"],
+    "muxers": ["flv", "mp4", "mpegts", "tee", "whip", "null"],
+    "demuxers": ["rawvideo", "s16le", "image2"],
+    "devices": ["lavfi"],
+    "protocols": ["file", "pipe", "rtmp", "rtmps", "srt", "https"],
+    "filters": ["scale", "pad", "aresample", "color", "testsrc2", "sine"]
+  }
+}

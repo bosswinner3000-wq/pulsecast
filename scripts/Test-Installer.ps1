@@ -6,7 +6,8 @@ Refuses to run if PulseCast is already installed or has user data.
 param(
     [Parameter(Mandatory)][string]$Setup,
     # Optional folder holding a newer build's releases. When set, the app updates itself to it.
-    [string]$UpdateFeed
+    [string]$UpdateFeed,
+    [switch]$WithoutFfmpeg
 )
 $ErrorActionPreference = 'Stop'
 
@@ -51,6 +52,19 @@ try {
     }
     if (Test-Path $data) { throw 'An installer hook started the app and created user data.' }
     Write-Host 'PASS install'
+
+    if (-not $WithoutFfmpeg) {
+        $bundle = Join-Path $installRoot 'current\ffmpeg'
+        $manifest = Get-Content -Raw (Join-Path $bundle 'ffmpeg-bundle.json') | ConvertFrom-Json
+        foreach ($name in 'ffmpeg.exe', 'ffmpeg.txt', 'FFMPEG-NOTICE.txt') {
+            if (-not $manifest.files.$name) { throw "FFmpeg bundle manifest lacks $name." }
+        }
+        foreach ($file in $manifest.files.PSObject.Properties) {
+            if ((Get-FileHash -LiteralPath (Join-Path $bundle $file.Name) -Algorithm SHA256).Hash -ne $file.Value) { throw "Bundled $($file.Name) does not match its hash." }
+        }
+        if (-not (Test-Path (Join-Path (Split-Path -Parent $Setup) "ffmpeg-$($manifest.version)-sources.tar"))) { throw 'The FFmpeg source archive is missing beside the installer.' }
+        Write-Host 'PASS bundled FFmpeg'
+    }
 
     $app = Start-Process $exe -PassThru
     Wait-Until { Test-Path $data } 'the user data folder'

@@ -309,8 +309,7 @@ public sealed class StreamService : IAsyncDisposable
 
             if (!FfmpegLocator.TryResolve(FfmpegPath, out var resolvedFfmpeg))
             {
-                LastFailure =
-                    "FFmpeg was not found. Place ffmpeg.exe next to the app, set an absolute FfmpegPath, or add it to PATH. PulseCast never downloads FFmpeg.";
+                LastFailure = FfmpegLocator.DescribeMissing();
                 SetStatus(StreamStatus.Failed);
                 return;
             }

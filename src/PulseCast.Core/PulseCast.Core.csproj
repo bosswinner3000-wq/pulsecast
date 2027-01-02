@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Pinned FFmpeg inputs and their notices. scripts/ffmpeg/build-ffmpeg.sh reads the same files. -->
+    <EmbeddedResource Include="Licenses\*" LogicalName="Licenses.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="PulseCast.App" />
     <InternalsVisibleTo Include="PulseCast.App.Tests" />
     <InternalsVisibleTo Include="PulseCast.EnginePerf" />
